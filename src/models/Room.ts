@@ -1,0 +1,75 @@
+import mongoose, { Schema, Document } from 'mongoose';
+
+export interface IQueueItem {
+  id: string;
+  videoId: string;
+  title: string;
+  thumbnail: string;
+  duration: string;
+  channelTitle: string;
+  addedBy: string;
+  addedAt: Date;
+}
+
+export interface IMember {
+  socketId: string;
+  nickname: string;
+  isHost: boolean;
+  isMod: boolean;
+  joinedAt: Date;
+}
+
+export interface IRoom extends Document {
+  roomId: string;
+  name: string;
+  password: string;
+  hostNickname: string;
+  hostSocketId: string;
+  members: IMember[];
+  queue: IQueueItem[];
+  currentIndex: number;
+  isPlaying: boolean;
+  isPublic: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const QueueItemSchema = new Schema<IQueueItem>({
+  id: { type: String, required: true },
+  videoId: { type: String, required: true },
+  title: { type: String, required: true },
+  thumbnail: { type: String, default: '' },
+  duration: { type: String, default: '' },
+  channelTitle: { type: String, default: '' },
+  addedBy: { type: String, required: true },
+  addedAt: { type: Date, default: Date.now },
+});
+
+const MemberSchema = new Schema<IMember>({
+  socketId: { type: String, required: true },
+  nickname: { type: String, required: true },
+  isHost: { type: Boolean, default: false },
+  isMod: { type: Boolean, default: false },
+  joinedAt: { type: Date, default: Date.now },
+});
+
+const RoomSchema = new Schema<IRoom>(
+  {
+    roomId: { type: String, required: true, unique: true },
+    name: { type: String, required: true },
+    password: { type: String, required: true },
+    hostNickname: { type: String, required: true },
+    hostSocketId: { type: String, default: '' },
+    members: [MemberSchema],
+    queue: [QueueItemSchema],
+    currentIndex: { type: Number, default: -1 },
+    isPlaying: { type: Boolean, default: false },
+    isPublic: { type: Boolean, default: true },
+    createdAt: { type: Date, default: Date.now, expires: 86400 }, // 24 hours TTL
+  },
+  { timestamps: true }
+);
+
+const Room = mongoose.models.Room || mongoose.model<IRoom>('Room', RoomSchema);
+
+export default Room;

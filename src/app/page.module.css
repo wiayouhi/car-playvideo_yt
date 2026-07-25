@@ -1,0 +1,406 @@
+.main {
+  position: relative;
+  z-index: 1;
+}
+
+/* ===================== HERO ===================== */
+.hero {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 80px 24px;
+  position: relative;
+  overflow: hidden;
+}
+
+.heroInner {
+  text-align: center;
+  max-width: 680px;
+  position: relative;
+  z-index: 2;
+}
+
+.logoBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 20px;
+  background: rgba(124, 58, 237, 0.15);
+  border: 1px solid rgba(124, 58, 237, 0.35);
+  border-radius: 9999px;
+  margin-bottom: 32px;
+  animation: fadeIn 0.6s ease both;
+}
+
+.logoIcon {
+  font-size: 20px;
+}
+
+.logoIconSvg {
+  color: var(--accent-cyan);
+}
+
+.logoText {
+  font-size: 16px;
+  font-weight: 700;
+  background: linear-gradient(135deg, #a78bfa, #67e8f9);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  letter-spacing: 0.05em;
+}
+
+.heroTitle {
+  font-size: clamp(2.5rem, 8vw, 5rem);
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+  margin-bottom: 24px;
+  animation: fadeIn 0.7s ease 0.1s both;
+}
+
+.heroGradient {
+  background: linear-gradient(135deg, #7c3aed 0%, #ec4899 50%, #06b6d4 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.heroSub {
+  font-size: 18px;
+  color: var(--text-secondary);
+  margin-bottom: 40px;
+  animation: fadeIn 0.7s ease 0.2s both;
+  line-height: 1.7;
+}
+
+.heroActions {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-bottom: 60px;
+  animation: fadeIn 0.7s ease 0.3s both;
+}
+
+.heroActions .btn {
+  font-size: 16px;
+  padding: 16px 32px;
+}
+
+.heroStats {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  animation: fadeIn 0.7s ease 0.4s both;
+}
+
+.statItem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.statNum {
+  font-size: 22px;
+  font-weight: 800;
+  background: linear-gradient(135deg, #a78bfa, #67e8f9);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.statLabel {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.statDivider {
+  width: 1px;
+  height: 36px;
+  background: var(--glass-border);
+}
+
+/* Floating music notes */
+.musicNotes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.note {
+  position: absolute;
+  font-size: clamp(18px, 3vw, 32px);
+  opacity: 0.15;
+  animation: float 4s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 0.7s);
+}
+
+.note:nth-child(1) { top: 15%; left: 8%; }
+.note:nth-child(2) { top: 25%; right: 10%; }
+.note:nth-child(3) { top: 60%; left: 5%; }
+.note:nth-child(4) { top: 70%; right: 8%; }
+.note:nth-child(5) { top: 40%; left: 3%; }
+.note:nth-child(6) { top: 45%; right: 5%; }
+
+@keyframes float {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  33% { transform: translateY(-12px) rotate(5deg); }
+  66% { transform: translateY(8px) rotate(-5deg); }
+}
+
+/* ===================== SECTION HEADER ===================== */
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 28px;
+}
+
+.sectionTitle {
+  font-size: 24px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.liveIndicator {
+  width: 10px;
+  height: 10px;
+  background: #10b981;
+  border-radius: 50%;
+  animation: pulse-glow 2s ease-in-out infinite;
+  box-shadow: 0 0 10px #10b981;
+}
+
+/* ===================== ROOMS SECTION ===================== */
+.roomsSection {
+  padding: 40px 0 80px;
+}
+
+.roomsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 20px;
+}
+
+/* ===================== ROOM CARD ===================== */
+.roomCard {
+  padding: 24px;
+  text-decoration: none;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+}
+
+.roomCard::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--gradient-primary);
+  transform: scaleX(0);
+  transition: transform 0.3s ease;
+}
+
+.roomCard:hover::before {
+  transform: scaleX(1);
+}
+
+.roomCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.roomIcon {
+  width: 44px;
+  height: 44px;
+  background: rgba(124, 58, 237, 0.2);
+  border: 1px solid rgba(124, 58, 237, 0.35);
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+}
+
+.roomIconSvg {
+  width: 44px;
+  height: 44px;
+  background: rgba(124, 58, 237, 0.2);
+  border: 1px solid rgba(124, 58, 237, 0.35);
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #a78bfa;
+}
+
+.roomCardBadge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #34d399;
+  letter-spacing: 0.08em;
+}
+
+.liveDot {
+  width: 7px;
+  height: 7px;
+  background: #10b981;
+  border-radius: 50%;
+  animation: pulse-glow 1.5s ease-in-out infinite;
+}
+
+.roomName {
+  font-size: 20px;
+  font-weight: 700;
+  margin-bottom: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.roomMeta {
+  display: flex;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 12px;
+}
+
+.roomTime {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: 16px;
+}
+
+.roomJoinBtn {
+  margin-top: auto;
+  font-size: 14px;
+  font-weight: 600;
+  color: #a78bfa;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: gap 0.2s ease;
+}
+
+.roomCard:hover .roomJoinBtn {
+  gap: 10px;
+  color: #7c3aed;
+}
+
+/* Skeleton */
+.skeletonCard {
+  pointer-events: none;
+}
+
+.skeletonLine {
+  display: block;
+}
+
+/* Empty State */
+.emptyState {
+  padding: 60px 40px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.emptyIcon {
+  font-size: 60px;
+  margin-bottom: 8px;
+}
+
+.emptyIconSvg {
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.emptyState h3 {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.emptyState p {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+/* ===================== FEATURES ===================== */
+.featuresSection {
+  padding: 40px 0 120px;
+}
+
+.featuresGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 20px;
+}
+
+.featureCard {
+  padding: 28px;
+  animation: fadeIn 0.5s ease calc(var(--delay, 0ms)) both;
+}
+
+.featureIcon {
+  font-size: 36px;
+  margin-bottom: 16px;
+}
+
+.featureIconSvg {
+  color: var(--accent-cyan);
+  margin-bottom: 16px;
+}
+
+.featureTitle {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.featureSub {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.7;
+}
+
+@media (max-width: 640px) {
+  .heroStats {
+    gap: 20px;
+  }
+
+  .heroActions .btn {
+    padding: 12px 24px;
+    font-size: 14px;
+  }
+
+  .roomsGrid,
+  .featuresGrid {
+    grid-template-columns: 1fr;
+  }
+}
