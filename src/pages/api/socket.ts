@@ -3,7 +3,54 @@ import { Server as SocketIOServer } from 'socket.io';
 import { NextApiRequest, NextApiResponse } from 'next';
 import connectDB from '@/lib/mongodb';
 import Room from '@/models/Room';
+import SystemQuota from '@/models/SystemQuota';
 import { nanoid } from 'nanoid';
+
+async function fetchAutoplaySong(lastTitle: string, existingVideoIds: string[]) {
+  const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
+  if (!YOUTUBE_API_KEY) return null;
+  
+  try {
+    let query = lastTitle.replace(/\[.*?\]|\(.*?\)|official|music video|lyric|audio/gi, '').trim();
+    if (!query) query = lastTitle;
+
+    const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(query)}&type=video&maxResults=15&key=${YOUTUBE_API_KEY}`;
+    const searchRes = await fetch(searchUrl);
+    const searchData = await searchRes.json();
+
+    try {
+      await connectDB();
+      const today = new Date().toISOString().split('T')[0];
+      await SystemQuota.findOneAndUpdate(
+        { date: today },
+        { $inc: { youtubeQuotaUsed: 100 } },
+        { upsert: true, new: true }
+      );
+    } catch (err) {
+      console.error('Failed to increment quota', err);
+    }
+    
+    if (searchData.items) {
+      for (const item of searchData.items) {
+        if (!existingVideoIds.includes(item.id.videoId)) {
+          return {
+            id: nanoid(),
+            videoId: item.id.videoId,
+            title: item.snippet.title,
+            thumbnail: item.snippet.thumbnails.high?.url || item.snippet.thumbnails.default?.url,
+            channelTitle: item.snippet.channelTitle,
+            duration: '', 
+            addedBy: 'ระบบ (Auto)',
+            addedAt: new Date()
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.error('Autoplay fetch error:', err);
+  }
+  return null;
+}
 
 export type NextApiResponseServerIO = NextApiResponse & {
   socket: {
@@ -172,7 +219,25 @@ export default async function SocketHandler(
           room.currentIndex += 1;
           room.isPlaying = true;
         } else {
-          room.isPlaying = false;
+          if (room.autoPlay && room.queue.length > 0) {
+            const lastSong = room.queue[room.currentIndex];
+            const existingIds = room.queue.map((q: { videoId: string }) => q.videoId);
+            const newSong = await fetchAutoplaySong(lastSong.title, existingIds);
+            if (newSong) {
+              room.queue.push(newSong);
+              room.currentIndex += 1;
+              room.isPlaying = true;
+              io.to(roomId).emit('song-added', {
+                title: newSong.title,
+                thumbnail: newSong.thumbnail,
+                addedBy: newSong.addedBy
+              });
+            } else {
+              room.isPlaying = false;
+            }
+          } else {
+            room.isPlaying = false;
+          }
         }
 
         await room.save();
@@ -215,7 +280,25 @@ export default async function SocketHandler(
           room.currentIndex += 1;
           room.isPlaying = true;
         } else {
-          room.isPlaying = false;
+          if (room.autoPlay && room.queue.length > 0) {
+            const lastSong = room.queue[room.currentIndex];
+            const existingIds = room.queue.map((q: { videoId: string }) => q.videoId);
+            const newSong = await fetchAutoplaySong(lastSong.title, existingIds);
+            if (newSong) {
+              room.queue.push(newSong);
+              room.currentIndex += 1;
+              room.isPlaying = true;
+              io.to(roomId).emit('song-added', {
+                title: newSong.title,
+                thumbnail: newSong.thumbnail,
+                addedBy: newSong.addedBy
+              });
+            } else {
+              room.isPlaying = false;
+            }
+          } else {
+            room.isPlaying = false;
+          }
         }
 
         await room.save();
@@ -349,6 +432,26 @@ export default async function SocketHandler(
         io.to(roomId).emit('room-update', { room: room.toObject() });
       } catch (err) {
         console.error('toggle-mod error:', err);
+      }
+    });
+
+    // Toggle Autoplay (host only)
+    socket.on('toggle-autoplay', async ({ roomId, requester, autoPlay }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId });
+        if (!room) return;
+
+        if (room.hostNickname !== requester) {
+          socket.emit('error', { message: 'Only host can toggle autoplay' });
+          return;
+        }
+
+        room.autoPlay = autoPlay;
+        await room.save();
+        io.to(roomId).emit('room-update', { room: room.toObject() });
+      } catch (err) {
+        console.error('toggle-autoplay error:', err);
       }
     });
 

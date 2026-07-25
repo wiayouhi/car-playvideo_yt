@@ -29,6 +29,7 @@ export interface IRoom extends Document {
   queue: IQueueItem[];
   currentIndex: number;
   isPlaying: boolean;
+  autoPlay: boolean;
   isPublic: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -64,6 +65,7 @@ const RoomSchema = new Schema<IRoom>(
     queue: [QueueItemSchema],
     currentIndex: { type: Number, default: -1 },
     isPlaying: { type: Boolean, default: false },
+    autoPlay: { type: Boolean, default: false },
     isPublic: { type: Boolean, default: true },
     createdAt: { type: Date, default: Date.now, expires: 86400 }, // 24 hours TTL
   },

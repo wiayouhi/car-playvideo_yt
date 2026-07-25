@@ -7,7 +7,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { 
   Crown, PlaySquare, ListVideo, Search, Users, Headphones, 
   Trash2, SkipForward, X, Plus, Copy, MonitorOff, MonitorPlay, 
-  Check, Loader2, Music, User, Lightbulb, QrCode, Shield, Play, AlertTriangle
+  Check, Loader2, Music, User, Lightbulb, QrCode, Shield, Play, AlertTriangle, Wand2, Database
 } from 'lucide-react';
 import styles from './queue.module.css';
 
@@ -35,6 +35,7 @@ interface RoomData {
   queue: QueueItem[];
   currentIndex: number;
   isPlaying: boolean;
+  autoPlay: boolean;
   members: Member[];
 }
 
@@ -44,6 +45,11 @@ interface SearchResult {
   thumbnail: string;
   channelTitle: string;
   duration: string;
+}
+
+interface SystemQuota {
+  db: { usedMB: number; maxMB: number; percentage: number };
+  youtube: { used: number; max: number; percentage: number };
 }
 
 type Tab = 'nowplaying' | 'queue' | 'search' | 'members';
@@ -60,6 +66,8 @@ export default function QueueViewPage() {
   const [connected, setConnected] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>('nowplaying');
   
+  const [systemQuota, setSystemQuota] = useState<SystemQuota | null>(null);
+
   // Host control state
   const [carQueueVisible, setCarQueueVisible] = useState(true);
 
@@ -78,6 +86,23 @@ export default function QueueViewPage() {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
   }, []);
+
+  useEffect(() => {
+    if (isHost && activeTab === 'members') {
+      const fetchQuota = async () => {
+        try {
+          const res = await fetch('/api/system/quota');
+          if (res.ok) {
+            const data = await res.json();
+            setSystemQuota(data);
+          }
+        } catch (err) {
+          console.error('Failed to fetch quota', err);
+        }
+      };
+      fetchQuota();
+    }
+  }, [isHost, activeTab]);
 
   useEffect(() => {
     const session = localStorage.getItem(`room_${roomId}`);
@@ -199,6 +224,18 @@ export default function QueueViewPage() {
     const socket = getSocket();
     socket.emit('remove-from-queue', { roomId, itemId, requester: nickname });
   }, [roomId, nickname]);
+
+
+
+  const toggleAutoplay = useCallback(() => {
+    if (!room) return;
+    const socket = getSocket();
+    socket.emit('toggle-autoplay', {
+      roomId,
+      requester: nickname,
+      autoPlay: !room.autoPlay,
+    });
+  }, [roomId, nickname, room]);
 
   const skipTrack = useCallback(() => {
     const socket = getSocket();
@@ -500,19 +537,74 @@ export default function QueueViewPage() {
             
             {/* Host Screen Control in Members Tab */}
             {isHost && (
-              <div className={`glass-card ${styles.roomInfoCard}`} style={{ marginBottom: '16px' }}>
-                <h3 style={{ display: 'flex', gap: '8px', alignItems: 'center' }}><MonitorPlay size={18} /> ควบคุมหน้าจอรถ</h3>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px' }}>
-                  สั่งเปิดปิดแถบคิวเพลงที่แสดงอยู่บนหน้าจอในรถ
-                </p>
-                <button
-                  className={`btn ${carQueueVisible ? 'btn-ghost' : 'btn-primary'}`}
-                  onClick={toggleCarQueue}
-                  style={{ display: 'flex', gap: '8px', alignItems: 'center', width: '100%', justifyContent: 'center' }}
-                >
-                  {carQueueVisible ? <MonitorOff size={16} /> : <MonitorPlay size={16} />}
-                  {carQueueVisible ? 'ซ่อนคิวบนจอรถ' : 'แสดงคิวบนจอรถ'}
-                </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
+                <div className={`glass-card ${styles.roomInfoCard}`}>
+                  <h3 style={{ display: 'flex', gap: '8px', alignItems: 'center' }}><MonitorPlay size={18} /> ควบคุมหน้าจอรถ</h3>
+                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px' }}>
+                    สั่งเปิดปิดแถบคิวเพลงที่แสดงอยู่บนหน้าจอในรถ
+                  </p>
+                  <button
+                    className={`btn ${carQueueVisible ? 'btn-ghost' : 'btn-primary'}`}
+                    onClick={toggleCarQueue}
+                    style={{ display: 'flex', gap: '8px', alignItems: 'center', width: '100%', justifyContent: 'center' }}
+                  >
+                    {carQueueVisible ? <MonitorOff size={16} /> : <MonitorPlay size={16} />}
+                    {carQueueVisible ? 'ซ่อนคิวบนจอรถ' : 'แสดงคิวบนจอรถ'}
+                  </button>
+                </div>
+
+                <div className={`glass-card ${styles.roomInfoCard}`}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                    <h3 style={{ display: 'flex', gap: '8px', alignItems: 'center', margin: 0 }}><Wand2 size={18} /> เล่นอัตโนมัติ</h3>
+                    <div className="badge badge-purple">Host Only</div>
+                  </div>
+                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px' }}>
+                    ระบบจะสุ่มเลือกเพลงที่คล้ายกันมาเล่นให้โดยอัตโนมัติเมื่อคิวเพลงว่าง
+                  </p>
+                  <button
+                    className={`btn ${room?.autoPlay ? 'btn-primary' : 'btn-ghost'}`}
+                    onClick={toggleAutoplay}
+                    style={{ display: 'flex', gap: '8px', alignItems: 'center', width: '100%', justifyContent: 'center' }}
+                  >
+                    <Wand2 size={16} />
+                    {room?.autoPlay ? 'เปิดโหมดอัตโนมัติอยู่' : 'ปิดโหมดอัตโนมัติอยู่'}
+                  </button>
+                </div>
+
+                <div className={`glass-card ${styles.roomInfoCard}`}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                    <h3 style={{ display: 'flex', gap: '8px', alignItems: 'center', margin: 0 }}><Database size={18} /> สถานะระบบ (System Status)</h3>
+                    <div className="badge badge-purple">Host Only</div>
+                  </div>
+                  
+                  {systemQuota ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
+                          <span style={{ display: 'flex', gap: '4px', alignItems: 'center' }}><PlaySquare size={14} color="#ef4444" /> YouTube API Quota</span>
+                          <span>{systemQuota.youtube.used.toLocaleString()} / {systemQuota.youtube.max.toLocaleString()}</span>
+                        </div>
+                        <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.1)', borderRadius: '4px', overflow: 'hidden' }}>
+                          <div style={{ width: `${systemQuota.youtube.percentage}%`, height: '100%', background: systemQuota.youtube.percentage > 80 ? '#ef4444' : '#3b82f6' }} />
+                        </div>
+                      </div>
+
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
+                          <span style={{ display: 'flex', gap: '4px', alignItems: 'center' }}><Database size={14} color="#22c55e" /> Database Storage (MongoDB)</span>
+                          <span>{systemQuota.db.usedMB} MB / {systemQuota.db.maxMB} MB</span>
+                        </div>
+                        <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.1)', borderRadius: '4px', overflow: 'hidden' }}>
+                          <div style={{ width: `${systemQuota.db.percentage}%`, height: '100%', background: systemQuota.db.percentage > 80 ? '#ef4444' : '#22c55e' }} />
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', justifyContent: 'center', padding: '12px' }}>
+                      <Loader2 size={16} className="animate-spin text-muted" />
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 

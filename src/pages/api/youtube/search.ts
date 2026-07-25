@@ -1,4 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next';
+import connectDB from '@/lib/mongodb';
+import SystemQuota from '@/models/SystemQuota';
 
 const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
 
@@ -12,6 +14,20 @@ function extractVideoId(url: string): string | null {
     if (match) return match[1];
   }
   return null;
+}
+
+async function incrementQuota(amount: number) {
+  try {
+    await connectDB();
+    const today = new Date().toISOString().split('T')[0];
+    await SystemQuota.findOneAndUpdate(
+      { date: today },
+      { $inc: { youtubeQuotaUsed: amount } },
+      { upsert: true, new: true }
+    );
+  } catch (err) {
+    console.error('Failed to increment quota', err);
+  }
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -31,6 +47,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const apiUrl = `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails&id=${videoId}&key=${YOUTUBE_API_KEY}`;
         const response = await fetch(apiUrl);
         const data = await response.json();
+        
+        await incrementQuota(1); // 1 unit for videos.list
 
         if (data.items && data.items.length > 0) {
           const item = data.items[0];
@@ -67,6 +85,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(query)}&type=video&maxResults=10&key=${YOUTUBE_API_KEY}`;
       const searchRes = await fetch(searchUrl);
       const searchData = await searchRes.json();
+      
+      await incrementQuota(100); // 100 units for search.list
 
       if (searchData.items) {
         const results = searchData.items.map((item: {
