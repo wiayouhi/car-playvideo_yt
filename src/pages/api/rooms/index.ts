@@ -31,12 +31,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       const hashedPassword = await bcrypt.hash(password, 10);
       const roomId = nanoid(6).toUpperCase();
+      const hostSecret = nanoid(24); // Unique secret token for host identity
 
       const room = await Room.create({
         roomId,
         name,
         password: hashedPassword,
         hostNickname,
+        hostSecret,
         hostSocketId: '',
         members: [],
         queue: [],
@@ -49,6 +51,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         roomId: room.roomId,
         name: room.name,
         hostNickname: room.hostNickname,
+        hostSecret, // Return to client to store in localStorage
       });
     } catch (err) {
       console.error(err);

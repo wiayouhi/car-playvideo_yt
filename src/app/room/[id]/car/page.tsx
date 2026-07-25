@@ -84,6 +84,7 @@ export default function CarViewPage() {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState('');
   const [songAddedNotif, setSongAddedNotif] = useState<SongAddedNotif | null>(null);
+  const [notifLeaving, setNotifLeaving] = useState(false);
   const [showQR, setShowQR] = useState(false);
   const [joinUrl, setJoinUrl] = useState('');
 
@@ -107,8 +108,8 @@ export default function CarViewPage() {
       router.push(`/join?id=${roomId}`);
       return;
     }
-    const { nickname } = JSON.parse(session) as { nickname: string };
-    initSocket(nickname);
+    const { nickname, hostSecret } = JSON.parse(session) as { nickname: string; hostSecret?: string };
+    initSocket(nickname, hostSecret || '');
     loadYouTubeAPI();
 
     return () => {
@@ -164,13 +165,28 @@ export default function CarViewPage() {
     setShowNextWidget(false);
   }, [roomId]);
 
-  const showSongNotif = useCallback((notif: SongAddedNotif) => {
-    setSongAddedNotif(notif);
-    if (notifTimerRef.current) clearTimeout(notifTimerRef.current);
-    notifTimerRef.current = setTimeout(() => setSongAddedNotif(null), 5000);
+  const dismissNotif = useCallback(() => {
+    setNotifLeaving(true);
+    setTimeout(() => {
+      setSongAddedNotif(null);
+      setNotifLeaving(false);
+    }, 400);
   }, []);
 
-  const initSocket = useCallback((nick: string) => {
+  const showSongNotif = useCallback((notif: SongAddedNotif) => {
+    setNotifLeaving(false);
+    setSongAddedNotif(notif);
+    if (notifTimerRef.current) clearTimeout(notifTimerRef.current);
+    notifTimerRef.current = setTimeout(() => {
+      setNotifLeaving(true);
+      setTimeout(() => {
+        setSongAddedNotif(null);
+        setNotifLeaving(false);
+      }, 400);
+    }, 5000);
+  }, []);
+
+  const initSocket = useCallback((nick: string, hostSecret: string) => {
     const socket = getSocket();
 
     // Clear duplicate listeners from previous mounts
@@ -184,11 +200,12 @@ export default function CarViewPage() {
     socket.off('error');
 
     const doJoin = () => {
-      socket.emit('join-room', {
-        roomId,
-        nickname: nick,
-        isCarView: true,
-        isHost: true,
+      socket.emit('join-room', { 
+        roomId, 
+        nickname: nick, 
+        isHost: true, 
+        isCarView: true, 
+        hostSecret 
       });
     };
 
@@ -370,18 +387,22 @@ export default function CarViewPage() {
 
       {/* Song Added Notification */}
       {songAddedNotif && (
-        <div className={`${styles.songAddedNotif} animate-slide-right`}>
+        <div className={`${styles.songAddedNotif} ${notifLeaving ? styles.songAddedNotifLeaving : ''}`}>
           <div className={styles.songAddedInner}>
-            <div className={styles.songAddedIcon}><Bell size={16} /></div>
+            <div className={styles.songAddedIcon}><Bell size={18} /></div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={songAddedNotif.thumbnail} alt={songAddedNotif.title} className={styles.songAddedThumb} />
             <div className={styles.songAddedInfo}>
               <div className={styles.songAddedBy}>{songAddedNotif.addedBy} เพิ่มเพลง</div>
               <div className={styles.songAddedTitle}>{songAddedNotif.title}</div>
             </div>
-            <button className={styles.songAddedClose} onClick={() => setSongAddedNotif(null)}>
+            <button className={styles.songAddedClose} onClick={dismissNotif}>
               ✕
             </button>
+            {/* Progress bar countdown */}
+            <div className={styles.songAddedProgress}>
+              <div className={styles.songAddedProgressBar} />
+            </div>
           </div>
         </div>
       )}

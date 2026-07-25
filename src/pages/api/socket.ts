@@ -133,7 +133,7 @@ export default async function SocketHandler(
     console.log('Client connected:', socket.id);
 
     // Join room
-    socket.on('join-room', async ({ roomId, nickname, isHost, isCarView }) => {
+    socket.on('join-room', async ({ roomId, nickname, isHost, isCarView, hostSecret }) => {
       try {
         await connectDB();
         const room = await Room.findOne({ roomId });
@@ -144,24 +144,32 @@ export default async function SocketHandler(
 
         socket.join(roomId);
 
+        // Verify host identity with secret token
+        const isVerifiedHost = isHost &&
+          room.hostNickname === nickname &&
+          room.hostSecret &&
+          hostSecret === room.hostSecret;
+
         // Update or add member
         const existingIdx = room.members.findIndex(
           (m: { nickname: string }) => m.nickname === nickname
         );
         if (existingIdx >= 0) {
+          // Preserve existing isMod status on rejoin
           room.members[existingIdx].socketId = socket.id;
-          room.members[existingIdx].isHost =
-            isHost || room.hostNickname === nickname;
+          room.members[existingIdx].isHost = isVerifiedHost || room.hostNickname === nickname && !room.hostSecret;
+          // isMod is preserved (not overwritten)
         } else {
           room.members.push({
             socketId: socket.id,
             nickname,
-            isHost: isHost || room.hostNickname === nickname,
+            isHost: isVerifiedHost,
+            isMod: false,
             joinedAt: new Date(),
           });
         }
 
-        if (isHost || room.hostNickname === nickname) {
+        if (isVerifiedHost) {
           room.hostSocketId = socket.id;
         }
 
@@ -179,9 +187,7 @@ export default async function SocketHandler(
     socket.on('add-to-queue', async ({ roomId, item }) => {
       try {
         await connectDB();
-        const room = await Room.findOne({ roomId });
-        if (!room) return;
-
+        
         const queueItem = {
           id: nanoid(),
           videoId: item.videoId,
@@ -193,11 +199,20 @@ export default async function SocketHandler(
           addedAt: new Date(),
         };
 
-        room.queue.push(queueItem);
+        // Atomic push prevents race conditions when multiple users add songs at the exact same time
+        let room = await Room.findOneAndUpdate(
+          { roomId },
+          { $push: { queue: queueItem } },
+          { new: true }
+        );
+
+        if (!room) return;
+
+        // If it was the first song added, set currentIndex to 0
         if (room.currentIndex === -1) {
           room.currentIndex = 0;
+          await room.save();
         }
-        await room.save();
 
         io.to(roomId).emit('room-update', { room: room.toObject() });
         // Notify car view about new song added
@@ -211,7 +226,7 @@ export default async function SocketHandler(
       }
     });
 
-    // Remove from queue (host only)
+    // Remove from queue (host/mod only)
     socket.on('remove-from-queue', async ({ roomId, itemId, requester }) => {
       try {
         await connectDB();
@@ -228,12 +243,32 @@ export default async function SocketHandler(
         }
 
         const removedIdx = room.queue.findIndex((q: { id: string }) => q.id === itemId);
+        if (removedIdx === -1) return;
+
+        const isCurrentlyPlaying = removedIdx === room.currentIndex;
         room.queue = room.queue.filter((q: { id: string }) => q.id !== itemId);
 
-        if (removedIdx <= room.currentIndex && room.currentIndex > 0) {
+        if (room.queue.length === 0) {
+          // Queue is now empty
+          room.currentIndex = -1;
+          room.isPlaying = false;
+        } else if (isCurrentlyPlaying) {
+          // Removed the currently playing song — play next if available
+          if (room.currentIndex >= room.queue.length) {
+            room.currentIndex = room.queue.length - 1;
+          }
+          room.isPlaying = room.queue.length > 0;
+          await room.save();
+          io.to(roomId).emit('room-update', { room: room.toObject() });
+          if (room.isPlaying) {
+            io.to(roomId).emit('force-play', { index: room.currentIndex });
+          }
+          return;
+        } else if (removedIdx < room.currentIndex) {
+          // Removed a song before current — just shift index down, don't replay
           room.currentIndex = Math.max(0, room.currentIndex - 1);
         }
-        if (room.queue.length === 0) room.currentIndex = -1;
+        // If removedIdx > currentIndex — nothing changes for playback
 
         await room.save();
         io.to(roomId).emit('room-update', { room: room.toObject() });

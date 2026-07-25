@@ -77,6 +77,9 @@ export default function QueueViewPage() {
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
 
+  // Animation state
+  const [removingId, setRemovingId] = useState<string | null>(null);
+
   // Toast
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
 
@@ -110,13 +113,13 @@ export default function QueueViewPage() {
       router.push(`/join?id=${roomId}`);
       return;
     }
-    const { nickname: nick, isHost: host } = JSON.parse(session);
+    const { nickname: nick, isHost: host, hostSecret } = JSON.parse(session);
     setNickname(nick);
     setIsHost(host);
-    initSocket(nick, host);
+    initSocket(nick, host, hostSecret || '');
   }, [roomId]);
 
-  const initSocket = useCallback((nick: string, host: boolean) => {
+  const initSocket = useCallback((nick: string, host: boolean, hostSecret: string) => {
     const socket = getSocket();
 
     // Remove duplicate listeners from previous mounts
@@ -125,11 +128,12 @@ export default function QueueViewPage() {
     socket.off('room-update');
     socket.off('host-transferred');
     socket.off('toggle-car-queue');
+    socket.off('room-deleted');
     socket.off('disconnect');
     socket.off('error');
 
     const doJoin = () => {
-      socket.emit('join-room', { roomId, nickname: nick, isHost: host, isCarView: false });
+      socket.emit('join-room', { roomId, nickname: nick, isHost: host, isCarView: false, hostSecret });
     };
 
     socket.on('connect', () => {
@@ -402,67 +406,93 @@ export default function QueueViewPage() {
         {/* QUEUE TAB */}
         {activeTab === 'queue' && (
           <div className={`${styles.tabPane} animate-fade-in`}>
-            {room?.queue.length === 0 ? (
-              <div className={styles.emptyState}>
-                <div className={styles.emptyIconSvg}><Music size={48} strokeWidth={1.5} /></div>
-                <h3>คิวว่างเปล่า</h3>
-                <p>เพิ่มเพลงจากแท็บค้นหา</p>
-                <button className="btn btn-primary" onClick={() => setActiveTab('search')} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <Search size={18} /> ค้นหาเพลง
-                </button>
-              </div>
-            ) : (
-              <div className={`${styles.queueList} stagger`}>
-                {room?.queue.map((item, idx) => (
-                  <div
-                    key={item.id}
-                    className={`glass-card ${styles.queueCard} ${idx === room.currentIndex ? styles.queueCardActive : ''} ${idx < room.currentIndex ? styles.queueCardPlayed : ''}`}
-                  >
-                    <div className={styles.queueCardLeft}>
-                      {idx === room.currentIndex ? (
-                        <div className="visualizer" style={{ width: '24px' }}>
-                          {[1, 2, 3].map((n) => <div key={n} className="visualizer-bar" />)}
-                        </div>
-                      ) : (
-                        <span className={styles.queueCardNum}>{idx + 1}</span>
-                      )}
-                      <img src={item.thumbnail} alt={item.title} className={styles.queueCardThumb} />
-                      <div className={styles.queueCardInfo}>
-                        <div className={styles.queueCardTitle}>{item.title}</div>
-                        <div className={styles.queueCardMeta} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: '2px' }}><User size={10} /> {item.addedBy}</span>
-                          {item.duration && <span>· {item.duration}</span>}
-                        </div>
+            {(() => {
+              const upcomingTracks = room?.queue.slice((room.currentIndex ?? -1) + 1) ?? [];
+              const playedCount = (room?.currentIndex ?? -1) + 1;
+
+              return (
+                <>
+                  {/* Upcoming songs */}
+                  {upcomingTracks.length === 0 ? (
+                    <div className={styles.emptyState}>
+                      <div className={styles.emptyIconSvg}><Music size={48} strokeWidth={1.5} /></div>
+                      <h3>ไม่มีเพลงในคิว</h3>
+                      <p>เพิ่มเพลงจากแท็บค้นหา</p>
+                      <button className="btn btn-primary" onClick={() => setActiveTab('search')} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <Search size={18} /> ค้นหาเพลง
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', padding: '0 4px' }}>
+                        <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+                          ในคิว ({upcomingTracks.length} เพลง)
+                        </span>
+                        {playedCount > 0 && (
+                          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                            เล่นไปแล้ว {playedCount} เพลง
+                          </span>
+                        )}
                       </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      {(isHost || isMod) && (
-                        <button
-                          className={`btn btn-primary btn-sm btn-icon`}
-                          onClick={() => {
-                            const socket = getSocket();
-                            socket.emit('jump-to-track', { roomId, requester: nickname, index: idx });
-                          }}
-                          title="เล่นทันที"
-                        >
-                          <Play size={14} />
-                        </button>
-                      )}
-                      {(isHost || isMod) && (
-                        <button
-                          id={`remove-${item.id}`}
-                          className={`btn btn-danger btn-sm btn-icon`}
-                          onClick={() => removeFromQueue(item.id)}
-                          title="ลบ"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                      <div className={`${styles.queueList} stagger`}>
+                        {upcomingTracks.map((item, upcomingIdx) => {
+                          const absoluteIdx = (room?.currentIndex ?? -1) + 1 + upcomingIdx;
+                          return (
+                            <div
+                              key={item.id}
+                              className={`glass-card ${styles.queueCard} animate-slide-down-in ${removingId === item.id ? 'animate-swipe-out' : ''}`}
+                            >
+                              <div className={styles.queueCardLeft}>
+                                <span className={styles.queueCardNum}>#{upcomingIdx + 1}</span>
+                                <img src={item.thumbnail} alt={item.title} className={styles.queueCardThumb} />
+                                <div className={styles.queueCardInfo}>
+                                  <div className={styles.queueCardTitle}>{item.title}</div>
+                                  <div className={styles.queueCardMeta} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                                    <span style={{ display: 'flex', alignItems: 'center', gap: '2px' }}><User size={10} /> {item.addedBy}</span>
+                                    {item.duration && <span>· {item.duration}</span>}
+                                  </div>
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', gap: '8px' }}>
+                                {(isHost || isMod) && (
+                                  <button
+                                    className="btn btn-primary btn-sm btn-icon"
+                                    onClick={() => {
+                                      const socket = getSocket();
+                                      socket.emit('jump-to-track', { roomId, requester: nickname, index: absoluteIdx });
+                                    }}
+                                    title="เล่นทันที"
+                                  >
+                                    <Play size={14} />
+                                  </button>
+                                )}
+                                {(isHost || isMod) && (
+                                  <button
+                                    id={`remove-${item.id}`}
+                                    className="btn btn-danger btn-sm btn-icon"
+                                    onClick={() => {
+                                      setRemovingId(item.id);
+                                      setTimeout(() => {
+                                        removeFromQueue(item.id);
+                                        setRemovingId(null);
+                                      }, 400);
+                                    }}
+                                    title="ลบ"
+                                    disabled={removingId === item.id}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                </>
+              );
+            })()}
           </div>
         )}
 

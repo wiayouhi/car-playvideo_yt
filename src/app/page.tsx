@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Music, Sparkles, Car, Headphones, Crown, ListMusic, Search, Smartphone, Zap, Lock, RefreshCw } from 'lucide-react';
+import { useSession, signIn, signOut } from 'next-auth/react';
+import { Music, Sparkles, Car, Headphones, Crown, ListMusic, Search, Smartphone, Zap, Lock, RefreshCw, LogIn, LogOut, User as UserIcon } from 'lucide-react';
 import styles from './page.module.css';
 
 interface Room {
@@ -16,6 +17,7 @@ interface Room {
 }
 
 export default function HomePage() {
+  const { data: session } = useSession();
   const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -39,6 +41,32 @@ export default function HomePage() {
 
   return (
     <main className={styles.main}>
+      {/* Auth Header */}
+
+      <div style={{ position: 'absolute', top: '24px', right: '24px', zIndex: 10 }}>
+        {session ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(255,255,255,0.05)', padding: '6px 12px', borderRadius: '24px', backdropFilter: 'blur(10px)', border: '1px solid rgba(255,255,255,0.1)' }}>
+            {session.user?.image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={session.user.image} alt="Profile" style={{ width: '28px', height: '28px', borderRadius: '50%' }} />
+            ) : (
+              <div style={{ width: '28px', height: '28px', borderRadius: '50%', background: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <UserIcon size={16} />
+              </div>
+            )}
+            <span style={{ fontSize: '14px', fontWeight: 500, color: '#fff' }}>{session.user?.name}</span>
+            <button onClick={() => signOut()} className="btn btn-ghost btn-sm btn-icon" title="ออกจากระบบ">
+              <LogOut size={16} />
+            </button>
+          </div>
+        ) : (
+          <button onClick={() => signIn('google')} className="btn btn-ghost btn-sm" style={{ display: 'flex', gap: '8px', alignItems: 'center', background: 'rgba(255,255,255,0.05)', backdropFilter: 'blur(10px)' }}>
+            <LogIn size={16} />
+            เข้าสู่ระบบ
+          </button>
+        )}
+      </div>
+
       {/* Hero Section */}
       <section className={styles.hero}>
         <div className={styles.heroInner}>
@@ -112,7 +140,7 @@ export default function HomePage() {
           </div>
 
           {loading ? (
-            <div className={styles.roomsGrid}>
+            <div className={`${styles.roomsGrid} stagger`}>
               {[1, 2, 3].map((i) => (
                 <div key={i} className={`glass-card ${styles.roomCard} ${styles.skeletonCard}`}>
                   <div className={`skeleton ${styles.skeletonLine}`} style={{ width: '60%', height: '20px' }} />
@@ -122,7 +150,7 @@ export default function HomePage() {
               ))}
             </div>
           ) : rooms.length === 0 ? (
-            <div className={`glass-card ${styles.emptyState}`}>
+            <div className={`glass-card ${styles.emptyState} animate-spring-up`}>
               <Headphones size={48} className={styles.emptyIconSvg} strokeWidth={1.5} />
               <h3>ยังไม่มีห้องที่เปิดอยู่</h3>
               <p>สร้างห้องแรกของคุณได้เลย!</p>

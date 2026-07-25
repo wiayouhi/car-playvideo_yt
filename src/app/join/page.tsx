@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, Suspense } from 'react';
+import { useState, Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, KeyRound, Smartphone, Car, Loader2, Sparkles, AlertCircle, LogIn } from 'lucide-react';
+import { useSession } from 'next-auth/react';
+import { ArrowLeft, KeyRound, Smartphone, Car, Loader2, Sparkles, AlertCircle, LogIn, User as UserIcon } from 'lucide-react';
 import styles from './join.module.css';
 
 function JoinForm() {
@@ -11,12 +12,20 @@ function JoinForm() {
   const searchParams = useSearchParams();
   const defaultId = searchParams?.get('id') || '';
 
+  const { data: session } = useSession();
   const [form, setForm] = useState({
     roomId: defaultId,
     password: '',
     nickname: '',
     enterAs: 'queue' as 'queue' | 'car',
   });
+
+  useEffect(() => {
+    if (session?.user?.name && !form.nickname) {
+      setForm((prev) => ({ ...prev, nickname: session?.user?.name || '' }));
+    }
+  }, [session, form.nickname]);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -69,7 +78,7 @@ function JoinForm() {
           <ArrowLeft size={16} /> กลับหน้าแรก
         </Link>
 
-        <div className={`glass-card ${styles.card}`}>
+        <div className={`glass-card ${styles.card} animate-scale-fade`}>
           <div className={styles.cardHeader}>
             <div className={styles.cardIconSvg}><KeyRound size={24} /></div>
             <h1 className={styles.cardTitle}>เข้าร่วมห้อง</h1>
@@ -91,7 +100,10 @@ function JoinForm() {
             </div>
 
             <div className="input-group">
-              <label className="input-label">ชื่อเล่น</label>
+              <label className="input-label" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                ชื่อเล่น
+                {session?.user && <span style={{ fontSize: '12px', color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '4px' }}><UserIcon size={12}/> ล็อกอินแล้ว</span>}
+              </label>
               <input
                 id="join-nickname"
                 className="input"

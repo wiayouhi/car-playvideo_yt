@@ -24,6 +24,7 @@ export interface IRoom extends Document {
   name: string;
   password: string;
   hostNickname: string;
+  hostSecret: string;
   hostSocketId: string;
   members: IMember[];
   queue: IQueueItem[];
@@ -60,6 +61,7 @@ const RoomSchema = new Schema<IRoom>(
     name: { type: String, required: true },
     password: { type: String, required: true },
     hostNickname: { type: String, required: true },
+    hostSecret: { type: String, required: true, default: '' },
     hostSocketId: { type: String, default: '' },
     members: [MemberSchema],
     queue: [QueueItemSchema],
