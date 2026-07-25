@@ -6,10 +6,52 @@ import Room from '@/models/Room';
 import SystemQuota from '@/models/SystemQuota';
 import { nanoid } from 'nanoid';
 
-async function fetchAutoplaySong(lastTitle: string, existingVideoIds: string[]) {
+async function fetchAutoplaySong(lastTitle: string, lastVideoId: string, existingVideoIds: string[]) {
   const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
   if (!YOUTUBE_API_KEY) return null;
   
+  // Strategy 1: YouTube Mix (RD Playlist)
+  try {
+    const playlistId = `RD${lastVideoId}`;
+    const playlistUrl = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=${playlistId}&maxResults=15&key=${YOUTUBE_API_KEY}`;
+    const res = await fetch(playlistUrl);
+    const data = await res.json();
+
+    // Increment Quota by 1 for playlistItems.list
+    try {
+      await connectDB();
+      const today = new Date().toISOString().split('T')[0];
+      await SystemQuota.findOneAndUpdate(
+        { date: today },
+        { $inc: { youtubeQuotaUsed: 1 } },
+        { upsert: true, new: true }
+      );
+    } catch (err) {
+      console.error('Failed to increment quota', err);
+    }
+
+    if (data.items && data.items.length > 0) {
+      for (const item of data.items) {
+        const vid = item.snippet.resourceId?.videoId;
+        if (vid && !existingVideoIds.includes(vid)) {
+          return {
+            id: nanoid(),
+            videoId: vid,
+            title: item.snippet.title,
+            thumbnail: item.snippet.thumbnails?.high?.url || item.snippet.thumbnails?.default?.url || '',
+            channelTitle: item.snippet.videoOwnerChannelTitle || item.snippet.channelTitle,
+            duration: '', 
+            addedBy: 'ระบบ (Auto-Mix)',
+            addedAt: new Date()
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.error('Autoplay Mix fetch error:', err);
+  }
+
+  // Strategy 2: Fallback to Search if Mix fails
   try {
     let query = lastTitle.replace(/\[.*?\]|\(.*?\)|official|music video|lyric|audio/gi, '').trim();
     if (!query) query = lastTitle;
@@ -18,6 +60,7 @@ async function fetchAutoplaySong(lastTitle: string, existingVideoIds: string[]) 
     const searchRes = await fetch(searchUrl);
     const searchData = await searchRes.json();
 
+    // Increment Quota by 100 for search.list
     try {
       await connectDB();
       const today = new Date().toISOString().split('T')[0];
@@ -37,17 +80,17 @@ async function fetchAutoplaySong(lastTitle: string, existingVideoIds: string[]) 
             id: nanoid(),
             videoId: item.id.videoId,
             title: item.snippet.title,
-            thumbnail: item.snippet.thumbnails.high?.url || item.snippet.thumbnails.default?.url,
+            thumbnail: item.snippet.thumbnails?.high?.url || item.snippet.thumbnails?.default?.url || '',
             channelTitle: item.snippet.channelTitle,
             duration: '', 
-            addedBy: 'ระบบ (Auto)',
+            addedBy: 'ระบบ (Auto-Search)',
             addedAt: new Date()
           };
         }
       }
     }
   } catch (err) {
-    console.error('Autoplay fetch error:', err);
+    console.error('Autoplay Search fetch error:', err);
   }
   return null;
 }
@@ -222,7 +265,7 @@ export default async function SocketHandler(
           if (room.autoPlay && room.queue.length > 0) {
             const lastSong = room.queue[room.currentIndex];
             const existingIds = room.queue.map((q: { videoId: string }) => q.videoId);
-            const newSong = await fetchAutoplaySong(lastSong.title, existingIds);
+            const newSong = await fetchAutoplaySong(lastSong.title, lastSong.videoId, existingIds);
             if (newSong) {
               room.queue.push(newSong);
               room.currentIndex += 1;
@@ -283,7 +326,7 @@ export default async function SocketHandler(
           if (room.autoPlay && room.queue.length > 0) {
             const lastSong = room.queue[room.currentIndex];
             const existingIds = room.queue.map((q: { videoId: string }) => q.videoId);
-            const newSong = await fetchAutoplaySong(lastSong.title, existingIds);
+            const newSong = await fetchAutoplaySong(lastSong.title, lastSong.videoId, existingIds);
             if (newSong) {
               room.queue.push(newSong);
               room.currentIndex += 1;
