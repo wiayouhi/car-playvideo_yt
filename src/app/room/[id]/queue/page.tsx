@@ -407,13 +407,12 @@ export default function QueueViewPage() {
         {activeTab === 'queue' && (
           <div className={`${styles.tabPane} animate-fade-in`}>
             {(() => {
-              const upcomingTracks = room?.queue.slice((room.currentIndex ?? -1) + 1) ?? [];
-              const playedCount = (room?.currentIndex ?? -1) + 1;
+              const allTracks = room?.queue ?? [];
+              const currentIdx = room?.currentIndex ?? -1;
 
               return (
                 <>
-                  {/* Upcoming songs */}
-                  {upcomingTracks.length === 0 ? (
+                  {allTracks.length === 0 ? (
                     <div className={styles.emptyState}>
                       <div className={styles.emptyIconSvg}><Music size={48} strokeWidth={1.5} /></div>
                       <h3>ไม่มีเพลงในคิว</h3>
@@ -426,40 +425,43 @@ export default function QueueViewPage() {
                     <>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', padding: '0 4px' }}>
                         <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                          ในคิว ({upcomingTracks.length} เพลง)
+                          คิวทั้งหมด ({allTracks.length} เพลง)
                         </span>
-                        {playedCount > 0 && (
+                        {currentIdx >= 0 && (
                           <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                            เล่นไปแล้ว {playedCount} เพลง
+                            เล่นไปแล้ว {currentIdx} เพลง
                           </span>
                         )}
                       </div>
                       <div className={`${styles.queueList} stagger`}>
-                        {upcomingTracks.map((item, upcomingIdx) => {
-                          const absoluteIdx = (room?.currentIndex ?? -1) + 1 + upcomingIdx;
+                        {allTracks.map((item, idx) => {
+                          const isPlayed = idx < currentIdx;
+                          const isCurrent = idx === currentIdx;
                           return (
                             <div
                               key={item.id}
-                              className={`glass-card ${styles.queueCard} animate-slide-down-in ${removingId === item.id ? 'animate-swipe-out' : ''}`}
+                              className={`glass-card ${styles.queueCard} animate-slide-down-in ${removingId === item.id ? 'animate-swipe-out' : ''} ${isPlayed ? styles.queueCardPlayed : ''} ${isCurrent ? styles.queueCardActive : ''}`}
                             >
                               <div className={styles.queueCardLeft}>
-                                <span className={styles.queueCardNum}>#{upcomingIdx + 1}</span>
+                                <span className={styles.queueCardNum}>#{idx + 1}</span>
                                 <img src={item.thumbnail} alt={item.title} className={styles.queueCardThumb} />
                                 <div className={styles.queueCardInfo}>
                                   <div className={styles.queueCardTitle}>{item.title}</div>
                                   <div className={styles.queueCardMeta} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                                     <span style={{ display: 'flex', alignItems: 'center', gap: '2px' }}><User size={10} /> {item.addedBy}</span>
                                     {item.duration && <span>· {item.duration}</span>}
+                                    {isCurrent && <span style={{ color: 'var(--accent-primary)' }}>· กำลังเล่น</span>}
+                                    {isPlayed && <span>· เล่นแล้ว</span>}
                                   </div>
                                 </div>
                               </div>
                               <div style={{ display: 'flex', gap: '8px' }}>
-                                {(isHost || isMod) && (
+                                {(isHost || isMod) && !isCurrent && (
                                   <button
                                     className="btn btn-primary btn-sm btn-icon"
                                     onClick={() => {
                                       const socket = getSocket();
-                                      socket.emit('jump-to-track', { roomId, requester: nickname, index: absoluteIdx });
+                                      socket.emit('jump-to-track', { roomId, requester: nickname, index: idx });
                                     }}
                                     title="เล่นทันที"
                                   >
