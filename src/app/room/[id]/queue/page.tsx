@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { MY_CATEGORIES, isFrequent, myFeed, recordPlayed } from '@/lib/played';
+import { MY_CATEGORIES, isFrequent, myFeed, recordPlayed, tasteSeeds } from '@/lib/played';
+import GoogleShelves from '@/components/GoogleShelves';
+import { LoadMore, PullRefresh } from '@/components/Scroll';
 import NowPlaying from '@/components/NowPlaying';
 import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
@@ -217,6 +219,8 @@ export default function QueueRoomPage() {
       const taste = localStorage.getItem('taste');
       if (taste) params.set('seed', taste);
       params.set('limit', '60');
+      const seeds = tasteSeeds(recent);
+      if (seeds.length) params.set('seed', seeds.join('|'));
       const res = await fetch(`/api/youtube/feed?${params.toString()}`);
       const data = await res.json();
       if (data.categories?.length) setFeedCategories(data.categories);
@@ -227,6 +231,18 @@ export default function QueueRoomPage() {
       setFeedLoading(false);
     }
   }, []);
+
+  const feedPage = useRef(1);
+  const moreFeed = useCallback(async () => {
+    if (feedCategory.startsWith('my-')) return;
+    const seeds = tasteSeeds(getRecentSearches());
+    const page = ++feedPage.current;
+    const label = feedCategories.find((c) => c.id === feedCategory)?.label || '';
+    const term = feedCategory === 'foryou' && seeds.length ? seeds[page % seeds.length] : label;
+    const d = await (await fetch(`/api/youtube/search?q=${encodeURIComponent(`เพลง ${term}`)}&limit=40&page=${Math.min(page, 8)}`)).json();
+    setFeedItems((old) => [...new Map([...old, ...((d.results || []) as VideoItem[])].map((t) => [t.videoId, t])).values()]);
+  }, [feedCategory, feedCategories]);
+  const refreshFeed = useCallback(() => { feedPage.current = 1; if (activeTab === 'feed') fetchFeed(feedCategory, true); }, [activeTab, feedCategory, fetchFeed]);
 
   const runSearch = useCallback(async (q: string) => {
     const clean = q.trim();
@@ -275,7 +291,7 @@ export default function QueueRoomPage() {
     const cookieUser = getUserSession();
     if (cookieUser?.avatarColor) setAvatarColor(cookieUser.avatarColor);
 
-    const lastCat = getLastFeedCategory() || 'energize';
+    const lastCat = tasteSeeds(getRecentSearches()).length ? 'foryou' : getLastFeedCategory() || 'energize';
     setFeedCategory(lastCat);
     fetchFeed(lastCat);
 
@@ -603,9 +619,12 @@ export default function QueueRoomPage() {
         style={{ paddingBottom: '120px' }}>
         {/* Spacer for clean top breathing room (navigation is now a fixed floating capsule!) */}
 
+        <PullRefresh onRefresh={refreshFeed} />
         {/* TAB 1: FEED + BUILT-IN SEARCH (exact YT Music style!) */}
         {activeTab === 'feed' && (
           <div className="animate-spring-up">
+            <GoogleShelves onAdd={addToQueue} />
+
             {/* Category Mood Chips */}
             <div className="chip-row" style={{ marginBottom: '14px' }}>
               {[...MY_CATEGORIES, ...feedCategories].map((cat) => (
@@ -614,6 +633,7 @@ export default function QueueRoomPage() {
                   type="button"
                   className={`chip ${feedCategory === cat.id && !searchQuery ? 'active' : ''}`}
                   onClick={() => {
+                    feedPage.current = 1;
                     setFeedCategory(cat.id);
                     saveLastFeedCategory(cat.id);
                     setSearchQuery('');
@@ -630,11 +650,6 @@ export default function QueueRoomPage() {
               <h2 style={{ fontSize: '20px', fontWeight: 800 }}>
                 {searchQuery.trim() ? `ผลการค้นหา "${searchQuery}"` : 'ฟีดเพลงแนะนำสำหรับคุณ'}
               </h2>
-              {!searchQuery.trim() && (
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => fetchFeed(feedCategory, true)}>
-                  <RefreshCw size={13} /> รีเฟรช / สุ่มเพลงใหม่
-                </button>
-              )}
             </div>
 
             {feedLoading && !searchQuery.trim() ? (
@@ -746,14 +761,7 @@ export default function QueueRoomPage() {
                     </div>
                   </div>
                 )}
-
-                {!searchQuery.trim() && (
-                  <div style={{ textAlign: 'center', paddingTop: '8px' }}>
-                    <button type="button" className="btn btn-secondary" onClick={() => fetchFeed(feedCategory, true)}>
-                      <RefreshCw size={15} /> สุ่มเพลงชุดใหม่ในหมวดนี้
-                    </button>
-                  </div>
-                )}
+                <LoadMore onMore={moreFeed} />
               </div>
             )}
           </div>
@@ -1243,9 +1251,9 @@ export default function QueueRoomPage() {
         }}
       >
         {[
-          { label: 'หน้าแรก', icon: <Flame />, on: activeTab === 'feed', go: () => setActiveTab('feed') },
+          { label: 'หน้าแรก', icon: <Flame />, on: activeTab === 'feed', go: () => goTab(() => setActiveTab('feed')) },
           { label: 'ค้นหา', icon: <Search />, on: searchOpen, go: () => setSearchOpen(true) },
-          { label: 'คลังเพลง', icon: <ListPlus />, on: activeTab === 'playlist', go: () => setActiveTab('playlist') },
+          { label: 'คลังเพลง', icon: <ListPlus />, on: activeTab === 'playlist', go: () => goTab(() => setActiveTab('playlist')) },
         ].map((m) => (
           <button key={m.label} type="button" className={`ytm-nav-item ${m.on ? 'active' : ''}`} onClick={m.go}>
             {m.icon}
@@ -1260,7 +1268,6 @@ export default function QueueRoomPage() {
           playing={Boolean(room?.isPlaying)}
           onClose={() => setActiveTab('feed')}
           onToggle={canControl ? () => getSocket().emit('play-pause', { roomId, hostSecret, isPlaying: !room?.isPlaying }) : undefined}
-          onVolume={isHost ? (volume: number) => getSocket().emit('set-volume', { roomId, hostSecret, volume }) : undefined}
           onMenu={(m) => { if (m === 'search') { setActiveTab('feed'); setSearchOpen(true); } else setActiveTab(m); }}
           onSkip={() => { if (canControl) getSocket().emit('skip-track', { roomId, hostSecret }); else getSocket().emit('vote-skip', { roomId, voter: nickname }); }}
         />

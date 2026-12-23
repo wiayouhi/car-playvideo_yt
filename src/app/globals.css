@@ -677,3 +677,31 @@ html:not([data-seen]) .page-in{animation-delay:2.2s}
 .brk-list span{width:120px;min-width:0;animation:slide-in .6s both}.brk-list img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:10px}.brk-list small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .vol{display:flex;align-items:center;gap:10px;margin-bottom:12px}.vol input{flex:1;height:40px;accent-color:#ff2d55}
 .np .np-top{display:flex;justify-content:space-between;align-items:center}.np-top button{padding:0 8px;font-size:14px}
+
+/* เมนู: กระจกฝ้าสีเดียว ตัวเลือกมีแคปซูลเด้งหลังไอคอน */
+.sam-nav{background:#15161cd9!important;border-color:#ffffff14!important;border-radius:28px!important}
+.sam-nav .ytm-nav-item,.sam-nav .ytm-nav-item.active{background:none!important;color:#8b8d98!important}
+.sam-nav .ytm-nav-item.active{color:#fff!important}
+.sam-nav .ytm-nav-item svg{box-sizing:content-box;padding:4px 18px;border-radius:99px;transition:background .3s,transform .4s cubic-bezier(.3,1.8,.5,1)}
+.sam-nav .ytm-nav-item.active svg{background:#ffffff1f;transform:translateY(-2px)}
+.shelf h3{margin:0 0 8px}.shelf>div{display:flex;gap:12px;margin-bottom:18px}.shelf button{flex:0 0 140px;background:none;border:0;color:inherit;text-align:left;cursor:pointer}.shelf img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:12px}.shelf span{display:block;font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.q-card{display:flex;flex-shrink:0;align-items:center;gap:12px;padding:8px;margin-bottom:8px;border:1px solid #ffffff24;border-radius:14px;background:#ffffff12;text-align:left;animation:rise .5s both}
+.q-card img{width:56px;height:56px;border-radius:9px;object-fit:cover}.q-card span{min-width:0}.q-card b,.q-card small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@keyframes rise{from{opacity:0;transform:translateY(22px)}}
+.np{animation:sheet .45s cubic-bezier(.2,.9,.3,1)}@keyframes sheet{from{transform:translateY(100%)}}
+.so,.np-body>img,.ytm-main>div{animation:rise .4s ease-out}
+.np .np-line{animation:rise .5s backwards;transition:opacity .5s,transform .5s,max-height .5s,padding .5s;max-height:240px}
+.np .np-line.gap{max-height:0;min-height:0;padding:0;opacity:0;overflow:hidden}.np .np-line.gap.on{max-height:70px;padding:14px 0;opacity:1}
+.np-line.on .w{animation:lit .25s both}@keyframes lit{from{opacity:.3}to{opacity:1;text-shadow:0 0 14px #fff8}}
+.brk{flex-direction:row;flex-wrap:wrap;justify-content:space-between;text-align:left;padding:5% 6%;background:#0c1030;animation:none;visibility:hidden;clip-path:circle(0 at 0 100%);transition:clip-path .8s,visibility .8s}
+.brk.on{visibility:visible;clip-path:circle(150% at 0 100%)}
+.brk-main{position:relative;z-index:1;flex:1 1 260px;align-self:flex-end}.brk-main strong{font-size:clamp(56px,11vw,140px);line-height:1}
+.brk-side{position:relative;z-index:1;width:min(100%,320px)}.brk:not(.on) .q-card{animation:none}
+.brk-wave{position:absolute;left:0;bottom:0;width:100%;height:28%}
+
+.np-body,.so{overscroll-behavior:contain}
+.so.bye,.np.bye{animation:away .3s ease-in forwards}@keyframes away{to{transform:translateY(100%);opacity:.3}}
+.pull{display:flex;align-items:center;justify-content:center;overflow:hidden;transition:height .2s}
+.so-row{animation:rise .4s both}
+.brk-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:brightness(.6);animation:zoom 30s ease-in-out infinite alternate}@keyframes zoom{to{transform:scale(1.08)}}
+.brk-tools{position:absolute;z-index:2;top:14px;left:14px;display:flex;gap:8px}.brk-tools>*{padding:8px 14px;border:0;border-radius:99px;background:#0008;color:#fff;font-size:13px;cursor:pointer}

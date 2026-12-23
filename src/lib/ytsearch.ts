@@ -110,7 +110,7 @@ export async function lookupVideoById(videoId: string): Promise<VideoResult> {
   };
 }
 
-export async function searchYouTubeUnlimited(query: string, limit = 14): Promise<VideoResult[]> {
+export async function searchYouTubeUnlimited(query: string, limit = 14, page = 1): Promise<VideoResult[]> {
   const cleanQuery = query.trim();
   if (!cleanQuery) return [];
 
@@ -121,12 +121,12 @@ export async function searchYouTubeUnlimited(query: string, limit = 14): Promise
     return [video];
   }
 
-  const cacheKey = `q:${cleanQuery.toLowerCase()}:${limit}`;
+  const cacheKey = `q:${cleanQuery.toLowerCase()}:${limit}:${page}`;
   const cached = getCache(cacheKey);
   if (cached) return cached;
 
   try {
-    const result = await ytSearch(cleanQuery);
+    const result = await ytSearch({ query: cleanQuery, pageStart: (page - 1) * 3 + 1, pageEnd: page * 3 } as unknown as string);
     const videos: VideoResult[] = (result.videos || [])
       .filter((v) => v && v.videoId && v.title)
       .slice(0, limit)

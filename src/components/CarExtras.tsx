@@ -1,28 +1,16 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 type Track = { videoId: string; title: string; thumbnail: string };
 type Note = { title: string; subtitle?: string; thumbnail?: string };
 
 /* eslint-disable @next/next/no-img-element */
-// แจ้งเตือนทรง Dynamic Island: ใช้ทั้งตอนเพิ่มเพลงและตอนเปลี่ยนเพลง
-export function Island({ note, leaving, track }: { note: Note | null; leaving: boolean; track?: Track }) {
-  const last = useRef<Track | undefined>(undefined);
-  const [change, setChange] = useState<{ from?: Track; to: Track } | null>(null);
-  useEffect(() => {
-    if (!track || last.current?.videoId === track.videoId) return;
-    setChange({ from: last.current, to: track });
-    last.current = track;
-    const t = setTimeout(() => setChange(null), 4500);
-    return () => clearTimeout(t);
-  }, [track]);
-
-  const v = note || (change && { title: change.to.title, subtitle: 'กำลังเล่น', thumbnail: change.to.thumbnail });
+// แจ้งเตือนทรง Dynamic Island: ใช้ทั้งตอนเพิ่มเพลง
+export function Island({ note: v, leaving }: { note: Note | null; leaving: boolean }) {
   if (!v) return null;
   return (
-    <div key={v.title + v.subtitle} className={`island ${note && leaving ? 'out' : ''}`} role="status">
+    <div key={v.title + v.subtitle} className={`island ${leaving ? 'out' : ''}`} role="status">
       <span className="island-art">
-        {!note && change?.from && <img className="old" src={change.from.thumbnail} alt="" />}
         {v.thumbnail && <img className="new" src={v.thumbnail} alt="" />}
       </span>
       <span className="island-text"><b>{v.title}</b><small>{v.subtitle}</small></span>
@@ -35,26 +23,43 @@ export function Island({ note, leaving, track }: { note: Note | null; leaving: b
   );
 }
 
-export function BreakScreen({ clock, message, queue }: { clock: string; message: string; queue: Track[] }) {
+export function BreakScreen({ on, clock, message, queue }: { on: boolean; clock: string; message: string; queue: Track[] }) {
+  const [bg, setBg] = useState('');
+  useEffect(() => setBg(localStorage.getItem('brk-bg') || ''), []);
+  const pick = (file?: File) => {
+    if (!file) return;
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1920 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = img.width * k; c.height = img.height * k;
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', 0.82);
+      setBg(url);
+      try { localStorage.setItem('brk-bg', url); } catch {}
+      URL.revokeObjectURL(img.src);
+    };
+    img.src = URL.createObjectURL(file);
+  };
   return (
-    <div className="brk">
-      <svg viewBox="0 0 200 200" aria-hidden="true">
-        <g>
-          <animateTransform attributeName="transform" type="rotate" from="0 100 100" to="360 100 100" dur="8s" repeatCount="indefinite" />
-          <circle cx="100" cy="100" r="90" fill="#0d0d12" stroke="#ffffff33" />
-          {[74, 62, 50].map((r) => <circle key={r} cx="100" cy="100" r={r} fill="none" stroke="#ffffff1f" strokeDasharray="90 30" />)}
-          <circle cx="100" cy="100" r="32" fill="#ff2d55" />
-          <circle cx="100" cy="82" r="6" fill="#fff" />
-        </g>
-        <circle cx="100" cy="100" r="4" fill="#090a10" />
-      </svg>
-      <strong>{clock}</strong>
-      <h2>{message}</h2>
-      <div className="brk-list">
-        {queue.slice(0, 4).map((t, i) => (
-          <span key={t.videoId + i} style={{ animationDelay: `${i * 0.12}s` }}><img src={t.thumbnail} alt="" /><small>{t.title}</small></span>
+    <div className={`brk ${on ? 'on' : ''}`} aria-hidden={!on}>
+      {bg && <img className="brk-bg" src={bg} alt="" />}
+      <div className="brk-tools">
+        <label>ใส่รูปพื้นหลัง<input type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} /></label>
+        {bg && <button type="button" onClick={() => { setBg(''); localStorage.removeItem('brk-bg'); }}>เอารูปออก</button>}
+      </div>
+      <div className="brk-main"><strong>{clock}</strong><h2>{message}</h2></div>
+      <div className="brk-side">
+        {queue.slice(0, 5).map((t, i) => (
+          <div className="q-card" key={t.videoId + i} style={{ animationDelay: `${i * 0.12}s` }}><img src={t.thumbnail} alt="" /><span><b>{t.title}</b></span></div>
         ))}
       </div>
+      <svg className="brk-wave" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true">
+        {[0.5, 0.3, 0.18].map((o, i) => (
+          <path key={o} fill="#8ea2ff" opacity={o} d="M0 60Q150 0 300 60T600 60T900 60T1200 60T1500 60T1800 60V120H0Z">
+            <animateTransform attributeName="transform" type="translate" from="0 0" to="-600 0" dur={`${7 + i * 4}s`} repeatCount="indefinite" />
+          </path>))}
+      </svg>
     </div>
   );
 }

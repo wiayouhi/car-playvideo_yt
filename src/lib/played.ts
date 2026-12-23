@@ -23,3 +23,13 @@ export function myFeed<T>(id: string): T[] {
   return list.slice(0, 60).map((r) => r.item);
 }
 export const isFrequent = (videoId: string) => (read()[videoId]?.n || 0) >= 2;
+// คำตั้งต้นของฟีด: ศิลปินที่เพิ่มบ่อย แล้วตามด้วยคำค้นล่าสุด
+export function tasteSeeds(recent: string[]) {
+  const score: Record<string, number> = {};
+  Object.values(read<{ videoId: string; channelTitle?: string }>()).forEach((r) => {
+    const a = (r.item.channelTitle || '').replace(/- Topic|official|VEVO/gi, '').trim();
+    if (a) score[a] = (score[a] || 0) + r.n;
+  });
+  const top = Object.entries(score).sort((a, b) => b[1] - a[1]).slice(0, 3).map((x) => x[0]);
+  return [...new Set([...top, ...recent.slice(0, 2)])].slice(0, 4);
+}

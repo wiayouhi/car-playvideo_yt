@@ -13,10 +13,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const limitParam = parseInt(String(req.query.limit || '14'), 10);
-  const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 24) : 14;
+  const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 60) : 14;
 
   try {
-    const results = await searchYouTubeUnlimited(query, limit);
+    const results = await searchYouTubeUnlimited(query, limit, Math.min(Math.max(Number(req.query.page) || 1, 1), 8));
     return res.status(200).json({
       results,
       provider: 'yt-search-unlimited',

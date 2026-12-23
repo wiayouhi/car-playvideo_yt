@@ -1,13 +1,14 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, History, Plus, Search, X } from 'lucide-react';
+import { LoadMore, Loader } from './Scroll';
 import { addRecentSearch, getRecentSearches } from '@/lib/cookies';
 
 type Item = { videoId: string; title: string; thumbnail: string; channelTitle: string; duration?: string };
 const GENRES = ['เพลงไทยป๊อป', 'ลูกทุ่ง', 'เพลงร็อกไทย', 'ฮิปฮอปไทย', 'T-Pop', 'K-Pop', 'อินดี้ไทย', 'Lo-fi', 'EDM', 'เพลงสากลฮิต'];
 const covers: Record<string, string> = {};
-const search = async (q: string, limit: number) =>
-  (await (await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}&limit=${limit}`)).json()).results || [];
+const search = async (q: string, limit: number, page = 1) =>
+  (await (await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}&limit=${limit}&page=${page}`)).json()).results || [];
 
 function Genre({ name, onPick }: { name: string; onPick: (s: string) => void }) {
   const [img, setImg] = useState(covers[name]);
@@ -26,6 +27,14 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, added }:
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const seq = useRef(0);
+  const page = useRef(1);
+  const [closing, setClosing] = useState(false);
+  const close = () => { setClosing(true); setTimeout(onClose, 300); };
+  const more = async () => {
+    const id = seq.current;
+    const next: T[] = await search(q.trim(), 60, ++page.current);
+    if (id === seq.current) setResults((old) => [...new Map([...(old || []), ...next].map((t) => [t.videoId, t])).values()]);
+  };
   const input = useRef<HTMLInputElement>(null);
 
   // แนะนำคำค้นเฉพาะตอนกำลังพิมพ์ ผลเพลงจะโหลดเมื่อกดค้นหา/เลือกคำเท่านั้น รายการจึงไม่เด้งใต้นิ้ว
@@ -45,11 +54,12 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, added }:
   const run = async (v: string) => {
     if (!v.trim()) return;
     reset(v);
+    page.current = 1;
     const id = seq.current;
     setLoading(true);
     input.current?.blur();
     try {
-      const r = await search(v.trim(), 30);
+      const r = await search(v.trim(), 60);
       if (id !== seq.current) return;
       setResults(r);
       if (r.length) addRecentSearch(v.trim());
@@ -59,30 +69,23 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, added }:
 
   const words = q.trim() ? sug : getRecentSearches().slice(0, 6);
   return (
-    <div className="so">
+    <div className={`so ${closing ? 'bye' : ''}`}>
       <form className="so-bar" onSubmit={(e) => { e.preventDefault(); run(q); }}>
-        <button type="button" onClick={onClose} aria-label="กลับ"><ArrowLeft size={22} /></button>
-        <input ref={input} autoFocus value={q} onChange={(e) => reset(e.target.value)} placeholder="ค้นหาเพลง ศิลปิน หรือลิงก์ YouTube" enterKeyHint="search" />
+        <button type="button" onClick={close} aria-label="กลับ"><ArrowLeft size={22} /></button>
+        <input type="search" ref={input} autoFocus value={q} onChange={(e) => reset(e.target.value)} placeholder="ค้นหาเพลง ศิลปิน หรือลิงก์ YouTube" enterKeyHint="search" />
         {q && <button type="button" onClick={() => { reset(''); input.current?.focus(); }} aria-label="ล้าง"><X size={20} /></button>}
       </form>
       {loading ? (
-        <div className="so-load" role="status">
-          <svg width="64" height="40" fill="#ff2d55">{[0, 1, 2, 3, 4].map((i) => (
-            <rect key={i} x={i * 14} width="8" y="10" height="20" rx="4">
-              <animate attributeName="height" values="8;40;8" dur=".9s" begin={`${i * 0.12}s`} repeatCount="indefinite" />
-              <animate attributeName="y" values="16;0;16" dur=".9s" begin={`${i * 0.12}s`} repeatCount="indefinite" />
-            </rect>))}</svg>
-          กำลังหาเพลง...
-        </div>
+        <Loader />
       ) : error ? <p>ค้นหาไม่สำเร็จ ลองกดค้นหาอีกครั้ง</p> : results ? (
-        results.length ? results.map((t) => (
+        results.length ? <>{results.map((t) => (
           <button type="button" key={t.videoId} className="so-row" onClick={() => onAdd(t)}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={t.thumbnail} alt="" />
             <span><b>{t.title}</b><small>{t.channelTitle} {t.duration}</small></span>
             {added[t.videoId] ? <Check size={22} color="#30d158" /> : <Plus size={22} />}
           </button>
-        )) : <p>ไม่พบเพลง ลองคำอื่น</p>
+        ))}<LoadMore onMore={more} /></> : <p>ไม่พบเพลง ลองคำอื่น</p>
       ) : (
         <>
           {words.map((s) => (

@@ -1,15 +1,30 @@
-# webyoutube: shared music queue rooms
+# webyoutube: ห้องเปิดเพลงด้วยกัน
 
-A Next.js app where friends add YouTube songs to one queue from their phones while a big screen (car or TV) plays them.
+เพื่อนเพิ่มเพลง YouTube เข้าคิวเดียวกันจากมือถือ แล้วเล่นบนจอใหญ่ในรถหรือทีวี
 
-## Features
-- Rooms with a join page, share sheet and QR code
-- Real-time queue over Socket.IO, with vote skip
-- Player screen with standby mode and notifications
-- Search and a music feed based on the artists your room queues
-- Admin tools: shuffle, remove duplicates, clear upcoming, autoplay toggle (off by default)
-- `/status` page with server totals
-- Optional Google sign-in
+| หน้าแรก | ค้นหา | หน้าเพลง |
+| --- | --- | --- |
+| ![หน้าแรก](docs/home.svg) | ![ค้นหา](docs/search.svg) | ![หน้าเพลง](docs/now-playing.svg) |
+
+![จอภาพโหมดพัก](docs/screen.svg)
+
+> ภาพด้านบนเป็นภาพประกอบโครงหน้าจอ ไม่ใช่ภาพถ่ายหน้าจอจริง
+
+## ทำอะไรได้บ้าง
+**มือถือ**
+- เมนู หน้าแรก ค้นหา คลังเพลง และปัดเปลี่ยนหน้าได้
+- ฟีดตามเพลงที่ฟัง หมวดฟังต่อ รายการโปรด เพลงถูกลืม และแนวเพลง
+- ดึงลงเพื่อรีเฟรช เลื่อนถึงท้ายเพื่อโหลดเพิ่ม
+- หน้าเพลงมีเนื้อเพลงเลื่อนตามเพลง (ต้องเปิดจอภาพ) และคิวพร้อมชื่อคนขอ จังหวะรายคำเป็นการประมาณเมื่อไฟล์ไม่มีเวลารายคำ
+- ซิงก์เพลย์ลิสต์ YouTube โดยเลือกเฉพาะเพลงที่ต้องการ
+
+**จอภาพ**
+- แจ้งเตือนเมื่อมีคนเพิ่มเพลง และแสดงเพลงต่อไปเมื่อใกล้จบ
+- หน้าพักมีนาฬิกา คิว คลื่นเคลื่อนไหว และใส่รูปพื้นหลังเองได้
+
+**ห้อง**
+- เข้าห้องด้วยรหัสหรือ QR โหวตข้ามเพลง และเครื่องมือแอดมิน
+- หน้า `/status` และเข้าสู่ระบบด้วย Google (ไม่บังคับ)
 
 ## Requirements
 - Node.js 20.9 or newer
@@ -48,6 +63,7 @@ npm run build && npm run start # production, noticeably smoother
 | `src/app/room/[id]/car` | Player screen |
 | `src/pages/api` | REST endpoints and the Socket.IO server |
 | `src/lib`, `src/models` | Database, YouTube search, schemas |
+| `docs` | ภาพประกอบใน README |
 | `src/components` | Shared UI, including `Splash.tsx` (first-visit loader) |
 
 ## Deploy

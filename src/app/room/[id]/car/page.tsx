@@ -286,7 +286,7 @@ export default function MonitorDisplayPage() {
     const t = setInterval(() => {
       const time = playerRef.current?.getCurrentTime?.();
       if (typeof time === 'number') getSocket().emit('progress', { roomId, time });
-    }, 1000);
+    }, 500);
     return () => clearInterval(t);
   }, [roomId]);
 
@@ -609,9 +609,7 @@ export default function MonitorDisplayPage() {
             </button>
           )}
 
-          {room?.standbyMode && (
-            <BreakScreen clock={clockStr || '--:--'} message={room.standbyMessage || 'แวะพักสักครู่ เดี๋ยวกลับมาฟังกันต่อ'} queue={upcomingTracks} />
-          )}
+          <BreakScreen on={Boolean(room?.standbyMode)} clock={clockStr || '--:--'} message={room?.standbyMessage || 'แวะพักสักครู่ เดี๋ยวกลับมาฟังกันต่อ'} queue={upcomingTracks} />
 
           {/* Friendly Embed Error + Open Original YouTube Link */}
           {playerError && (
@@ -683,7 +681,7 @@ export default function MonitorDisplayPage() {
           </div>
 
           <VoteBurst count={room?.skipVotes?.length || 0} />
-          <Island note={notif} leaving={notifLeaving} track={currentTrack} />
+          <Island note={notif} leaving={notifLeaving} />
 
           {/* Up Next Widget */}
           {showNextWidget && nextTrack && (
