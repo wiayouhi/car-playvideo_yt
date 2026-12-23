@@ -1,99 +1,11 @@
+import { guardSocket } from '@/lib/roomGuard';
 import { Server as NetServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { NextApiRequest, NextApiResponse } from 'next';
 import connectDB from '@/lib/mongodb';
 import Room from '@/models/Room';
-import SystemQuota from '@/models/SystemQuota';
+import { findAutoplayCandidate } from '@/lib/ytsearch';
 import { nanoid } from 'nanoid';
-
-async function fetchAutoplaySong(lastTitle: string, lastVideoId: string, existingVideoIds: string[]) {
-  const YOUTUBE_API_KEY = process.env.YOUTUBE_API_KEY;
-  if (!YOUTUBE_API_KEY) return null;
-  
-  // Strategy 1: YouTube Mix (RD Playlist)
-  try {
-    const playlistId = `RD${lastVideoId}`;
-    const playlistUrl = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=${playlistId}&maxResults=15&key=${YOUTUBE_API_KEY}`;
-    const res = await fetch(playlistUrl);
-    const data = await res.json();
-
-    // Increment Quota by 1 for playlistItems.list
-    try {
-      await connectDB();
-      const today = new Date().toISOString().split('T')[0];
-      await SystemQuota.findOneAndUpdate(
-        { date: today },
-        { $inc: { youtubeQuotaUsed: 1 } },
-        { upsert: true, new: true }
-      );
-    } catch (err) {
-      console.error('Failed to increment quota', err);
-    }
-
-    if (data.items && data.items.length > 0) {
-      for (const item of data.items) {
-        const vid = item.snippet.resourceId?.videoId;
-        if (vid && !existingVideoIds.includes(vid)) {
-          return {
-            id: nanoid(),
-            videoId: vid,
-            title: item.snippet.title,
-            thumbnail: item.snippet.thumbnails?.high?.url || item.snippet.thumbnails?.default?.url || '',
-            channelTitle: item.snippet.videoOwnerChannelTitle || item.snippet.channelTitle,
-            duration: '', 
-            addedBy: 'ระบบ (Auto-Mix)',
-            addedAt: new Date()
-          };
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Autoplay Mix fetch error:', err);
-  }
-
-  // Strategy 2: Fallback to Search if Mix fails
-  try {
-    let query = lastTitle.replace(/\[.*?\]|\(.*?\)|official|music video|lyric|audio/gi, '').trim();
-    if (!query) query = lastTitle;
-
-    const searchUrl = `https://www.googleapis.com/youtube/v3/search?part=snippet&q=${encodeURIComponent(query)}&type=video&maxResults=15&key=${YOUTUBE_API_KEY}`;
-    const searchRes = await fetch(searchUrl);
-    const searchData = await searchRes.json();
-
-    // Increment Quota by 100 for search.list
-    try {
-      await connectDB();
-      const today = new Date().toISOString().split('T')[0];
-      await SystemQuota.findOneAndUpdate(
-        { date: today },
-        { $inc: { youtubeQuotaUsed: 100 } },
-        { upsert: true, new: true }
-      );
-    } catch (err) {
-      console.error('Failed to increment quota', err);
-    }
-    
-    if (searchData.items) {
-      for (const item of searchData.items) {
-        if (!existingVideoIds.includes(item.id.videoId)) {
-          return {
-            id: nanoid(),
-            videoId: item.id.videoId,
-            title: item.snippet.title,
-            thumbnail: item.snippet.thumbnails?.high?.url || item.snippet.thumbnails?.default?.url || '',
-            channelTitle: item.snippet.channelTitle,
-            duration: '', 
-            addedBy: 'ระบบ (Auto-Search)',
-            addedAt: new Date()
-          };
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Autoplay Search fetch error:', err);
-  }
-  return null;
-}
 
 export type NextApiResponseServerIO = NextApiResponse & {
   socket: {
@@ -109,136 +21,391 @@ export const config = {
   },
 };
 
+const trackEndedCooldown = new Map<string, number>();
+
+function getNextDisplayNumber(displays: { displayNumber: number }[]): number {
+  const used = new Set(displays.map((d) => d.displayNumber));
+  let num = 1;
+  while (used.has(num)) num++;
+  return num;
+}
+
+function getSkipThreshold(memberCount: number): number {
+  if (memberCount <= 1) return 1;
+  return Math.max(2, Math.ceil(memberCount / 2));
+}
+
+/**
+ * STRICT Host verification — prevents nickname spoofing!
+ * A caller is Host ONLY if their `hostSecret` matches `room.hostSecret`
+ * OR their live `socket.id` matches the verified `room.hostSocketId`.
+ */
+function verifyHost(
+  room: { hostSecret: string; hostSocketId: string },
+  socketId: string,
+  hostSecret?: string
+): boolean {
+  if (room.hostSecret && hostSecret && hostSecret === room.hostSecret) {
+    return true;
+  }
+  if (room.hostSocketId && room.hostSocketId === socketId) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Verify Host OR verified Mod (by socketId, never by spoofable nickname alone).
+ */
+function verifyHostOrMod(
+  room: {
+    hostSecret: string;
+    hostSocketId: string;
+    members: { socketId: string; isMod?: boolean; isHost?: boolean }[];
+  },
+  socketId: string,
+  hostSecret?: string
+): boolean {
+  if (verifyHost(room, socketId, hostSecret)) return true;
+  const member = room.members.find((m) => m.socketId === socketId);
+  return Boolean(member?.isMod);
+}
+
+/** Strip sensitive fields before broadcasting room state to clients */
+function sanitizeRoom(roomDoc: { toObject: () => Record<string, unknown> }) {
+  const obj = roomDoc.toObject();
+  delete obj.password;
+  delete obj.hostSecret;
+  delete obj.hostSocketId;
+  return obj;
+}
+
+async function createAutoplaySong(
+  lastTitle: string,
+  lastChannel: string,
+  existingVideoIds: string[]
+) {
+  try {
+    const candidate = await findAutoplayCandidate(lastTitle, lastChannel, existingVideoIds);
+    if (!candidate) return null;
+    return {
+      id: nanoid(),
+      videoId: candidate.videoId,
+      title: candidate.title,
+      thumbnail: candidate.thumbnail,
+      channelTitle: candidate.channelTitle,
+      duration: candidate.duration || '',
+      addedBy: 'Auto-Play',
+      addedAt: new Date(),
+    };
+  } catch (err) {
+    console.error('Autoplay error:', err);
+    return null;
+  }
+}
+
 export default async function SocketHandler(
   req: NextApiRequest,
   res: NextApiResponseServerIO
 ) {
   if (res.socket.server.io) {
-    res.end();
+    res.status(200).json({ ok: true, attached: true });
     return;
   }
 
   const io = new SocketIOServer(res.socket.server, {
     path: '/api/socket',
     addTrailingSlash: false,
-    cors: {
-      origin: '*',
-      methods: ['GET', 'POST'],
-    },
+    pingInterval: 15000,
+    pingTimeout: 30000,
+    cors: { origin: '*', methods: ['GET', 'POST'] },
   });
 
   res.socket.server.io = io;
 
-  io.on('connection', (socket) => {
-    console.log('Client connected:', socket.id);
+  const advanceToNextTrack = async (
+    room: InstanceType<typeof Room>,
+    reason: 'skip' | 'vote-skip' | 'ended'
+  ) => {
+    let nextSongAdded = null;
+    if (room.currentIndex < room.queue.length - 1) {
+      room.currentIndex += 1;
+      room.isPlaying = true;
+    } else if (room.autoPlay && room.queue.length > 0) {
+      const lastSong = room.queue[room.currentIndex] || room.queue[room.queue.length - 1];
+      const existingIds = room.queue.map((q: { videoId: string }) => q.videoId);
+      nextSongAdded = await createAutoplaySong(lastSong.title, lastSong.channelTitle, existingIds);
+      if (nextSongAdded) {
+        room.queue.push(nextSongAdded);
+        room.currentIndex = room.queue.length - 1;
+        room.isPlaying = true;
+      } else {
+        room.isPlaying = false;
+      }
+    } else {
+      room.isPlaying = false;
+      room.currentIndex = -1; // queue finished: show idle screen
+    }
 
-    // Join room
-    socket.on('join-room', async ({ roomId, nickname, isHost, isCarView, hostSecret }) => {
+    room.skipVotes = [];
+    await room.save();
+
+    const targetTrack = room.currentIndex >= 0 ? room.queue[room.currentIndex] : null;
+    if (targetTrack && room.isPlaying) {
+      io.to(room.roomId).emit('track-changing', {
+        title: targetTrack.title,
+        thumbnail: targetTrack.thumbnail,
+        addedBy: targetTrack.addedBy,
+        reason,
+      });
+    }
+
+    io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+    if (nextSongAdded) {
+      io.to(room.roomId).emit('song-added', {
+        title: nextSongAdded.title,
+        thumbnail: nextSongAdded.thumbnail,
+        channelTitle: nextSongAdded.channelTitle,
+        addedBy: nextSongAdded.addedBy,
+      });
+    }
+    io.to(room.roomId).emit('force-play', {
+      index: room.currentIndex,
+      videoId: targetTrack?.videoId || '',
+    });
+  };
+
+  io.on('connection', (socket) => {
+    guardSocket(socket);
+    // Join Room with strict Host impersonation protection
+    socket.on('join-room', async ({ roomId, nickname, isCarView, hostSecret }) => {
       try {
+        if (!roomId) return;
         await connectDB();
-        const room = await Room.findOne({ roomId });
+        const normalizedId = String(roomId).trim().toUpperCase();
+        const room = await Room.findOne({ roomId: normalizedId });
         if (!room) {
-          socket.emit('error', { message: 'Room not found' });
+          socket.emit('error', { message: 'ไม่พบห้องนี้ หรือห้องถูกปิดไปแล้ว' });
           return;
         }
 
-        socket.join(roomId);
+        socket.join(room.roomId);
 
-        // Verify host identity with secret token
-        const isVerifiedHost = isHost &&
-          room.hostNickname === nickname &&
-          room.hostSecret &&
-          hostSecret === room.hostSecret;
-
-        // Update or add member
-        const existingIdx = room.members.findIndex(
-          (m: { nickname: string }) => m.nickname === nickname
-        );
-        if (existingIdx >= 0) {
-          // Preserve existing isMod status on rejoin
-          room.members[existingIdx].socketId = socket.id;
-          room.members[existingIdx].isHost = isVerifiedHost || room.hostNickname === nickname && !room.hostSecret;
-          // isMod is preserved (not overwritten)
-        } else {
-          room.members.push({
-            socketId: socket.id,
-            nickname,
-            isHost: isVerifiedHost,
-            isMod: false,
-            joinedAt: new Date(),
-          });
+        let assignedDisplay: { socketId: string; displayNumber: number; label: string } | null = null;
+        if (isCarView) {
+          if (!Array.isArray(room.displays)) room.displays = [];
+          const existingDispIdx = room.displays.findIndex(
+            (d: { socketId: string }) => d.socketId === socket.id
+          );
+          if (existingDispIdx === -1) {
+            const displayNumber = getNextDisplayNumber(room.displays);
+            assignedDisplay = {
+              socketId: socket.id,
+              displayNumber,
+              label: `จอภาพ ${displayNumber}`,
+            };
+            room.displays.push({ ...assignedDisplay, connectedAt: new Date() });
+          } else {
+            assignedDisplay = room.displays[existingDispIdx];
+          }
+          socket.emit('display-assigned', assignedDisplay);
         }
 
-        if (isVerifiedHost) {
-          room.hostSocketId = socket.id;
+        let isVerifiedHost = false;
+        let finalNickname = (nickname || '').trim() || (assignedDisplay ? assignedDisplay.label : 'ผู้ชม');
+
+        if (!isCarView) {
+          isVerifiedHost = Boolean(room.hostSecret && hostSecret && hostSecret === room.hostSecret);
+
+          // Anti-impersonation: if a NON-host tries to use the exact hostNickname, tag them clearly!
+          if (!isVerifiedHost && finalNickname.toLowerCase() === String(room.hostNickname || '').trim().toLowerCase()) {
+            const suffix = Math.floor(10 + Math.random() * 89);
+            finalNickname = `${finalNickname}#${suffix}`;
+            socket.emit('nickname-adjusted', {
+              nickname: finalNickname,
+              reason: 'ชื่อนี้ซ้ำกับแอดมิน ระบบจึงเพิ่มเลขต่อท้ายให้โดยอัตโนมัติ',
+            });
+          }
+
+          if (!Array.isArray(room.members)) room.members = [];
+          const existingIdx = room.members.findIndex(
+            (m: { socketId: string; nickname: string; isHost?: boolean }) =>
+              m.socketId === socket.id || (isVerifiedHost && m.isHost)
+          );
+
+          if (existingIdx >= 0) {
+            room.members[existingIdx].socketId = socket.id;
+            room.members[existingIdx].nickname = finalNickname;
+            room.members[existingIdx].isHost = isVerifiedHost;
+          } else {
+            room.members.push({
+              socketId: socket.id,
+              nickname: finalNickname,
+              isHost: isVerifiedHost,
+              isMod: false,
+              joinedAt: new Date(),
+            });
+          }
+
+          if (isVerifiedHost) {
+            room.hostSocketId = socket.id;
+          }
         }
 
+        if (!Array.isArray(room.skipVotes)) room.skipVotes = [];
         await room.save();
 
-        socket.emit('room-joined', { room: room.toObject() });
-        io.to(roomId).emit('room-update', { room: room.toObject() });
+        const safeRoom = sanitizeRoom(room);
+        socket.emit('room-joined', {
+          room: safeRoom,
+          assignedDisplay,
+          effectiveNickname: finalNickname,
+          isVerifiedHost,
+        });
+        io.to(room.roomId).emit('room-update', { room: safeRoom });
+
+        if (isCarView && assignedDisplay) {
+          io.to(room.roomId).emit('toast-notify', {
+            type: 'display',
+            title: `${assignedDisplay.label} เชื่อมต่อแล้ว`,
+            subtitle: 'พร้อมแสดงผลวิดีโอ',
+          });
+        }
       } catch (err) {
-        socket.emit('error', { message: 'Failed to join room' });
-        console.error(err);
+        socket.emit('error', { message: 'ไม่สามารถเข้าร่วมห้องได้ กรุณาลองใหม่' });
+        console.error('join-room error:', err);
       }
     });
 
-    // Add to queue
+    socket.on('request-sync', async ({ roomId }) => {
+      try {
+        if (!roomId) return;
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (room) {
+          socket.join(room.roomId);
+          socket.emit('room-update', { room: sanitizeRoom(room) });
+        }
+      } catch (err) {
+        console.error('request-sync error:', err);
+      }
+    });
+
+    // Add single song to queue
     socket.on('add-to-queue', async ({ roomId, item }) => {
       try {
+        if (!roomId || !item?.videoId) return;
         await connectDB();
-        
+
         const queueItem = {
           id: nanoid(),
           videoId: item.videoId,
-          title: item.title,
-          thumbnail: item.thumbnail || `https://img.youtube.com/vi/${item.videoId}/hqdefault.jpg`,
+          title: item.title || `วิดีโอ ${item.videoId}`,
+          thumbnail: item.thumbnail || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
           duration: item.duration || '',
           channelTitle: item.channelTitle || '',
-          addedBy: item.addedBy,
+          addedBy: item.addedBy || 'ไม่ระบุชื่อ',
           addedAt: new Date(),
         };
 
-        // Atomic push prevents race conditions when multiple users add songs at the exact same time
-        let room = await Room.findOneAndUpdate(
-          { roomId },
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room) return;
+
+        // Check if Admin locked the queue for non-host/non-mod users
+        if (room.lockQueue && !verifyHostOrMod(room, socket.id, item?.hostSecret)) {
+          socket.emit('error', { message: 'แอดมินล็อกคิวเพลงชั่วคราว ไม่สามารถเพิ่มเพลงได้' });
+          return;
+        }
+
+        const updatedRoom = await Room.findOneAndUpdate(
+          { roomId: room.roomId },
           { $push: { queue: queueItem } },
           { new: true }
         );
+        if (!updatedRoom) return;
 
-        if (!room) return;
-
-        // If it was the first song added, set currentIndex to 0
-        if (room.currentIndex === -1) {
-          room.currentIndex = 0;
-          await room.save();
+        let startedFirst = false;
+        if (updatedRoom.currentIndex === -1) {
+          updatedRoom.currentIndex = updatedRoom.queue.length - 1;
+          updatedRoom.isPlaying = true;
+          updatedRoom.skipVotes = [];
+          await updatedRoom.save();
+          startedFirst = true;
         }
 
-        io.to(roomId).emit('room-update', { room: room.toObject() });
-        // Notify car view about new song added
-        io.to(roomId).emit('song-added', {
+        io.to(updatedRoom.roomId).emit('room-update', { room: sanitizeRoom(updatedRoom) });
+        io.to(updatedRoom.roomId).emit('song-added', {
           title: queueItem.title,
           thumbnail: queueItem.thumbnail,
+          channelTitle: queueItem.channelTitle,
           addedBy: queueItem.addedBy,
+          position: updatedRoom.queue.length,
         });
+
+        if (startedFirst) {
+          io.to(updatedRoom.roomId).emit('force-play', { index: 0, videoId: queueItem.videoId });
+        }
       } catch (err) {
         console.error('add-to-queue error:', err);
       }
     });
 
-    // Remove from queue (host/mod only)
-    socket.on('remove-from-queue', async ({ roomId, itemId, requester }) => {
+    // Bulk import playlist to queue
+    socket.on('add-playlist-to-queue', async ({ roomId, items, addedBy, playlistTitle }) => {
       try {
+        if (!roomId || !Array.isArray(items) || items.length === 0) return;
         await connectDB();
-        const room = await Room.findOne({ roomId });
+
+        const queueItems = items.slice(0, 50).map((item: { videoId: string; title: string; thumbnail?: string; duration?: string; channelTitle?: string }) => ({
+          id: nanoid(),
+          videoId: item.videoId,
+          title: item.title || `วิดีโอ ${item.videoId}`,
+          thumbnail: item.thumbnail || `https://i.ytimg.com/vi/${item.videoId}/hqdefault.jpg`,
+          duration: item.duration || '',
+          channelTitle: item.channelTitle || '',
+          addedBy: addedBy || 'Playlist',
+          addedAt: new Date(),
+        }));
+
+        const room = await Room.findOneAndUpdate(
+          { roomId: String(roomId).trim().toUpperCase() },
+          { $push: { queue: { $each: queueItems } } },
+          { new: true }
+        );
         if (!room) return;
 
-        const member = room.members.find((m: { nickname: string }) => m.nickname === requester);
-        const isHost = room.hostNickname === requester;
-        const isMod = member?.isMod || isHost;
-        
-        if (!isMod) {
-          socket.emit('error', { message: 'Only host or mod can remove items' });
+        let startedFirst = false;
+        if (room.currentIndex === -1 && room.queue.length > 0) {
+          room.currentIndex = Math.max(0, room.queue.length - items.length);
+          room.isPlaying = true;
+          room.skipVotes = [];
+          await room.save();
+          startedFirst = true;
+        }
+
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+        io.to(room.roomId).emit('toast-notify', {
+          type: 'added',
+          title: `นำเข้าเพลย์ลิสต์แล้ว ${queueItems.length} เพลง`,
+          subtitle: playlistTitle ? `${playlistTitle} · โดย ${addedBy}` : `โดย ${addedBy}`,
+        });
+
+        if (startedFirst && room.queue[0]) {
+          io.to(room.roomId).emit('force-play', { index: 0, videoId: room.queue[0].videoId });
+        }
+      } catch (err) {
+        console.error('add-playlist-to-queue error:', err);
+      }
+    });
+
+    // Remove from queue (verified Host or Mod only!)
+    socket.on('remove-from-queue', async ({ roomId, itemId, hostSecret }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room) return;
+        if (!verifyHostOrMod(room, socket.id, hostSecret)) {
+          socket.emit('error', { message: 'เฉพาะแอดมินหรือผู้ดูแลเท่านั้นที่ลบคิวได้' });
           return;
         }
 
@@ -249,321 +416,423 @@ export default async function SocketHandler(
         room.queue = room.queue.filter((q: { id: string }) => q.id !== itemId);
 
         if (room.queue.length === 0) {
-          // Queue is now empty
           room.currentIndex = -1;
           room.isPlaying = false;
+          room.skipVotes = [];
         } else if (isCurrentlyPlaying) {
-          // Removed the currently playing song — play next if available
           if (room.currentIndex >= room.queue.length) {
             room.currentIndex = room.queue.length - 1;
           }
-          room.isPlaying = room.queue.length > 0;
+          room.isPlaying = true;
+          room.skipVotes = [];
           await room.save();
-          io.to(roomId).emit('room-update', { room: room.toObject() });
-          if (room.isPlaying) {
-            io.to(roomId).emit('force-play', { index: room.currentIndex });
-          }
+          const next = room.queue[room.currentIndex];
+          io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+          io.to(room.roomId).emit('force-play', {
+            index: room.currentIndex,
+            videoId: next?.videoId || '',
+          });
           return;
         } else if (removedIdx < room.currentIndex) {
-          // Removed a song before current — just shift index down, don't replay
           room.currentIndex = Math.max(0, room.currentIndex - 1);
         }
-        // If removedIdx > currentIndex — nothing changes for playback
 
         await room.save();
-        io.to(roomId).emit('room-update', { room: room.toObject() });
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
       } catch (err) {
         console.error('remove-from-queue error:', err);
       }
     });
 
-    // Skip track (host only)
-    socket.on('skip-track', async ({ roomId, requester }) => {
+    // Clear queue (Host only)
+    socket.on('clear-queue', async ({ roomId, hostSecret }) => {
       try {
         await connectDB();
-        const room = await Room.findOne({ roomId });
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room) return;
-
-        const member = room.members.find((m: { nickname: string }) => m.nickname === requester);
-        const isHost = room.hostNickname === requester;
-        const isMod = member?.isMod || isHost;
-
-        if (!isMod) {
-          socket.emit('error', { message: 'Only host or mod can skip' });
+        if (!verifyHost(room, socket.id, hostSecret)) {
+          socket.emit('error', { message: 'เฉพาะแอดมินเท่านั้นที่ล้างคิวได้' });
           return;
         }
+        room.queue = [];
+        room.currentIndex = -1;
+        room.isPlaying = false;
+        room.skipVotes = [];
+        await room.save();
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+        io.to(room.roomId).emit('toast-notify', {
+          type: 'skip',
+          title: 'แอดมินล้างคิวเพลงทั้งหมดแล้ว',
+          subtitle: '',
+        });
+      } catch (err) {
+        console.error('clear-queue error:', err);
+      }
+    });
 
-        if (room.currentIndex < room.queue.length - 1) {
-          room.currentIndex += 1;
-          room.isPlaying = true;
+    // Vote to skip (any member)
+    socket.on('vote-skip', async ({ roomId, voter }) => {
+      try {
+        if (!roomId || !voter) return;
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || room.currentIndex < 0 || room.queue.length === 0) return;
+
+        if (!Array.isArray(room.skipVotes)) room.skipVotes = [];
+        // Use socket.id-bound key or unique voter name
+        const voterKey = String(voter).trim();
+
+        if (room.skipVotes.includes(voterKey)) {
+          room.skipVotes = room.skipVotes.filter((v: string) => v !== voterKey);
         } else {
-          if (room.autoPlay && room.queue.length > 0) {
-            const lastSong = room.queue[room.currentIndex];
-            const existingIds = room.queue.map((q: { videoId: string }) => q.videoId);
-            const newSong = await fetchAutoplaySong(lastSong.title, lastSong.videoId, existingIds);
-            if (newSong) {
-              room.queue.push(newSong);
-              room.currentIndex += 1;
-              room.isPlaying = true;
-              io.to(roomId).emit('song-added', {
-                title: newSong.title,
-                thumbnail: newSong.thumbnail,
-                addedBy: newSong.addedBy
-              });
-            } else {
-              room.isPlaying = false;
-            }
-          } else {
-            room.isPlaying = false;
-          }
+          room.skipVotes.push(voterKey);
         }
 
-        await room.save();
-        io.to(roomId).emit('room-update', { room: room.toObject() });
-        io.to(roomId).emit('force-play', { index: room.currentIndex });
+        const threshold = getSkipThreshold(room.members.length);
+        if (room.skipVotes.length >= threshold) {
+          io.to(room.roomId).emit('toast-notify', {
+            type: 'skip',
+            title: 'โหวตข้ามเพลงสำเร็จ!',
+            subtitle: `กำลังเปลี่ยนไปเพลงถัดไป (${room.skipVotes.length}/${threshold})`,
+          });
+          await advanceToNextTrack(room, 'vote-skip');
+        } else {
+          await room.save();
+          io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+          io.to(room.roomId).emit('toast-notify', {
+            type: 'vote',
+            title: `${voterKey} โหวตข้ามเพลง`,
+            subtitle: `คะแนน ${room.skipVotes.length}/${threshold}`,
+          });
+        }
+      } catch (err) {
+        console.error('vote-skip error:', err);
+      }
+    });
+
+    // Force Skip (verified Host/Mod or Display)
+    socket.on('skip-track', async ({ roomId, hostSecret, fromDisplay }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room) return;
+        if (!fromDisplay && !verifyHostOrMod(room, socket.id, hostSecret)) {
+          socket.emit('error', { message: 'เฉพาะแอดมินหรือผู้ดูแลเท่านั้นที่ข้ามเพลงได้' });
+          return;
+        }
+        await advanceToNextTrack(room, 'skip');
       } catch (err) {
         console.error('skip-track error:', err);
       }
     });
 
-    // Play/Pause (host only)
-    socket.on('play-pause', async ({ roomId, requester, isPlaying }) => {
+    // Jump to track (verified Host/Mod)
+    socket.on('jump-to-track', async ({ roomId, hostSecret, index }) => {
       try {
         await connectDB();
-        const room = await Room.findOne({ roomId });
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room) return;
-
-        const member = room.members.find((m: { nickname: string }) => m.nickname === requester);
-        const isHost = room.hostNickname === requester;
-        const isMod = member?.isMod || isHost;
-
-        if (!isMod) return;
-
-        room.isPlaying = isPlaying;
-        await room.save();
-        io.to(roomId).emit('room-update', { room: room.toObject() });
-      } catch (err) {
-        console.error('play-pause error:', err);
-      }
-    });
-
-    // Track ended (from car view)
-    socket.on('track-ended', async ({ roomId }) => {
-      try {
-        await connectDB();
-        const room = await Room.findOne({ roomId });
-        if (!room) return;
-
-        if (room.currentIndex < room.queue.length - 1) {
-          room.currentIndex += 1;
-          room.isPlaying = true;
-        } else {
-          if (room.autoPlay && room.queue.length > 0) {
-            const lastSong = room.queue[room.currentIndex];
-            const existingIds = room.queue.map((q: { videoId: string }) => q.videoId);
-            const newSong = await fetchAutoplaySong(lastSong.title, lastSong.videoId, existingIds);
-            if (newSong) {
-              room.queue.push(newSong);
-              room.currentIndex += 1;
-              room.isPlaying = true;
-              io.to(roomId).emit('song-added', {
-                title: newSong.title,
-                thumbnail: newSong.thumbnail,
-                addedBy: newSong.addedBy
-              });
-            } else {
-              room.isPlaying = false;
-            }
-          } else {
-            room.isPlaying = false;
-          }
-        }
-
-        await room.save();
-        io.to(roomId).emit('room-update', { room: room.toObject() });
-        io.to(roomId).emit('force-play', { index: room.currentIndex });
-      } catch (err) {
-        console.error('track-ended error:', err);
-      }
-    });
-
-    // Transfer host
-    socket.on('transfer-host', async ({ roomId, newHostNickname, requester }) => {
-      try {
-        await connectDB();
-        const room = await Room.findOne({ roomId });
-        if (!room) return;
-
-        if (room.hostNickname !== requester) {
-          socket.emit('error', { message: 'Only current host can transfer' });
-          return;
-        }
-
-        room.hostNickname = newHostNickname;
-        room.members = room.members.map((m: { nickname: string; isHost: boolean }) => ({
-          ...m,
-          isHost: m.nickname === newHostNickname,
-        }));
-
-        await room.save();
-        io.to(roomId).emit('room-update', { room: room.toObject() });
-        io.to(roomId).emit('host-transferred', { newHost: newHostNickname });
-      } catch (err) {
-        console.error('transfer-host error:', err);
-      }
-    });
-
-    // Reorder queue (host only)
-    socket.on('reorder-queue', async ({ roomId, newQueue, requester }) => {
-      try {
-        await connectDB();
-        const room = await Room.findOne({ roomId });
-        if (!room) return;
-
-        const member = room.members.find((m: { nickname: string }) => m.nickname === requester);
-        const isHost = room.hostNickname === requester;
-        const isMod = member?.isMod || isHost;
-
-        if (!isMod) return;
-
-        const currentItem = room.queue[room.currentIndex];
-        room.queue = newQueue;
-
-        if (currentItem) {
-          const newIdx = newQueue.findIndex((q: { id: string }) => q.id === currentItem.id);
-          room.currentIndex = newIdx >= 0 ? newIdx : 0;
-        }
-
-        await room.save();
-        io.to(roomId).emit('room-update', { room: room.toObject() });
-      } catch (err) {
-        console.error('reorder-queue error:', err);
-      }
-    });
-
-    // Toggle Car Queue (host only)
-    socket.on('toggle-car-queue', async ({ roomId, requester, show }) => {
-      try {
-        await connectDB();
-        const room = await Room.findOne({ roomId });
-        if (!room) return;
-
-        const member = room.members.find((m: { nickname: string }) => m.nickname === requester);
-        const isHost = room.hostNickname === requester;
-        const isMod = member?.isMod || isHost;
-
-        if (!isMod) return;
-
-        // Broadcast to everyone in the room (including car view)
-        io.to(roomId).emit('toggle-car-queue', { show });
-      } catch (err) {
-        console.error('toggle-car-queue error:', err);
-      }
-    });
-
-    // Jump to track (host/mod only)
-    socket.on('jump-to-track', async ({ roomId, requester, index }) => {
-      try {
-        await connectDB();
-        const room = await Room.findOne({ roomId });
-        if (!room) return;
-
-        const member = room.members.find((m: { nickname: string }) => m.nickname === requester);
-        const isHost = room.hostNickname === requester;
-        const isMod = member?.isMod || isHost;
-
-        if (!isMod) {
-          socket.emit('error', { message: 'Only host or mod can jump to track' });
+        if (!verifyHostOrMod(room, socket.id, hostSecret)) {
+          socket.emit('error', { message: 'เฉพาะแอดมินหรือผู้ดูแลเท่านั้นที่เลือกเพลงได้' });
           return;
         }
 
         if (index >= 0 && index < room.queue.length) {
           room.currentIndex = index;
           room.isPlaying = true;
+          room.skipVotes = [];
           await room.save();
-          io.to(roomId).emit('room-update', { room: room.toObject() });
-          io.to(roomId).emit('force-play', { index: room.currentIndex });
+          const target = room.queue[index];
+          if (target) {
+            io.to(room.roomId).emit('track-changing', {
+              title: target.title,
+              thumbnail: target.thumbnail,
+              addedBy: target.addedBy,
+              reason: 'jump',
+            });
+          }
+          io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+          io.to(room.roomId).emit('force-play', {
+            index: room.currentIndex,
+            videoId: target?.videoId || '',
+          });
         }
       } catch (err) {
         console.error('jump-to-track error:', err);
       }
     });
 
-    // Toggle Mod (host only)
-    socket.on('toggle-mod', async ({ roomId, requester, targetNickname }) => {
+    // Reactions
+    socket.on('reaction', ({ roomId, emoji, sender, color }) => {
+      if (!roomId || !emoji) return;
+      io.to(String(roomId).trim().toUpperCase()).emit('reaction', {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        emoji: String(emoji).slice(0, 8),
+        sender: String(sender || 'ผู้ฟัง').slice(0, 24),
+        color: color || '#ff0033',
+        x: Math.floor(10 + Math.random() * 78),
+      });
+    });
+
+    // Play/Pause (verified Host/Mod or Display)
+    socket.on('play-pause', async ({ roomId, hostSecret, isPlaying, fromDisplay }) => {
       try {
         await connectDB();
-        const room = await Room.findOne({ roomId });
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room) return;
+        if (!fromDisplay && !verifyHostOrMod(room, socket.id, hostSecret)) return;
+
+        room.isPlaying = Boolean(isPlaying);
+        await room.save();
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+        io.to(room.roomId).emit('sync-playback', { isPlaying: room.isPlaying });
+      } catch (err) {
+        console.error('play-pause error:', err);
+      }
+    });
+
+    // Track ended (debounced strictly)
+    socket.on('track-ended', async ({ roomId, videoId }) => {
+      try {
+        const key = String(roomId).trim().toUpperCase();
+        const now = Date.now();
+        const lastTrigger = trackEndedCooldown.get(key) || 0;
+        if (now - lastTrigger < 4000) return;
+        trackEndedCooldown.set(key, now);
+
+        await connectDB();
+        const room = await Room.findOne({ roomId: key });
         if (!room) return;
 
-        if (room.hostNickname !== requester) {
-          socket.emit('error', { message: 'Only host can toggle mods' });
+        const current = room.queue[room.currentIndex];
+        if (!current) return;
+        // Ignore stale or mismatched videoId
+        if (videoId && current.videoId !== videoId) return;
+
+        await advanceToNextTrack(room, 'ended');
+      } catch (err) {
+        console.error('track-ended error:', err);
+      }
+    });
+
+    // Toggle Car Queue (verified Host/Mod)
+    socket.on('toggle-car-queue', async ({ roomId, hostSecret, show }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        io.to(room.roomId).emit('toggle-car-queue', { show: Boolean(show) });
+      } catch (err) {
+        console.error('toggle-car-queue error:', err);
+      }
+    });
+
+    // Toggle Mod (verified Host ONLY)
+    socket.on('toggle-mod', async ({ roomId, hostSecret, targetSocketId }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHost(room, socket.id, hostSecret)) {
+          socket.emit('error', { message: 'เฉพาะแอดมินตัวจริงเท่านั้นที่แต่งตั้งผู้ดูแลได้' });
           return;
         }
 
-        room.members = room.members.map((m: { nickname: string; isMod: boolean }) => ({
-          ...m,
-          isMod: m.nickname === targetNickname ? !m.isMod : m.isMod,
-        }));
-
+        room.members = room.members.map(
+          (m: { socketId: string; nickname: string; isHost: boolean; isMod: boolean; joinedAt: Date }) => ({
+            socketId: m.socketId,
+            nickname: m.nickname,
+            isHost: m.isHost,
+            joinedAt: m.joinedAt,
+            isMod: m.socketId === targetSocketId ? !m.isMod : m.isMod,
+          })
+        );
         await room.save();
-        io.to(roomId).emit('room-update', { room: room.toObject() });
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
       } catch (err) {
         console.error('toggle-mod error:', err);
       }
     });
 
-    // Toggle Autoplay (host only)
-    socket.on('toggle-autoplay', async ({ roomId, requester, autoPlay }) => {
+    // Transfer Host (verified Host ONLY — issues new hostSecret to new host!)
+    socket.on('transfer-host', async ({ roomId, hostSecret, targetSocketId }) => {
       try {
         await connectDB();
-        const room = await Room.findOne({ roomId });
-        if (!room) return;
-
-        if (room.hostNickname !== requester) {
-          socket.emit('error', { message: 'Only host can toggle autoplay' });
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHost(room, socket.id, hostSecret)) {
+          socket.emit('error', { message: 'เฉพาะแอดมินตัวจริงเท่านั้นที่โอนสิทธิ์ได้' });
           return;
         }
 
-        room.autoPlay = autoPlay;
+        const targetMember = room.members.find((m: { socketId: string }) => m.socketId === targetSocketId);
+        if (!targetMember) return;
+
+        const newSecret = nanoid(24);
+        room.hostSecret = newSecret;
+        room.hostNickname = targetMember.nickname;
+        room.hostSocketId = targetMember.socketId;
+        room.members = room.members.map(
+          (m: { socketId: string; nickname: string; isMod: boolean; joinedAt: Date }) => ({
+            socketId: m.socketId,
+            nickname: m.nickname,
+            isMod: m.isMod,
+            joinedAt: m.joinedAt,
+            isHost: m.socketId === targetSocketId,
+          })
+        );
+
         await room.save();
-        io.to(roomId).emit('room-update', { room: room.toObject() });
+        io.to(targetMember.socketId).emit('host-secret-granted', {
+          hostSecret: newSecret,
+          nickname: targetMember.nickname,
+        });
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+        io.to(room.roomId).emit('host-transferred', { newHost: targetMember.nickname });
+      } catch (err) {
+        console.error('transfer-host error:', err);
+      }
+    });
+
+    socket.on('admin-queue', async ({ roomId, hostSecret, action, id }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        const from = room.currentIndex + 1;
+        if (action === 'clear') room.queue.splice(from);
+        else if (action === 'shuffle' || action === 'dedupe') {
+          const rest = [...room.queue].slice(from);
+          const seen = new Set([...room.queue].slice(0, from).map((q) => q.videoId));
+          const next = action === 'shuffle'
+            ? rest.sort(() => Math.random() - 0.5)
+            : rest.filter((q) => !seen.has(q.videoId) && seen.add(q.videoId));
+          room.queue.splice(from, rest.length, ...next);
+        } else if (action === 'lock') room.locked = !room.locked;
+        else if (['next', 'up', 'down'].includes(action)) {
+          const list = [...room.queue];
+          const i = list.findIndex((q) => q.id === id);
+          const to = action === 'next' ? from : i + (action === 'up' ? -1 : 1);
+          if (i < from || to < from || to >= list.length) return;
+          list.splice(to, 0, ...list.splice(i, 1));
+          room.queue.splice(from, list.length - from, ...list.slice(from));
+        } else return;
+        await room.save();
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+      } catch (err) {
+        console.error('admin-queue error:', err);
+      }
+    });
+
+    // Toggle Autoplay (verified Host/Mod)
+    socket.on('toggle-autoplay', async ({ roomId, hostSecret, autoPlay }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+
+        room.autoPlay = Boolean(autoPlay);
+        await room.save();
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
       } catch (err) {
         console.error('toggle-autoplay error:', err);
       }
     });
 
-    // Delete Room (host only)
-    socket.on('delete-room', async ({ roomId, requester }) => {
+    // Toggle Lock Queue (Admin/Mod only)
+    socket.on('toggle-lock-queue', async ({ roomId, hostSecret, lockQueue }) => {
       try {
         await connectDB();
-        const room = await Room.findOne({ roomId });
-        if (!room) return;
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
 
-        if (room.hostNickname !== requester) {
-          socket.emit('error', { message: 'Only host can delete room' });
+        room.lockQueue = Boolean(lockQueue);
+        await room.save();
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+        io.to(room.roomId).emit('toast-notify', {
+          type: 'vote',
+          title: room.lockQueue ? 'แอดมินล็อกการเพิ่มเพลงแล้ว' : 'แอดมินเปิดให้เพิ่มเพลงได้แล้ว',
+          subtitle: '',
+        });
+      } catch (err) {
+        console.error('toggle-lock-queue error:', err);
+      }
+    });
+
+    // Toggle Standby / Pause Screen Mode (pauses playback, preserves ALL queue & room data!)
+    socket.on('toggle-standby', async ({ roomId, hostSecret, standbyMode, standbyMessage }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+
+        room.standbyMode = Boolean(standbyMode);
+        if (typeof standbyMessage === 'string' && standbyMessage.trim()) {
+          room.standbyMessage = standbyMessage.trim().slice(0, 80);
+        }
+        if (room.standbyMode) {
+          room.isPlaying = false;
+        } else if (room.queue.length > 0 && room.currentIndex >= 0) {
+          room.isPlaying = true;
+        }
+        await room.save();
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+        io.to(room.roomId).emit('sync-playback', { isPlaying: room.isPlaying });
+        io.to(room.roomId).emit('toast-notify', {
+          type: 'display',
+          title: room.standbyMode ? 'เข้าสู่โหมดพักหน้าจอชั่วคราว' : 'กลับมาเล่นเพลงต่อแล้ว',
+          subtitle: room.standbyMode ? 'ข้อมูลคิวเพลงทั้งหมดยังอยู่ครบ' : '',
+        });
+      } catch (err) {
+        console.error('toggle-standby error:', err);
+      }
+    });
+
+    // Kick member (Admin only)
+    socket.on('kick-member', async ({ roomId, hostSecret, targetSocketId }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHost(room, socket.id, hostSecret)) return;
+
+        const target = room.members.find((m: { socketId: string; isHost?: boolean }) => m.socketId === targetSocketId);
+        if (!target || target.isHost) return;
+
+        room.members = room.members.filter((m: { socketId: string }) => m.socketId !== targetSocketId);
+        await room.save();
+        io.to(targetSocketId).emit('kicked', { message: 'คุณถูกเชิญออกจากห้องโดยแอดมิน' });
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+      } catch (err) {
+        console.error('kick-member error:', err);
+      }
+    });
+
+    // Delete Room (verified Host ONLY)
+    socket.on('delete-room', async ({ roomId, hostSecret }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHost(room, socket.id, hostSecret)) {
+          socket.emit('error', { message: 'เฉพาะแอดมินตัวจริงเท่านั้นที่ปิดห้องได้' });
           return;
         }
-
-        await Room.deleteOne({ roomId });
-        io.to(roomId).emit('room-deleted');
+        await Room.deleteOne({ roomId: room.roomId });
+        io.to(room.roomId).emit('room-deleted');
       } catch (err) {
         console.error('delete-room error:', err);
       }
     });
 
-    // Disconnect
+    // Clean disconnect
     socket.on('disconnect', async () => {
-      console.log('Client disconnected:', socket.id);
       try {
         await connectDB();
-        const rooms = await Room.find({ 'members.socketId': socket.id });
+        const rooms = await Room.find({
+          $or: [{ 'members.socketId': socket.id }, { 'displays.socketId': socket.id }],
+        });
         for (const room of rooms) {
-          room.members = room.members.filter(
-            (m: { socketId: string }) => m.socketId !== socket.id
-          );
+          room.members = (room.members || []).filter((m: { socketId: string }) => m.socketId !== socket.id);
+          room.displays = (room.displays || []).filter((d: { socketId: string }) => d.socketId !== socket.id);
           await room.save();
-          io.to(room.roomId).emit('room-update', { room: room.toObject() });
+          io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
         }
       } catch (err) {
         console.error('disconnect error:', err);
@@ -571,5 +840,5 @@ export default async function SocketHandler(
     });
   });
 
-  res.end();
+  res.status(200).json({ ok: true, initialized: true });
 }

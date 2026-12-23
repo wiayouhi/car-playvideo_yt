@@ -1,67 +1,67 @@
-# 🎵 CarTune — YouTube Queue for Your Car
+# webyoutube: shared music queue rooms
 
-เว็บแอปสำหรับเปิดเพลง/วิดีโอ YouTube ในรถยนต์ ให้คนในรถเพิ่มคิวเพลงผ่านมือถือได้แบบ real-time
+A Next.js app where friends add YouTube songs to one queue from their phones while a big screen (car or TV) plays them.
 
 ## Features
-- 🚗 **Car View** — YouTube player เต็มจอ + queue sidebar + next-track widget
-- 📱 **Queue View** — ค้นหาเพลง, เพิ่มคิว, จัดการคิว
-- 🔐 **ระบบห้อง** — สร้างห้องด้วยรหัสผ่าน, เข้าด้วย Room ID
-- 👑 **Host System** — หัวห้องควบคุมทุกอย่าง, ส่งสิทธิ์ได้
-- ⚡ **Real-time** — Socket.IO sync ทุกคนพร้อมกัน
-- 🗄️ **MongoDB** — เก็บข้อมูลห้องและคิว
+- Rooms with a join page, share sheet and QR code
+- Real-time queue over Socket.IO, with vote skip
+- Player screen with standby mode and notifications
+- Search and a music feed based on the artists your room queues
+- Admin tools: shuffle, remove duplicates, clear upcoming, autoplay toggle (off by default)
+- `/status` page with server totals
+- Optional Google sign-in
+
+## Requirements
+- Node.js 20.9 or newer
+- A MongoDB database (MongoDB Atlas has a free tier). Without one, development uses a temporary in-memory database.
 
 ## Setup
+Create `.env.local` next to `package.json`:
 
-### 1. Clone & Install
+| Variable | Purpose |
+| --- | --- |
+| `MONGODB_URI` | Database connection string |
+| `NEXTAUTH_SECRET` | Long random string used to sign sessions |
+| `NEXTAUTH_URL` | Public site address, e.g. `http://localhost:3000` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Only for Google sign-in |
+| `ALLOW_MEMORY_DB_FALLBACK` | Optional. Lets production use the temporary database if MongoDB fails |
+
+Never commit credential files.
+
+## Run
 ```bash
 npm install
+npm run dev                    # development
+npm run build && npm run start # production, noticeably smoother
 ```
 
-### 2. ตั้งค่า Environment Variables
-แก้ไขไฟล์ `.env.local`:
-```
-MONGODB_URI=mongodb+srv://user:password@cluster.mongodb.net/carqueue
-YOUTUBE_API_KEY=your_youtube_api_key_here
-```
+## How to use
+1. Create a room, then open its player screen on the car or TV.
+2. Friends join with the room code or QR code and add songs.
+3. When the queue ends, the player returns to its idle screen.
 
-- **MongoDB**: ไปสร้าง free cluster ที่ [MongoDB Atlas](https://www.mongodb.com/atlas)
-- **YouTube API**: ไปสร้างที่ [Google Cloud Console](https://console.cloud.google.com) → Enable YouTube Data API v3
+## Project layout
+| Path | Contents |
+| --- | --- |
+| `src/app` | Pages: home, create, join, login, room, status |
+| `src/app/room/[id]/queue` | Phone remote and admin tools |
+| `src/app/room/[id]/car` | Player screen |
+| `src/pages/api` | REST endpoints and the Socket.IO server |
+| `src/lib`, `src/models` | Database, YouTube search, schemas |
+| `src/components` | Shared UI, including `Splash.tsx` (first-visit loader) |
 
-### 3. Run Development Server
-```bash
-npm run dev
-```
+## Deploy
+The app needs a long-running Node server because of Socket.IO, so use a host such as Render or Railway rather than a serverless or static host.
+- Build: `npm install && npm run build`
+- Start: `npm run start`
+- Add the variables above, allow the host in Atlas Network Access, and add `https://your-domain/api/auth/callback/google` in Google Cloud if you use sign-in.
 
-เปิดที่ [http://localhost:3000](http://localhost:3000)
+## Troubleshooting
+- **A video will not play:** its owner may have disabled embedding. Use the button to open it on YouTube.
+- **Search returns nothing:** search relies on the `yt-search` package, which can be limited on some cloud hosts.
+- **See the loader again:** clear the site's local storage.
 
-## การใช้งาน
-
-### สร้างห้อง (Host)
-1. กด **สร้างห้องใหม่**
-2. ใส่ชื่อห้อง, ชื่อเล่น, รหัสผ่าน
-3. กด **สร้างห้องและเริ่มเลย** → จะเข้าสู่ **Car View** อัตโนมัติ
-4. เปิด Car View บนจอในรถ
-
-### เข้าร่วมห้อง (ผู้ชม)
-1. เข้า URL หรือ กด **เข้าร่วมด้วย ID**
-2. ใส่ Room ID (6 ตัวอักษร), ชื่อเล่น, รหัสผ่าน
-3. เลือก **ผู้เพิ่มคิว** → จะเข้าสู่ **Queue View** บนมือถือ
-
-### Queue View (มือถือ)
-- **▶️ กำลังเล่น** — ดูเพลงที่เล่นอยู่
-- **📋 คิว** — ดูรายการเพลงทั้งหมด
-- **🔍 ค้นหา** — ค้นหาด้วยชื่อ หรือวาง YouTube URL
-- **👥 สมาชิก** — ดูคนในห้อง
-
-### Host Privileges
-- ลบเพลงออกจากคิว
-- ข้ามเพลง (Skip)
-- ส่งสิทธิ์หัวห้องให้คนอื่น
-
-## Tech Stack
-- **Next.js 16** (App Router + Pages Router for Socket.IO)
-- **Socket.IO** — Real-time WebSocket
-- **MongoDB + Mongoose** — Database
-- **bcryptjs** — Password hashing
-- **YouTube IFrame API** — Video player
-- **YouTube Data API v3** — Search (optional)
+## Contact
+- Instagram: thanawat.wia
+- GitHub: https://github.com/wiayouhi
+- Website: https://wianodehost.web.app/

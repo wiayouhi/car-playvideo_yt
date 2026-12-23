@@ -19,6 +19,13 @@ export interface IMember {
   joinedAt: Date;
 }
 
+export interface IDisplay {
+  socketId: string;
+  displayNumber: number;
+  label: string;
+  connectedAt: Date;
+}
+
 export interface IRoom extends Document {
   roomId: string;
   name: string;
@@ -27,11 +34,17 @@ export interface IRoom extends Document {
   hostSecret: string;
   hostSocketId: string;
   members: IMember[];
+  displays: IDisplay[];
   queue: IQueueItem[];
+  skipVotes: string[];
   currentIndex: number;
   isPlaying: boolean;
   autoPlay: boolean;
+  locked?: boolean;
   isPublic: boolean;
+  lockQueue: boolean;
+  standbyMode: boolean;
+  standbyMessage: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -55,6 +68,13 @@ const MemberSchema = new Schema<IMember>({
   joinedAt: { type: Date, default: Date.now },
 });
 
+const DisplaySchema = new Schema<IDisplay>({
+  socketId: { type: String, required: true },
+  displayNumber: { type: Number, required: true },
+  label: { type: String, required: true },
+  connectedAt: { type: Date, default: Date.now },
+});
+
 const RoomSchema = new Schema<IRoom>(
   {
     roomId: { type: String, required: true, unique: true },
@@ -63,13 +83,19 @@ const RoomSchema = new Schema<IRoom>(
     hostNickname: { type: String, required: true },
     hostSecret: { type: String, required: true, default: '' },
     hostSocketId: { type: String, default: '' },
-    members: [MemberSchema],
-    queue: [QueueItemSchema],
+    members: { type: [MemberSchema], default: [] },
+    displays: { type: [DisplaySchema], default: [] },
+    queue: { type: [QueueItemSchema], default: [] },
+    skipVotes: { type: [String], default: [] },
     currentIndex: { type: Number, default: -1 },
     isPlaying: { type: Boolean, default: false },
+    locked: { type: Boolean, default: false },
     autoPlay: { type: Boolean, default: false },
     isPublic: { type: Boolean, default: true },
-    createdAt: { type: Date, default: Date.now, expires: 86400 }, // 24 hours TTL
+    lockQueue: { type: Boolean, default: false },
+    standbyMode: { type: Boolean, default: false },
+    standbyMessage: { type: String, default: 'แวะพักสักครู่ เดี๋ยวกลับมาฟังกันต่อ' },
+    createdAt: { type: Date, default: Date.now, expires: 86400 },
   },
   { timestamps: true }
 );

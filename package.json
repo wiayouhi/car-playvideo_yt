@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "next dev --webpack",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint"
   },
   "dependencies": {
+    "@material/web": "^2.5.0",
     "bcryptjs": "^3.0.3",
     "lucide-react": "^1.26.0",
     "mongodb-memory-server": "^11.2.0",
@@ -20,7 +21,8 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "socket.io": "^4.8.3",
-    "socket.io-client": "^4.8.3"
+    "socket.io-client": "^4.8.3",
+    "yt-search": "^2.13.1"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",

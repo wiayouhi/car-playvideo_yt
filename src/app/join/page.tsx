@@ -1,190 +1,128 @@
 'use client';
 
-import { useState, Suspense, useEffect } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { ArrowLeft, KeyRound, Smartphone, Car, Loader2, Sparkles, AlertCircle, LogIn, User as UserIcon } from 'lucide-react';
-import styles from './join.module.css';
+import { AlertCircle, ArrowLeft, Hash, KeyRound, LogIn, Monitor, Smartphone, User } from 'lucide-react';
+import { getRoomSession, getUserSession, saveRoomSession, saveUserSession } from '@/lib/cookies';
+import { MdTextField } from '@/components/MaterialWrappers';
+import { PortalLoader } from '@/components/PortalLoader';
+import { RejoinRoomBanner } from '@/components/RejoinRoomBanner';
 
 function JoinForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const defaultId = searchParams?.get('id') || '';
+  const defaultId = (searchParams?.get('id') || '').toUpperCase();
+  const defaultMode = searchParams?.get('mode') === 'car' ? 'car' : 'queue';
 
-  const { data: session } = useSession();
-  const [form, setForm] = useState({
-    roomId: defaultId,
-    password: '',
-    nickname: '',
-    enterAs: 'queue' as 'queue' | 'car',
-  });
-
-  useEffect(() => {
-    if (session?.user?.name && !form.nickname) {
-      setForm((prev) => ({ ...prev, nickname: session?.user?.name || '' }));
-    }
-  }, [session, form.nickname]);
-
+  const { data: nextAuthSession } = useSession();
+  const [form, setForm] = useState({ roomId: defaultId, password: '', nickname: '', enterAs: defaultMode as 'queue' | 'car' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    const cookieUser = getUserSession();
+    if (cookieUser?.name) setForm((p) => ({ ...p, nickname: p.nickname || cookieUser.name }));
+    else if (nextAuthSession?.user?.name) setForm((p) => ({ ...p, nickname: p.nickname || nextAuthSession.user?.name || '' }));
+  }, [nextAuthSession]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-
-    if (!form.roomId.trim() || !form.password.trim() || !form.nickname.trim()) {
-      setError('กรุณากรอกข้อมูลให้ครบ');
+    if (!form.roomId.trim() || !form.password.trim()) {
+      setError('กรุณากรอก Room ID และรหัสผ่าน');
+      return;
+    }
+    if (form.enterAs === 'queue' && !form.nickname.trim()) {
+      setError('กรุณากรอกชื่อเล่นสำหรับใช้งานรีโมท');
       return;
     }
 
     setLoading(true);
     try {
-      const res = await fetch(`/api/rooms/${form.roomId.toUpperCase()}`, {
+      const cleanId = form.roomId.trim().toUpperCase();
+      const nickToUse = form.enterAs === 'car' ? 'จอภาพ' : form.nickname.trim();
+      const res = await fetch(`/api/rooms/${cleanId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          password: form.password,
-          nickname: form.nickname,
-        }),
+        body: JSON.stringify({ password: form.password, nickname: nickToUse }),
       });
-
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error === 'Wrong password' ? 'รหัสผ่านไม่ถูกต้อง' : data.error || 'เกิดข้อผิดพลาด');
+        setError(data.error || 'เข้าร่วมห้องไม่สำเร็จ');
+        setLoading(false);
         return;
       }
 
-      // Save session
-      localStorage.setItem(`room_${data.roomId}`, JSON.stringify({
-        nickname: form.nickname,
-        password: form.password,
-        isHost: data.isHost,
-      }));
+      if (form.enterAs === 'queue' && !getUserSession()) {
+        saveUserSession({ id: `user_${Date.now()}`, name: nickToUse, avatarColor: '#ff0033', provider: 'guest', loggedInAt: new Date().toISOString() });
+      }
 
-      const view = form.enterAs === 'car' ? 'car' : 'queue';
-      router.push(`/room/${data.roomId}/${view}`);
+      // Preserve existing hostSecret if the real host is re-entering their own room!
+      const existing = getRoomSession(cleanId);
+      saveRoomSession({
+        roomId: data.roomId,
+        name: data.name,
+        access: data.access,
+        nickname: nickToUse,
+        isHost: Boolean(existing?.hostSecret),
+        hostSecret: existing?.hostSecret,
+        role: form.enterAs,
+        lastVisited: new Date().toISOString(),
+      });
+
+      router.push(`/room/${data.roomId}/${form.enterAs}`);
     } catch {
       setError('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้');
-    } finally {
       setLoading(false);
     }
   };
 
   return (
-    <main className={styles.main}>
-      <div className={styles.container}>
-        <Link href="/" className={styles.backBtn}>
-          <ArrowLeft size={16} /> กลับหน้าแรก
-        </Link>
+    <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 16px' }}>
+      <PortalLoader loading={loading} corner="bottom-right" label={form.enterAs === 'car' ? 'กำลังเปิดจอภาพ...' : 'กำลังเข้าห้อง...'} />
+      <RejoinRoomBanner />
 
-        <div className={`glass-card ${styles.card} animate-scale-fade`}>
-          <div className={styles.cardHeader}>
-            <div className={styles.cardIconSvg}><KeyRound size={24} /></div>
-            <h1 className={styles.cardTitle}>เข้าร่วมห้อง</h1>
-            <p className={styles.cardSub}>ใส่รหัสห้องและรหัสผ่านเพื่อเข้าร่วม</p>
+      <div style={{ width: '100%', maxWidth: '430px' }} className="animate-spring-up">
+        <div style={{ marginBottom: '16px' }}>
+          <Link href="/" className="btn btn-ghost btn-sm"><ArrowLeft size={16} /> กลับหน้าแรก</Link>
+        </div>
+
+        <div className="card" style={{ padding: '30px 26px', borderRadius: '18px' }}>
+          <h1 style={{ fontSize: '22px', fontWeight: 700, marginBottom: '4px' }}>เข้าร่วมห้อง</h1>
+          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '18px' }}>
+            เลือกเป็นรีโมทเพิ่มเพลง หรือเปิดเป็นจอภาพอัตโนมัติ
+          </p>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '18px' }}>
+            <button type="button" className={`chip ${form.enterAs === 'queue' ? 'active' : ''}`} style={{ justifyContent: 'center', height: '40px' }} onClick={() => setForm((p) => ({ ...p, enterAs: 'queue' }))}>
+              <Smartphone size={15} /> รีโมท / คิว
+            </button>
+            <button type="button" className={`chip ${form.enterAs === 'car' ? 'active' : ''}`} style={{ justifyContent: 'center', height: '40px' }} onClick={() => setForm((p) => ({ ...p, enterAs: 'car' }))}>
+              <Monitor size={15} /> จอภาพ (Auto)
+            </button>
           </div>
 
-          <form onSubmit={handleSubmit} className={styles.form}>
-            <div className="input-group">
-              <label className="input-label">Room ID</label>
-              <input
-                id="join-room-id"
-                className={`input ${styles.inputUpper}`}
-                type="text"
-                placeholder="เช่น ABC123"
-                value={form.roomId}
-                onChange={(e) => setForm({ ...form, roomId: e.target.value.toUpperCase() })}
-                maxLength={6}
-              />
-            </div>
+          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+            <MdTextField label="Room ID" placeholder="เช่น ABC123" value={form.roomId} onValueChange={(v) => setForm((p) => ({ ...p, roomId: v.toUpperCase() }))} maxLength={6} leadingIcon={<Hash size={16} />} />
 
-            <div className="input-group">
-              <label className="input-label" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                ชื่อเล่น
-                {session?.user && <span style={{ fontSize: '12px', color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: '4px' }}><UserIcon size={12}/> ล็อกอินแล้ว</span>}
-              </label>
-              <input
-                id="join-nickname"
-                className="input"
-                type="text"
-                placeholder="ชื่อที่คนอื่นจะเห็น"
-                value={form.nickname}
-                onChange={(e) => setForm({ ...form, nickname: e.target.value })}
-                maxLength={20}
-              />
-            </div>
-
-            <div className="input-group">
-              <label className="input-label">รหัสผ่าน</label>
-              <input
-                id="join-password"
-                className="input"
-                type="password"
-                placeholder="รหัสผ่านห้อง"
-                value={form.password}
-                onChange={(e) => setForm({ ...form, password: e.target.value })}
-              />
-            </div>
-
-            {/* Enter As Toggle */}
-            <div className={styles.enterAsGroup}>
-              <p className={styles.enterAsLabel}>เข้าในฐานะ</p>
-              <div className={styles.enterAsTabs}>
-                <button
-                  type="button"
-                  id="enter-as-queue"
-                  className={`${styles.enterTab} ${form.enterAs === 'queue' ? styles.enterTabActive : ''}`}
-                  onClick={() => setForm({ ...form, enterAs: 'queue' })}
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Smartphone size={16} /> ผู้เพิ่มคิว
-                </button>
-                <button
-                  type="button"
-                  id="enter-as-car"
-                  className={`${styles.enterTab} ${form.enterAs === 'car' ? styles.enterTabActive : ''}`}
-                  onClick={() => setForm({ ...form, enterAs: 'car' })}
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Car size={16} /> หน้าจอรถ
-                </button>
-              </div>
-            </div>
-
-            {error && (
-              <div className={styles.errorMsg}>
-                <AlertCircle size={16} /> {error}
+            {form.enterAs === 'queue' ? (
+              <MdTextField label="ชื่อเล่น" placeholder="ชื่อที่จะแสดงบนหน้าจอตอนขอเพลง" value={form.nickname} onValueChange={(v) => setForm((p) => ({ ...p, nickname: v }))} maxLength={24} leadingIcon={<User size={16} />} />
+            ) : (
+              <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#111', border: '1px solid var(--border)', fontSize: '12.5px', color: 'var(--text-secondary)' }}>
+                โหมดจอภาพไม่ต้องตั้งชื่อ ระบบจะขึ้นเป็น &ldquo;จอภาพ 1&rdquo;, &ldquo;จอภาพ 2&rdquo; อัตโนมัติ
               </div>
             )}
 
-            <button
-              id="join-submit-btn"
-              type="submit"
-              className="btn btn-primary"
-              style={{ width: '100%', padding: '16px', display: 'flex', gap: '8px', justifyContent: 'center' }}
-              disabled={loading}
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="animate-spin" size={18} />
-                  กำลังเข้าร่วม...
-                </>
-              ) : (
-                <>
-                  <LogIn size={18} /> เข้าร่วมห้อง
-                </>
-              )}
+            <MdTextField label="รหัสผ่านห้อง" type="password" placeholder="รหัสผ่านห้อง" value={form.password} onValueChange={(v) => setForm((p) => ({ ...p, password: v }))} leadingIcon={<KeyRound size={16} />} />
+
+            {error && <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#ff8a84', fontSize: '13px' }}><AlertCircle size={15} /> {error}</div>}
+
+            <button type="submit" className="btn btn-white btn-lg" style={{ width: '100%' }} disabled={loading}>
+              <LogIn size={17} /> {form.enterAs === 'car' ? 'เปิดเป็นจอภาพ' : 'เข้าร่วมห้อง'}
             </button>
           </form>
-
-          <div className={styles.divider}>
-            <span>หรือ</span>
-          </div>
-
-          <Link href="/create" className={`btn btn-ghost ${styles.createLink}`}>
-            <Sparkles size={16} /> สร้างห้องใหม่
-          </Link>
         </div>
       </div>
     </main>
@@ -193,7 +131,7 @@ function JoinForm() {
 
 export default function JoinPage() {
   return (
-    <Suspense fallback={<div style={{ color: 'white', textAlign: 'center', padding: '40px' }}>Loading...</div>}>
+    <Suspense fallback={<PortalLoader loading={true} corner="bottom-right" label="กำลังโหลด..." />}>
       <JoinForm />
     </Suspense>
   );

@@ -2,9 +2,14 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: false,
+  turbopack: {
+    root: process.cwd(),
+  },
+  transpilePackages: ['@material/web', 'lit', '@lit/reactive-element'],
 
   async headers() {
     return [
+      { source: '/:path*', headers: [{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }] },
       {
         source: '/api/:path*',
         headers: [

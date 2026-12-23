@@ -1,15 +1,51 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import SuggestList from '@/components/SuggestList';
+import VoteBurst from '@/components/VoteBurst';
+import QueueTools from '@/components/QueueTools';
 import { useParams, useRouter } from 'next/navigation';
-import { getSocket } from '@/lib/socket';
-import { QRCodeSVG } from 'qrcode.react';
-import { 
-  Crown, PlaySquare, ListVideo, Search, Users, Headphones, 
-  Trash2, SkipForward, X, Plus, Copy, MonitorOff, MonitorPlay, 
-  Check, Loader2, Music, User, Lightbulb, QrCode, Shield, Play, AlertTriangle, Wand2, Database
+import Link from 'next/link';
+import { signIn, useSession } from 'next-auth/react';
+import {
+  ArrowLeft,
+  Cast,
+  Check,
+  Crown,
+  Flame,
+  ListMusic,
+  ListPlus,
+  Monitor,
+  MonitorOff,
+  MonitorPlay,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Share2,
+  Shield,
+  SkipForward,
+  Trash2,
+  Users,
+  Vote,
+  Wand2,
+  X,
 } from 'lucide-react';
-import styles from './queue.module.css';
+import { ensureSocketEndpoint, getSocket } from '@/lib/socket';
+import {
+  addRecentSearch,
+  getLastFeedCategory,
+  getRecentSearches,
+  getRoomSession,
+  getUserSession,
+  saveLastFeedCategory,
+  saveRoomSession,
+} from '@/lib/cookies';
+import { MdSwitch, MdTextField } from '@/components/MaterialWrappers';
+import { PortalLoader } from '@/components/PortalLoader';
+import { ShareSheet } from '@/components/ShareSheet';
 
 interface QueueItem {
   id: string;
@@ -28,18 +64,47 @@ interface Member {
   isMod?: boolean;
 }
 
+interface DisplayInfo {
+  socketId: string;
+  displayNumber: number;
+  label: string;
+}
+
 interface RoomData {
   roomId: string;
   name: string;
   hostNickname: string;
   queue: QueueItem[];
+  skipVotes?: string[];
   currentIndex: number;
   isPlaying: boolean;
   autoPlay: boolean;
+  lockQueue?: boolean;
+  standbyMode?: boolean;
+  standbyMessage?: string;
   members: Member[];
+  displays?: DisplayInfo[];
 }
 
-interface SearchResult {
+function parseDurationSec(dur?: string): number {
+  if (!dur) return 210; // default ~3:30 estimate
+  const parts = dur.split(':').map((n) => parseInt(n, 10)).filter((n) => !Number.isNaN(n));
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return 210;
+}
+
+function formatWaitTime(seconds: number): string {
+  const mins = Math.max(1, Math.round(seconds / 60));
+  if (mins >= 60) {
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return `${hrs} ชม. ${rem} นาที`;
+  }
+  return `~${mins} นาที`;
+}
+
+interface VideoItem {
   videoId: string;
   title: string;
   thumbnail: string;
@@ -47,718 +112,1210 @@ interface SearchResult {
   duration: string;
 }
 
-interface SystemQuota {
-  db: { usedMB: number; maxMB: number; percentage: number };
-  youtube: { used: number; max: number; percentage: number };
-}
+type Tab = 'feed' | 'now' | 'queue' | 'playlist' | 'admin';
+const REACTION_EMOJIS = ['❤️', '🔥', '😂', '👏', '🎉', '🥰', '🎵', '😎'];
 
-type Tab = 'nowplaying' | 'queue' | 'search' | 'members';
+const goTab = (update: () => void) => {
+  const d = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+  if (d.startViewTransition) d.startViewTransition(() => flushSync(update));
+  else update();
+};
 
-export default function QueueViewPage() {
+export default function QueueRoomPage() {
   const params = useParams();
   const router = useRouter();
-  const roomId = (params?.id ?? '') as string;
+  const roomId = String(params?.id || '').toUpperCase();
 
   const [room, setRoom] = useState<RoomData | null>(null);
   const [nickname, setNickname] = useState('');
+  const [hostSecret, setHostSecret] = useState('');
+  useEffect(() => {
+    const count: Record<string, number> = {};
+    (room?.queue || []).forEach((t: { channelTitle?: string }) => { if (t.channelTitle) count[t.channelTitle] = (count[t.channelTitle] || 0) + 1; });
+    const top = Object.keys(count).sort((a, b) => count[b] - count[a]).slice(0, 4);
+    if (top.length) localStorage.setItem('taste', top.join('|'));
+  }, [room?.queue]);
+  const [avatarColor, setAvatarColor] = useState('#ff0033');
   const [isHost, setIsHost] = useState(false);
   const [isMod, setIsMod] = useState(false);
   const [connected, setConnected] = useState(false);
-  const [activeTab, setActiveTab] = useState<Tab>('nowplaying');
-  
-  const [systemQuota, setSystemQuota] = useState<SystemQuota | null>(null);
-
-  // Host control state
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<Tab>('feed');
   const [carQueueVisible, setCarQueueVisible] = useState(true);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [joinUrl, setJoinUrl] = useState('');
 
-  // Search state
+  // Feed + Integrated Search
+  const [feedCategory, setFeedCategory] = useState('energize');
+  const [feedCategories, setFeedCategories] = useState<{ id: string; label: string }[]>([
+    { id: 'energize', label: 'กระปรี้กระเปร่า' },
+    { id: 'relax', label: 'ผ่อนคลาย' },
+    { id: 'feelgood', label: 'รู้สึกดี' },
+    { id: 'workout', label: 'ออกกำลังกาย' },
+    { id: 'drive', label: 'ขับรถ' },
+    { id: 'focus', label: 'โฟกัส' },
+  ]);
+  const [feedItems, setFeedItems] = useState<VideoItem[]>([]);
+  const [feedLoading, setFeedLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [searchResults, setSearchResults] = useState<VideoItem[]>([]);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
   const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState('');
+  const [addedIds, setAddedIds] = useState<Record<string, boolean>>({});
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suggestTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
+  const [standbyDraft, setStandbyDraft] = useState('แวะพักสักครู่ เดี๋ยวกลับมาฟังกันต่อ');
 
-  // Animation state
-  const [removingId, setRemovingId] = useState<string | null>(null);
+  // YouTube Playlist Sync (Per-User Google OAuth + optional URL)
+  const { data: nextAuthSession } = useSession();
+  const [myPlaylists, setMyPlaylists] = useState<{ id: string; title: string; itemCount: number; thumbnail: string }[]>([]);
+  const [myPlaylistsLoading, setMyPlaylistsLoading] = useState(false);
+  const [myPlaylistsError, setMyPlaylistsError] = useState('');
+  const [requiresGoogle, setRequiresGoogle] = useState(false);
+  const [playlistUrl, setPlaylistUrl] = useState('');
+  const [playlistLoading, setPlaylistLoading] = useState(false);
+  const [playlistPreview, setPlaylistPreview] = useState<{ title: string; count: number; items: VideoItem[] } | null>(null);
+  const [playlistError, setPlaylistError] = useState('');
 
   // Toast
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
-
-  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((msg: string, type: 'success' | 'error' | 'info' = 'info') => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3000);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3200);
   }, []);
 
-  useEffect(() => {
-    if (isHost && activeTab === 'members') {
-      const fetchQuota = async () => {
-        try {
-          const res = await fetch('/api/system/quota');
-          if (res.ok) {
-            const data = await res.json();
-            setSystemQuota(data);
-          }
-        } catch (err) {
-          console.error('Failed to fetch quota', err);
-        }
-      };
-      fetchQuota();
+  const fetchFeed = useCallback(async (cat: string, refresh = false) => {
+    setFeedLoading(true);
+    try {
+      const recent = getRecentSearches();
+      const seed = recent[0] || '';
+      const params = new URLSearchParams({
+        category: cat,
+        limit: '24',
+      });
+      if (refresh) params.set('refresh', '1');
+      if (seed) params.set('seed', seed);
+      const taste = localStorage.getItem('taste');
+      if (taste) params.set('seed', taste);
+      params.set('limit', '60');
+      const res = await fetch(`/api/youtube/feed?${params.toString()}`);
+      const data = await res.json();
+      if (data.categories?.length) setFeedCategories(data.categories);
+      setFeedItems(data.items || []);
+    } catch {
+      // ignore
+    } finally {
+      setFeedLoading(false);
     }
-  }, [isHost, activeTab]);
+  }, []);
 
-  useEffect(() => {
-    const session = localStorage.getItem(`room_${roomId}`);
-    if (!session) {
-      router.push(`/join?id=${roomId}`);
-      return;
-    }
-    const { nickname: nick, isHost: host, hostSecret } = JSON.parse(session);
-    setNickname(nick);
-    setIsHost(host);
-    initSocket(nick, host, hostSecret || '');
-  }, [roomId]);
-
-  const initSocket = useCallback((nick: string, host: boolean, hostSecret: string) => {
-    const socket = getSocket();
-
-    // Remove duplicate listeners from previous mounts
-    socket.off('connect');
-    socket.off('room-joined');
-    socket.off('room-update');
-    socket.off('host-transferred');
-    socket.off('toggle-car-queue');
-    socket.off('room-deleted');
-    socket.off('disconnect');
-    socket.off('error');
-
-    const doJoin = () => {
-      socket.emit('join-room', { roomId, nickname: nick, isHost: host, isCarView: false, hostSecret });
-    };
-
-    socket.on('connect', () => {
-      setConnected(true);
-      doJoin();
-    });
-
-    // If already connected, join immediately
-    if (socket.connected) {
-      setConnected(true);
-      doJoin();
-    }
-
-    socket.on('room-joined', ({ room }: { room: RoomData }) => {
-      setRoom(room);
-      const member = room.members.find((m) => m.nickname === nick);
-      if (member) {
-        setIsHost(member.isHost || room.hostNickname === nick);
-        setIsMod(member.isMod || false);
-      }
-    });
-
-    socket.on('room-update', ({ room }: { room: RoomData }) => {
-      setRoom(room);
-      const member = room.members.find((m) => m.nickname === nick);
-      if (member) {
-        setIsHost(member.isHost || room.hostNickname === nick);
-        setIsMod(member.isMod || false);
-      }
-    });
-
-    socket.on('room-deleted', () => {
-      router.push('/');
-    });
-
-    socket.on('host-transferred', ({ newHost }: { newHost: string }) => {
-      if (newHost === nick) {
-        setIsHost(true);
-        showToast('คุณได้รับสิทธิ์หัวห้องแล้ว!', 'success');
-      } else {
-        showToast(`ส่งสิทธิ์หัวห้องให้ ${newHost} แล้ว`, 'info');
-      }
-    });
-
-    // Sync toggle state from server
-    socket.on('toggle-car-queue', ({ show }: { show: boolean }) => {
-      setCarQueueVisible(show);
-    });
-
-    socket.on('disconnect', () => setConnected(false));
-    socket.on('error', (e: { message: string }) => showToast(e.message, 'error'));
-  }, [roomId, showToast]);
-
-  // Search
-  const handleSearch = useCallback(async (q: string) => {
-    if (!q.trim()) {
+  const runSearch = useCallback(async (q: string) => {
+    const clean = q.trim();
+    if (!clean) {
       setSearchResults([]);
       return;
     }
     setSearching(true);
-    setSearchError('');
     try {
-      const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+      const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(clean)}&limit=15`);
       const data = await res.json();
-      if (data.error && !data.results?.length) {
-        setSearchError(data.error);
-      }
       setSearchResults(data.results || []);
+      if (data.results?.length) addRecentSearch(clean);
     } catch {
-      setSearchError('ค้นหาไม่สำเร็จ');
+      showToast('ค้นหาไม่สำเร็จ', 'error');
     } finally {
       setSearching(false);
     }
-  }, []);
+  }, [showToast]);
 
   const handleSearchInput = (val: string) => {
     setSearchQuery(val);
-    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
-    searchTimeoutRef.current = setTimeout(() => handleSearch(val), 600);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    if (suggestTimerRef.current) clearTimeout(suggestTimerRef.current);
+    if (!val.trim()) {
+      setSuggestions([]);
+      setSearchResults([]);
+      return;
+    }
+    suggestTimerRef.current = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/youtube/suggest?q=${encodeURIComponent(val.trim())}`);
+        const data = await res.json();
+        setSuggestions(Array.isArray(data.suggestions) ? data.suggestions : []);
+      } catch {
+        setSuggestions([]);
+      }
+    }, 220);
+    searchTimerRef.current = setTimeout(() => runSearch(val), 480);
   };
 
-  const addToQueue = useCallback((item: SearchResult) => {
-    const socket = getSocket();
-    socket.emit('add-to-queue', {
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setJoinUrl(`${window.location.origin}/join?id=${roomId}`);
+    }
+    const cookieUser = getUserSession();
+    if (cookieUser?.avatarColor) setAvatarColor(cookieUser.avatarColor);
+
+    const lastCat = getLastFeedCategory() || 'energize';
+    setFeedCategory(lastCat);
+    fetchFeed(lastCat);
+
+    const session = getRoomSession(roomId);
+    if (!session) {
+      // invite link: open rooms let guests straight in, no login
+      fetch(`/api/rooms/${roomId}`).then((r) => r.json()).then((d) => {
+        if (!d.room || d.hasPassword) return router.push(`/join?id=${roomId}`);
+        saveRoomSession({ roomId, name: d.room.name, nickname: `เพื่อน-${Math.floor(1000 + Math.random() * 9000)}`, isHost: false, role: 'queue', lastVisited: new Date().toISOString() });
+        window.location.reload();
+      }).catch(() => router.push(`/join?id=${roomId}`));
+      return;
+    }
+
+    setNickname(session.nickname);
+    setHostSecret(session.hostSecret || '');
+    setIsHost(Boolean(session.hostSecret));
+
+    // Immediate REST snapshot
+    fetch(`/api/rooms/${roomId}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.room) setRoom(data.room);
+      })
+      .catch(() => {});
+
+    let mounted = true;
+    const setup = async () => {
+      await ensureSocketEndpoint();
+      if (!mounted) return;
+      const socket = getSocket();
+
+      socket.off('connect');
+      socket.off('room-joined');
+      socket.off('room-update');
+      socket.off('nickname-adjusted');
+      socket.off('host-secret-granted');
+      socket.off('host-transferred');
+      socket.off('toggle-car-queue');
+      socket.off('room-deleted');
+      socket.off('toast-notify');
+      socket.off('disconnect');
+      socket.off('error');
+
+      const doJoin = () => {
+        setConnected(true);
+        socket.emit('join-room', {
+          roomId,
+          nickname: session.nickname,
+          isCarView: false,
+          hostSecret: session.hostSecret || '',
+          access: session.access,
+        });
+      };
+
+      socket.on('connect', doJoin);
+      if (socket.connected) doJoin();
+
+      const syncRole = (r: RoomData, myNick?: string, verifiedHost?: boolean) => {
+        setRoom(r);
+        const nickToMatch = myNick || session.nickname;
+        const member = r.members.find((m) => m.socketId === socket.id || m.nickname === nickToMatch);
+        const hostOk = typeof verifiedHost === 'boolean' ? verifiedHost : Boolean(member?.isHost && session.hostSecret);
+        if (typeof verifiedHost === 'boolean') setIsHost(verifiedHost);
+        else if (member?.isHost && session.hostSecret) setIsHost(true);
+        setIsMod(Boolean(member?.isMod) || hostOk);
+        setInitialLoading(false);
+      };
+
+      socket.on('room-joined', ({ room: r, effectiveNickname, isVerifiedHost }: { room: RoomData; effectiveNickname?: string; isVerifiedHost?: boolean }) => {
+        if (effectiveNickname) setNickname(effectiveNickname);
+        syncRole(r, effectiveNickname, isVerifiedHost);
+      });
+
+      socket.on('room-update', ({ room: r }: { room: RoomData }) => syncRole(r));
+
+      socket.on('nickname-adjusted', ({ nickname: adj, reason }: { nickname: string; reason: string }) => {
+        setNickname(adj);
+        showToast(reason, 'info');
+      });
+
+      socket.on('host-secret-granted', ({ hostSecret: newSecret, nickname: myNick }: { hostSecret: string; nickname: string }) => {
+        setHostSecret(newSecret);
+        setIsHost(true);
+        setIsMod(true);
+        saveRoomSession({
+          roomId,
+          name: room?.name,
+          nickname: myNick,
+          isHost: true,
+          hostSecret: newSecret,
+          role: 'queue',
+          lastVisited: new Date().toISOString(),
+        });
+        showToast('คุณได้รับสิทธิ์แอดมินของห้องนี้แล้ว!', 'success');
+      });
+
+      socket.on('host-transferred', ({ newHost }: { newHost: string }) => {
+        showToast(`โอนสิทธิ์แอดมินให้ ${newHost} แล้ว`, 'info');
+      });
+
+      socket.on('toggle-car-queue', ({ show }: { show: boolean }) => setCarQueueVisible(show));
+      socket.on('room-deleted', () => router.push('/'));
+      socket.on('kicked', (d: { message?: string }) => {
+        alert(d?.message || 'คุณถูกเชิญออกจากห้อง');
+        router.push('/');
+      });
+      socket.on('toast-notify', (d: { title: string; subtitle?: string }) => {
+        showToast(d.subtitle ? `${d.title}: ${d.subtitle}` : d.title, 'info');
+      });
+      socket.on('disconnect', () => setConnected(false));
+      socket.on('error', (e: { message: string }) => {
+        showToast(e.message, 'error');
+        if ((e as { code?: string }).code === 'locked') router.push(`/join?id=${roomId}`);
+        setInitialLoading(false);
+      });
+    };
+
+    setup();
+    const fallbackTimer = setTimeout(() => setInitialLoading(false), 2400);
+
+    return () => {
+      mounted = false;
+      clearTimeout(fallbackTimer);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    };
+  }, [roomId, router, fetchFeed, showToast]);
+
+  const addToQueue = useCallback(
+    (item: VideoItem) => {
+      getSocket().emit('add-to-queue', { roomId, item: { ...item, addedBy: nickname } });
+      setAddedIds((prev) => ({ ...prev, [item.videoId]: true }));
+      showToast(`เพิ่ม "${item.title.slice(0, 28)}..." เข้าคิวแล้ว`, 'success');
+      setTimeout(() => {
+        setAddedIds((prev) => {
+          const next = { ...prev };
+          delete next[item.videoId];
+          return next;
+        });
+      }, 1500);
+    },
+    [roomId, nickname, showToast]
+  );
+
+  const sendReaction = useCallback(
+    (emoji: string) => {
+      getSocket().emit('reaction', { roomId, emoji, sender: nickname, color: avatarColor });
+      showToast(`ส่ง ${emoji} ไปยังหน้าจอแล้ว`, 'info');
+    },
+    [roomId, nickname, avatarColor, showToast]
+  );
+
+  const fetchMyGooglePlaylists = useCallback(async () => {
+    setMyPlaylistsLoading(true);
+    setMyPlaylistsError('');
+    setRequiresGoogle(false);
+    try {
+      const res = await fetch('/api/youtube/my-playlists', { cache: 'no-store' });
+      const data = await res.json();
+      if (res.status === 401 || data.requiresGoogleAuth) {
+        setRequiresGoogle(true);
+        setMyPlaylists([]);
+      } else if (!res.ok) {
+        setMyPlaylistsError(data.error || 'ดึงรายการเพลย์ลิสต์ไม่สำเร็จ');
+      } else {
+        setMyPlaylists(data.playlists || []);
+      }
+    } catch {
+      setMyPlaylistsError('เชื่อมต่อไม่สำเร็จ');
+    } finally {
+      setMyPlaylistsLoading(false);
+    }
+  }, []);
+
+  const handleSelectMyPlaylist = async (pl: { id: string; title: string }) => {
+    setPlaylistLoading(true);
+    setPlaylistError('');
+    setPlaylistPreview(null);
+    try {
+      const res = await fetch(`/api/youtube/my-playlists?playlistId=${encodeURIComponent(pl.id)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setPlaylistError(data.error || 'ดึงเพลงในเพลย์ลิสต์ไม่สำเร็จ');
+      } else {
+        setPlaylistPreview({ title: pl.title, count: data.count, items: data.items });
+      }
+    } catch {
+      setPlaylistError('เชื่อมต่อไม่สำเร็จ');
+    } finally {
+      setPlaylistLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'playlist') {
+      fetchMyGooglePlaylists();
+    }
+  }, [activeTab, fetchMyGooglePlaylists]);
+
+  const handleLoadPlaylist = async () => {
+    setPlaylistError('');
+    setPlaylistPreview(null);
+    if (!playlistUrl.trim()) {
+      setPlaylistError('กรุณาวางลิงก์เพลย์ลิสต์ YouTube');
+      return;
+    }
+    setPlaylistLoading(true);
+    try {
+      const res = await fetch(`/api/youtube/playlist?url=${encodeURIComponent(playlistUrl.trim())}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setPlaylistError(data.error || 'ดึงเพลย์ลิสต์ไม่สำเร็จ');
+      } else {
+        setPlaylistPreview({ title: data.title, count: data.count, items: data.items });
+      }
+    } catch {
+      setPlaylistError('เชื่อมต่อไม่สำเร็จ');
+    } finally {
+      setPlaylistLoading(false);
+    }
+  };
+
+  const handleImportPlaylist = () => {
+    if (!playlistPreview?.items?.length) return;
+    getSocket().emit('add-playlist-to-queue', {
       roomId,
-      item: { ...item, addedBy: nickname },
+      items: playlistPreview.items,
+      addedBy: nickname,
+      playlistTitle: playlistPreview.title,
     });
-    showToast(`เพิ่ม "${item.title.slice(0, 30)}..." เข้าคิวแล้ว`, 'success');
-  }, [roomId, nickname, showToast]);
+    showToast(`ซิงก์เพลย์ลิสต์ "${playlistPreview.title}" (${playlistPreview.count} เพลง) เข้าคิวแล้ว!`, 'success');
+    setPlaylistPreview(null);
+    setPlaylistUrl('');
+    setActiveTab('queue');
+  };
 
-  const removeFromQueue = useCallback((itemId: string) => {
-    const socket = getSocket();
-    socket.emit('remove-from-queue', { roomId, itemId, requester: nickname });
-  }, [roomId, nickname]);
-
-
-
-  const toggleAutoplay = useCallback(() => {
-    if (!room) return;
-    const socket = getSocket();
-    socket.emit('toggle-autoplay', {
-      roomId,
-      requester: nickname,
-      autoPlay: !room.autoPlay,
-    });
-  }, [roomId, nickname, room]);
-
-  const skipTrack = useCallback(() => {
-    const socket = getSocket();
-    socket.emit('skip-track', { roomId, requester: nickname });
-    showToast('ข้ามเพลงแล้ว', 'info');
-  }, [roomId, nickname, showToast]);
-
-  const transferHost = useCallback((newHostNickname: string) => {
-    const socket = getSocket();
-    socket.emit('transfer-host', { roomId, newHostNickname, requester: nickname });
-  }, [roomId, nickname]);
-
-  const toggleCarQueue = useCallback(() => {
-    const socket = getSocket();
-    const newState = !carQueueVisible;
-    socket.emit('toggle-car-queue', { roomId, requester: nickname, show: newState });
-    setCarQueueVisible(newState);
-    showToast(`หน้าจอรถ: ${newState ? 'แสดงคิว' : 'ซ่อนคิว'}`, 'success');
-  }, [roomId, nickname, carQueueVisible, showToast]);
-
-  const currentTrack = room?.queue[room.currentIndex ?? -1];
-  const nextTracks = room?.queue.slice((room.currentIndex ?? -1) + 1) || [];
+  const canControl = isHost || isMod;
+  const currentTrack = room && room.currentIndex >= 0 ? room.queue[room.currentIndex] : undefined;
+  const skipVotes = room?.skipVotes || [];
+  const skipThreshold = (room?.members?.length || 1) <= 1 ? 1 : Math.max(2, Math.ceil((room?.members?.length || 1) / 2));
+  const hasVoted = skipVotes.includes(nickname);
+  const displayedGrid = searchQuery.trim() ? searchResults : feedItems;
 
   return (
-    <div className={styles.queueView}>
-      {/* Header */}
-      <div className={styles.header}>
-        <div className={styles.headerLeft}>
-          <div className={styles.headerTitle}>
-            <span className={styles.headerRoomName}>{room?.name || 'Loading...'}</span>
-            {isHost && <span className="badge badge-purple" style={{ display: 'flex', gap: '4px', alignItems: 'center' }}><Crown size={12} /> Host</span>}
-          </div>
-          <div className={`${styles.connectionDot} ${connected ? styles.connectedDot : styles.disconnectedDot}`} />
-        </div>
-        <div className={styles.headerRight}>
-          <span className={styles.nicknameTag}>@{nickname}</span>
-        </div>
-      </div>
+    <div className="ytm-shell">
+      <PortalLoader
+        loading={initialLoading || searching || playlistLoading}
+        corner="bottom-right"
+        label={playlistLoading ? 'กำลังซิงก์เพลย์ลิสต์...' : searching ? 'กำลังค้นหา...' : 'กำลังเชื่อมต่อห้อง...'}
+        sublabel={`ห้อง ${roomId}`}
+      />
 
-      {/* Now Playing Mini Bar (always visible) */}
-      {currentTrack && (
-        <div className={`${styles.nowPlayingBar} ${activeTab !== 'nowplaying' ? styles.miniBar : ''}`}>
-          <img src={currentTrack.thumbnail} alt={currentTrack.title} className={styles.npBarThumb} />
-          <div className={styles.npBarInfo}>
-            <div className={styles.npBarTitle}>{currentTrack.title}</div>
-            <div className={styles.npBarChannel}>{currentTrack.channelTitle}</div>
+      {/* Top Bar */}
+      <header className="ytm-topbar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+          <button type="button" className="btn-icon" aria-label="ออกจากห้อง" onClick={() => setExitConfirmOpen(true)}>
+            <ArrowLeft size={20} />
+          </button>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ fontSize: '15.5px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {room?.name || `ห้อง ${roomId}`}
+              </span>
+              {isHost && <span className="pill-badge pill-red"><Crown size={10} /> แอดมิน</span>}
+            </div>
+            <div style={{ fontSize: '11px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: connected ? '#2ba640' : '#ff4e45' }} />
+              <span>{connected ? 'สด' : 'กำลังต่อ...'}</span>
+              <span>· {roomId}</span>
+              <span>· {room?.displays?.length || 0} จอ</span>
+            </div>
           </div>
-          <div className="visualizer" style={{ flexShrink: 0 }}>
-            {[1, 2, 3, 4, 5].map((n) => <div key={n} className="visualizer-bar" />)}
-          </div>
-          {isHost && (
-            <button
-              id="skip-btn"
-              className={`btn btn-ghost btn-sm ${styles.skipBtn}`}
-              onClick={skipTrack}
-              title="ข้ามเพลง"
-            >
-              <SkipForward size={18} />
-            </button>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <button type="button" className="btn-icon" title="แชร์ห้อง (IG/TikTok/LINE)" onClick={() => setShareOpen(true)}>
+            <Share2 size={19} />
+          </button>
+          {canControl && (
+            <Link href={`/room/${roomId}/car`} className="btn-icon" title="เปิดจอภาพ">
+              <Cast size={20} />
+            </Link>
           )}
         </div>
-      )}
+      </header>
 
-      {/* Tab Navigation */}
-      <div className={styles.tabs}>
-        <button
-          className={`${styles.tab} ${activeTab === 'nowplaying' ? styles.tabActive : ''}`}
-          onClick={() => setActiveTab('nowplaying')}
-          style={{ display: 'flex', gap: '6px', alignItems: 'center' }}
-        >
-          <PlaySquare size={16} /> กำลังเล่น
+      {/* Desktop Sidebar */}
+      <aside className="ytm-sidebar">
+        <button type="button" className={`ytm-nav-item ${activeTab === 'feed' ? 'active' : ''}`} onClick={() => goTab(() => setActiveTab('feed'))}>
+          <Flame size={19} /> ฟีดเพลง &amp; ค้นหา
         </button>
-        <button
-          className={`${styles.tab} ${activeTab === 'queue' ? styles.tabActive : ''}`}
-          onClick={() => setActiveTab('queue')}
-          style={{ display: 'flex', gap: '6px', alignItems: 'center' }}
-        >
-          <ListVideo size={16} /> คิว ({room?.queue.length || 0})
+        <button type="button" className={`ytm-nav-item ${activeTab === 'now' ? 'active' : ''}`} onClick={() => goTab(() => setActiveTab('now'))}>
+          <Play size={19} /> กำลังเล่น
         </button>
-        <button
-          className={`${styles.tab} ${activeTab === 'search' ? styles.tabActive : ''}`}
-          onClick={() => setActiveTab('search')}
-          style={{ display: 'flex', gap: '6px', alignItems: 'center' }}
-        >
-          <Search size={16} /> ค้นหา
+        <button type="button" className={`ytm-nav-item ${activeTab === 'queue' ? 'active' : ''}`} onClick={() => goTab(() => setActiveTab('queue'))}>
+          <ListMusic size={19} /> คิวเพลง ({room?.queue.length || 0})
         </button>
-        <button
-          className={`${styles.tab} ${activeTab === 'members' ? styles.tabActive : ''}`}
-          onClick={() => setActiveTab('members')}
-          style={{ display: 'flex', gap: '6px', alignItems: 'center' }}
-        >
-          <Users size={16} /> ({room?.members.length || 0})
+        <button type="button" className={`ytm-nav-item ${activeTab === 'playlist' ? 'active' : ''}`} onClick={() => goTab(() => setActiveTab('playlist'))}>
+          <ListPlus size={19} /> ซิงก์เพลย์ลิสต์ YT
         </button>
-      </div>
-
-      {/* Tab Content */}
-      <div className={styles.tabContent}>
-        {/* NOW PLAYING TAB */}
-        {activeTab === 'nowplaying' && (
-          <div className={`${styles.tabPane} animate-fade-in`}>
-            {currentTrack ? (
-              <div className={styles.nowPlayingFull}>
-                <div className={styles.npThumbWrap}>
-                  <img src={currentTrack.thumbnail} alt={currentTrack.title} className={styles.npFullThumb} />
-                  <div className={styles.npThumbGlow} />
-                </div>
-                <h2 className={styles.npFullTitle}>{currentTrack.title}</h2>
-                <p className={styles.npFullChannel}>{currentTrack.channelTitle}</p>
-                <div className={styles.npAddedBy} style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                  <User size={14} /> เพิ่มโดย <strong>{currentTrack.addedBy}</strong>
-                </div>
-                
-                {/* Host Screen Controls */}
-                {isHost && (
-                  <div className={styles.hostControls} style={{ marginTop: '16px' }}>
-                    <button id="host-skip-btn" className="btn btn-ghost" onClick={skipTrack} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                      <SkipForward size={16} /> ข้ามเพลงนี้
-                    </button>
-                    <button
-                      className="btn btn-ghost"
-                      onClick={toggleCarQueue}
-                      style={{ display: 'flex', gap: '6px', alignItems: 'center' }}
-                    >
-                      {carQueueVisible ? <MonitorOff size={16} /> : <MonitorPlay size={16} />}
-                      {carQueueVisible ? 'ซ่อนคิวจอรถ' : 'แสดงคิวจอรถ'}
-                    </button>
-                    <button
-                      id="host-remove-btn"
-                      className="btn btn-danger"
-                      onClick={() => removeFromQueue(currentTrack.id)}
-                      style={{ display: 'flex', gap: '6px', alignItems: 'center', width: '100%', justifyContent: 'center', marginTop: '8px' }}
-                    >
-                      <Trash2 size={16} /> ลบออกจากคิว
-                    </button>
-                  </div>
-                )}
-
-                {nextTracks[0] && (
-                  <div className={styles.upNext}>
-                    <div className={styles.upNextLabel}>ถัดไป</div>
-                    <div className={styles.upNextItem}>
-                      <img src={nextTracks[0].thumbnail} alt={nextTracks[0].title} className={styles.upNextThumb} />
-                      <div className={styles.upNextInfo}>
-                        <div className={styles.upNextTitle}>{nextTracks[0].title}</div>
-                        <div className={styles.upNextChannel}>{nextTracks[0].channelTitle}</div>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className={styles.emptyState}>
-                <div className={styles.emptyIconSvg}><Headphones size={48} strokeWidth={1.5} /></div>
-                <h3>ยังไม่มีเพลงที่กำลังเล่น</h3>
-                <p>ไปที่แท็บค้นหาเพื่อเพิ่มเพลงได้เลย!</p>
-                <button className="btn btn-primary" onClick={() => setActiveTab('search')} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  <Search size={18} /> ค้นหาเพลง
-                </button>
-              </div>
-            )}
-          </div>
+        <button type="button" className={`ytm-nav-item ${activeTab === 'admin' ? 'active' : ''}`} onClick={() => goTab(() => setActiveTab('admin'))}>
+          <Shield size={19} /> {isHost ? 'แผงแอดมิน & จอภาพ' : 'สมาชิกในห้อง'}
+        </button>
+        {canControl && (
+          <>
+            <div style={{ height: '1px', background: 'rgba(255,255,255,0.08)', margin: '10px 8px' }} />
+            <Link href={`/room/${roomId}/car`} className="ytm-nav-item">
+              <Monitor size={19} /> เปิดจอภาพ (Auto)
+            </Link>
+          </>
         )}
+      </aside>
 
-        {/* QUEUE TAB */}
-        {activeTab === 'queue' && (
-          <div className={`${styles.tabPane} animate-fade-in`}>
-            {(() => {
-              const allTracks = room?.queue ?? [];
-              const currentIdx = room?.currentIndex ?? -1;
+      {/* Main Content */}
+      <main className="ytm-main" style={{ paddingBottom: '120px' }}>
+        {/* Spacer for clean top breathing room (navigation is now a fixed floating capsule!) */}
 
-              return (
-                <>
-                  {allTracks.length === 0 ? (
-                    <div className={styles.emptyState}>
-                      <div className={styles.emptyIconSvg}><Music size={48} strokeWidth={1.5} /></div>
-                      <h3>ไม่มีเพลงในคิว</h3>
-                      <p>เพิ่มเพลงจากแท็บค้นหา</p>
-                      <button className="btn btn-primary" onClick={() => setActiveTab('search')} style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                        <Search size={18} /> ค้นหาเพลง
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', padding: '0 4px' }}>
-                        <span style={{ fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                          คิวทั้งหมด ({allTracks.length} เพลง)
-                        </span>
-                        {currentIdx >= 0 && (
-                          <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                            เล่นไปแล้ว {currentIdx} เพลง
-                          </span>
-                        )}
-                      </div>
-                      <div className={`${styles.queueList} stagger`}>
-                        {allTracks.map((item, idx) => {
-                          const isPlayed = idx < currentIdx;
-                          const isCurrent = idx === currentIdx;
-                          return (
-                            <div
-                              key={item.id}
-                              className={`glass-card ${styles.queueCard} animate-slide-down-in ${removingId === item.id ? 'animate-swipe-out' : ''} ${isPlayed ? styles.queueCardPlayed : ''} ${isCurrent ? styles.queueCardActive : ''}`}
-                            >
-                              <div className={styles.queueCardLeft}>
-                                <span className={styles.queueCardNum}>#{idx + 1}</span>
-                                <img src={item.thumbnail} alt={item.title} className={styles.queueCardThumb} />
-                                <div className={styles.queueCardInfo}>
-                                  <div className={styles.queueCardTitle}>{item.title}</div>
-                                  <div className={styles.queueCardMeta} style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                                    <span style={{ display: 'flex', alignItems: 'center', gap: '2px' }}><User size={10} /> {item.addedBy}</span>
-                                    {item.duration && <span>· {item.duration}</span>}
-                                    {isCurrent && <span style={{ color: 'var(--accent-primary)' }}>· กำลังเล่น</span>}
-                                    {isPlayed && <span>· เล่นแล้ว</span>}
-                                  </div>
-                                </div>
-                              </div>
-                              <div style={{ display: 'flex', gap: '8px' }}>
-                                {(isHost || isMod) && !isCurrent && (
-                                  <button
-                                    className="btn btn-primary btn-sm btn-icon"
-                                    onClick={() => {
-                                      const socket = getSocket();
-                                      socket.emit('jump-to-track', { roomId, requester: nickname, index: idx });
-                                    }}
-                                    title="เล่นทันที"
-                                  >
-                                    <Play size={14} />
-                                  </button>
-                                )}
-                                {(isHost || isMod) && (
-                                  <button
-                                    id={`remove-${item.id}`}
-                                    className="btn btn-danger btn-sm btn-icon"
-                                    onClick={() => {
-                                      setRemovingId(item.id);
-                                      setTimeout(() => {
-                                        removeFromQueue(item.id);
-                                        setRemovingId(null);
-                                      }, 400);
-                                    }}
-                                    title="ลบ"
-                                    disabled={removingId === item.id}
-                                  >
-                                    <Trash2 size={14} />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-                </>
-              );
-            })()}
-          </div>
-        )}
-
-        {/* SEARCH TAB */}
-        {activeTab === 'search' && (
-          <div className={`${styles.tabPane} animate-fade-in`}>
-            <div className={styles.searchBox}>
-              <div className={styles.searchInputWrap}>
-                <span className={styles.searchIconSvg}><Search size={16} /></span>
-                <input
-                  id="search-input"
-                  className={`input ${styles.searchInput}`}
-                  type="text"
-                  placeholder="ชื่อเพลง หรือวาง YouTube URL"
-                  value={searchQuery}
-                  onChange={(e) => handleSearchInput(e.target.value)}
-                  autoFocus
-                />
-                {searching && <Loader2 size={16} className="animate-spin text-muted" />}
-                {searchQuery && !searching && (
-                  <button
-                    className={styles.clearBtn}
-                    onClick={() => { setSearchQuery(''); setSearchResults([]); }}
-                  >
-                    <X size={16} />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {searchError && (
-              <div className={styles.searchError}>{searchError}</div>
-            )}
-
-            {searchResults.length === 0 && !searching && !searchError && (
-              <div className={styles.searchHint}>
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '8px' }}>
-                  <Lightbulb size={16} color="var(--accent-primary)" /> <strong>เคล็ดลับ:</strong>
-                </div>
-                <div>พิมพ์ชื่อเพลงเพื่อค้นหา หรือวาง URL YouTube เพื่อเพิ่มโดยตรง</div>
-                <div className={styles.exampleUrl}>เช่น: https://youtube.com/watch?v=...</div>
-              </div>
-            )}
-
-            <div className={`${styles.searchResults} stagger`}>
-              {searchResults.map((result) => (
-                <div key={result.videoId} className={`glass-card ${styles.searchCard}`}>
-                  <img src={result.thumbnail} alt={result.title} className={styles.searchThumb} />
-                  <div className={styles.searchCardInfo}>
-                    <div className={styles.searchCardTitle}>{result.title}</div>
-                    <div className={styles.searchCardMeta}>
-                      {result.channelTitle && <span>{result.channelTitle}</span>}
-                      {result.duration && <span> · {result.duration}</span>}
-                    </div>
-                  </div>
-                  <button
-                    id={`add-${result.videoId}`}
-                    className={`btn btn-primary btn-sm ${styles.addBtn}`}
-                    onClick={() => addToQueue(result)}
-                  >
-                    <Plus size={18} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* MEMBERS TAB */}
-        {activeTab === 'members' && (
-          <div className={`${styles.tabPane} animate-fade-in`}>
-            
-            {/* Host Screen Control in Members Tab */}
-            {isHost && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
-                <div className={`glass-card ${styles.roomInfoCard}`}>
-                  <h3 style={{ display: 'flex', gap: '8px', alignItems: 'center' }}><MonitorPlay size={18} /> ควบคุมหน้าจอรถ</h3>
-                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px' }}>
-                    สั่งเปิดปิดแถบคิวเพลงที่แสดงอยู่บนหน้าจอในรถ
-                  </p>
-                  <button
-                    className={`btn ${carQueueVisible ? 'btn-ghost' : 'btn-primary'}`}
-                    onClick={toggleCarQueue}
-                    style={{ display: 'flex', gap: '8px', alignItems: 'center', width: '100%', justifyContent: 'center' }}
-                  >
-                    {carQueueVisible ? <MonitorOff size={16} /> : <MonitorPlay size={16} />}
-                    {carQueueVisible ? 'ซ่อนคิวบนจอรถ' : 'แสดงคิวบนจอรถ'}
-                  </button>
-                </div>
-
-                <div className={`glass-card ${styles.roomInfoCard}`}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                    <h3 style={{ display: 'flex', gap: '8px', alignItems: 'center', margin: 0 }}><Wand2 size={18} /> เล่นอัตโนมัติ</h3>
-                    <div className="badge badge-purple">Host Only</div>
-                  </div>
-                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px' }}>
-                    ระบบจะสุ่มเลือกเพลงที่คล้ายกันมาเล่นให้โดยอัตโนมัติเมื่อคิวเพลงว่าง
-                  </p>
-                  <button
-                    className={`btn ${room?.autoPlay ? 'btn-primary' : 'btn-ghost'}`}
-                    onClick={toggleAutoplay}
-                    style={{ display: 'flex', gap: '8px', alignItems: 'center', width: '100%', justifyContent: 'center' }}
-                  >
-                    <Wand2 size={16} />
-                    {room?.autoPlay ? 'เปิดโหมดอัตโนมัติอยู่' : 'ปิดโหมดอัตโนมัติอยู่'}
-                  </button>
-                </div>
-
-                <div className={`glass-card ${styles.roomInfoCard}`}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                    <h3 style={{ display: 'flex', gap: '8px', alignItems: 'center', margin: 0 }}><Database size={18} /> สถานะระบบ (System Status)</h3>
-                    <div className="badge badge-purple">Host Only</div>
-                  </div>
-                  
-                  {systemQuota ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                      <div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
-                          <span style={{ display: 'flex', gap: '4px', alignItems: 'center' }}><PlaySquare size={14} color="#ef4444" /> YouTube API Quota</span>
-                          <span>{systemQuota.youtube.used.toLocaleString()} / {systemQuota.youtube.max.toLocaleString()}</span>
-                        </div>
-                        <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.1)', borderRadius: '4px', overflow: 'hidden' }}>
-                          <div style={{ width: `${systemQuota.youtube.percentage}%`, height: '100%', background: systemQuota.youtube.percentage > 80 ? '#ef4444' : '#3b82f6' }} />
-                        </div>
-                      </div>
-
-                      <div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' }}>
-                          <span style={{ display: 'flex', gap: '4px', alignItems: 'center' }}><Database size={14} color="#22c55e" /> Database Storage (MongoDB)</span>
-                          <span>{systemQuota.db.usedMB} MB / {systemQuota.db.maxMB} MB</span>
-                        </div>
-                        <div style={{ width: '100%', height: '6px', background: 'rgba(255,255,255,0.1)', borderRadius: '4px', overflow: 'hidden' }}>
-                          <div style={{ width: `${systemQuota.db.percentage}%`, height: '100%', background: systemQuota.db.percentage > 80 ? '#ef4444' : '#22c55e' }} />
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <div style={{ display: 'flex', justifyContent: 'center', padding: '12px' }}>
-                      <Loader2 size={16} className="animate-spin text-muted" />
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className={styles.membersList}>
-              {room?.members.map((member) => (
-                <div key={member.socketId} className={`glass-card ${styles.memberCard}`}>
-                  <div className={styles.memberAvatar}>
-                    {member.nickname.charAt(0).toUpperCase()}
-                  </div>
-                  <div className={styles.memberInfo}>
-                    <div className={styles.memberName}>{member.nickname}</div>
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      {member.nickname === room.hostNickname && (
-                        <span className="badge badge-purple" style={{ display: 'inline-flex', gap: '4px', alignItems: 'center', width: 'fit-content' }}>
-                          <Crown size={10} /> Host
-                        </span>
-                      )}
-                      {member.isMod && member.nickname !== room.hostNickname && (
-                        <span className="badge badge-green" style={{ display: 'inline-flex', gap: '4px', alignItems: 'center', width: 'fit-content' }}>
-                          <Shield size={10} /> Mod
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    {isHost && member.nickname !== nickname && (
-                      <button
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => {
-                          const socket = getSocket();
-                          socket.emit('toggle-mod', { roomId, requester: nickname, targetNickname: member.nickname });
-                        }}
-                        style={{ display: 'flex', gap: '4px', alignItems: 'center' }}
-                      >
-                        <Shield size={14} /> {member.isMod ? 'ปลด Mod' : 'ตั้ง Mod'}
-                      </button>
-                    )}
-                    {isHost && member.nickname !== nickname && (
-                      <button
-                        id={`transfer-host-${member.nickname}`}
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => {
-                          if (confirm(`ส่งสิทธิ์หัวห้องให้ ${member.nickname}?`)) {
-                            transferHost(member.nickname);
-                          }
-                        }}
-                        style={{ display: 'flex', gap: '4px', alignItems: 'center' }}
-                      >
-                        <Crown size={14} /> ส่งสิทธิ์
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Room Info */}
-            <div className={`glass-card ${styles.roomInfoCard}`}>
-              <h3>ข้อมูลห้อง</h3>
-              <div className={styles.roomInfoRow}>
-                <span>Room ID</span>
-                <span className={styles.roomInfoVal}>{roomId}</span>
-              </div>
-              <div className={styles.roomInfoRow}>
-                <span>หัวห้อง</span>
-                <span className={styles.roomInfoVal} style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                  <Crown size={14} /> {room?.hostNickname}
-                </span>
-              </div>
-              <div className={styles.roomInfoRow}>
-                <span>เพลงในคิว</span>
-                <span className={styles.roomInfoVal}>{room?.queue.length || 0}</span>
-              </div>
-              
-              {/* QR Code */}
-              <div className={styles.qrSection}>
-                <div className={styles.qrLabel} style={{ display: 'flex', gap: '6px', alignItems: 'center', marginBottom: '12px' }}>
-                  <QrCode size={16} /> สแกนเพื่อเข้าห้อง
-                </div>
-                <div className={styles.qrWrapper}>
-                  <QRCodeSVG
-                    value={typeof window !== 'undefined' ? `${window.location.origin}/join?id=${roomId}` : `http://localhost:3000/join?id=${roomId}`}
-                    size={160}
-                    bgColor="transparent"
-                    fgColor="#e2e8f0"
-                    level="M"
-                    style={{ borderRadius: '8px' }}
-                  />
-                </div>
-              </div>
-
-              <button
-                className="btn btn-ghost btn-sm"
-                style={{ marginTop: '12px', width: '100%', display: 'flex', gap: '8px', justifyContent: 'center' }}
-                onClick={() => navigator.clipboard.writeText(`${window.location.origin}/join?id=${roomId}`)}
-              >
-                <Copy size={16} /> คัดลอกลิ้งเชิญ
+        {/* TAB 1: FEED + BUILT-IN SEARCH (exact YT Music style!) */}
+        {activeTab === 'feed' && (
+          <div className="animate-spring-up">
+            {/* Search bar right inside the feed! */}
+            <div style={{ display: 'flex', gap: '8px', marginBottom: suggestions.length > 0 ? '8px' : '12px' }}>
+              <MdTextField
+                label=""
+                placeholder="ค้นหาเพลง ศิลปิน หรือวางลิงก์ YouTube..."
+                value={searchQuery}
+                onValueChange={handleSearchInput}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    setSuggestions([]);
+                    runSearch(searchQuery);
+                  }
+                }}
+                leadingIcon={<Search size={17} />}
+                trailingIcon={
+                  searchQuery ? (
+                    <button type="button" className="btn-icon" style={{ width: '28px', height: '28px' }} onClick={() => { setSearchQuery(''); setSearchResults([]); setSuggestions([]); }}>
+                      <X size={15} />
+                    </button>
+                  ) : undefined
+                }
+              />
+              <button type="button" className="btn btn-white" style={{ height: '46px' }} onClick={() => { setSuggestions([]); runSearch(searchQuery); }}>
+                ค้นหา
               </button>
+            </div>
 
-              {isHost && (
+            <SuggestList query={searchQuery} items={suggestions}
+              onPick={(v) => { setSearchQuery(v); setSuggestions([]); runSearch(v); }}
+              onFill={(v) => handleSearchInput(v + ' ')} />
+
+            {/* Category Mood Chips */}
+            <div className="chip-row" style={{ marginBottom: '14px' }}>
+              {feedCategories.map((cat) => (
                 <button
-                  className="btn btn-danger btn-sm"
-                  style={{ marginTop: '12px', width: '100%', display: 'flex', gap: '8px', justifyContent: 'center' }}
+                  key={cat.id}
+                  type="button"
+                  className={`chip ${feedCategory === cat.id && !searchQuery ? 'active' : ''}`}
                   onClick={() => {
-                    if (confirm('คุณแน่ใจหรือไม่ว่าต้องการปิดห้องนี้? ทุกคนจะถูกเตะออกและข้อมูลจะหายไป')) {
-                      const socket = getSocket();
-                      socket.emit('delete-room', { roomId, requester: nickname });
-                    }
+                    setFeedCategory(cat.id);
+                    saveLastFeedCategory(cat.id);
+                    setSearchQuery('');
+                    setSearchResults([]);
+                    fetchFeed(cat.id);
                   }}
                 >
-                  <AlertTriangle size={16} /> ลบห้องทิ้ง
+                  {cat.label}
                 </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', gap: '10px', flexWrap: 'wrap' }}>
+              <h2 style={{ fontSize: '20px', fontWeight: 800 }}>
+                {searchQuery.trim() ? `ผลการค้นหา "${searchQuery}"` : 'ฟีดเพลงแนะนำสำหรับคุณ'}
+              </h2>
+              {!searchQuery.trim() && (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => fetchFeed(feedCategory, true)}>
+                  <RefreshCw size={13} /> รีเฟรช / สุ่มเพลงใหม่
+                </button>
+              )}
+            </div>
+
+            {feedLoading && !searchQuery.trim() ? (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))', gap: '12px' }}>
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <div key={i} className="skeleton" style={{ height: '190px', borderRadius: '16px' }} />
+                ))}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                {/* Spotlight Featured Card (top track) */}
+                {displayedGrid[0] && (
+                  <div
+                    className="glass glass-hover"
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                      overflow: 'hidden',
+                      borderRadius: '22px',
+                    }}
+                  >
+                    <div style={{ position: 'relative', minHeight: '170px', background: '#111' }}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={displayedGrid[0].thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                      {displayedGrid[0].duration && (
+                        <span style={{ position: 'absolute', bottom: '10px', right: '10px', padding: '3px 8px', borderRadius: '6px', background: 'rgba(0,0,0,0.75)', fontSize: '11.5px', fontWeight: 600 }}>
+                          {displayedGrid[0].duration}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '8px' }}>
+                      <span className="pill-badge pill-red" style={{ alignSelf: 'flex-start' }}>แนะนำเด่น</span>
+                      <div style={{ fontSize: '18px', fontWeight: 700, lineHeight: 1.3 }}>{displayedGrid[0].title}</div>
+                      <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>{displayedGrid[0].channelTitle}</div>
+                      <div style={{ marginTop: '6px' }}>
+                        <button type="button" className="btn btn-white btn-sm" onClick={() => addToQueue(displayedGrid[0])}>
+                          {addedIds[displayedGrid[0].videoId] ? <Check size={15} /> : <Plus size={15} />}
+                          {addedIds[displayedGrid[0].videoId] ? 'เพิ่มเข้าคิวแล้ว' : 'เพิ่มเข้าคิวทันที'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Horizontal Quick Picks Carousel */}
+                {displayedGrid.length > 1 && (
+                  <div>
+                    <div style={{ fontSize: '14.5px', fontWeight: 700, marginBottom: '10px', color: 'rgba(255,255,255,0.88)' }}>หยิบฟังเร็วๆ</div>
+                    <div style={{ display: 'flex', gap: '12px', overflowX: 'auto', paddingBottom: '8px' }}>
+                      {displayedGrid.slice(1, 9).map((item) => {
+                        const added = Boolean(addedIds[item.videoId]);
+                        return (
+                          <button
+                            key={item.videoId}
+                            type="button"
+                            className="glass glass-hover"
+                            style={{ width: '160px', flexShrink: 0, overflow: 'hidden', padding: 0, textAlign: 'left', color: '#fff', cursor: 'pointer', display: 'flex', flexDirection: 'column', borderRadius: '14px' }}
+                            onClick={() => addToQueue(item)}
+                          >
+                            <div style={{ position: 'relative', aspectRatio: '16/10', width: '100%', background: '#111' }}>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={item.thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                              <div style={{ position: 'absolute', bottom: '6px', right: '6px', width: '28px', height: '28px', borderRadius: '50%', background: added ? '#30d158' : 'rgba(0,0,0,0.72)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                {added ? <Check size={14} /> : <Plus size={15} />}
+                              </div>
+                            </div>
+                            <div style={{ padding: '9px 10px' }}>
+                              <div style={{ fontSize: '12.5px', fontWeight: 600, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.title}</div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Full Varied Feed Grid (longer!) */}
+                {displayedGrid.length > 9 && (
+                  <div>
+                    <div style={{ fontSize: '14.5px', fontWeight: 700, marginBottom: '10px', color: 'rgba(255,255,255,0.88)' }}>เลือกเพิ่มอีกเพียบ</div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' }}>
+                      {displayedGrid.slice(9).map((item) => {
+                        const added = Boolean(addedIds[item.videoId]);
+                        return (
+                          <div key={item.videoId} className="glass glass-hover" style={{ overflow: 'hidden', borderRadius: '16px', display: 'flex', flexDirection: 'column' }}>
+                            <div style={{ position: 'relative', aspectRatio: '16/9', background: '#111' }}>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={item.thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                              {item.duration && (
+                                <span style={{ position: 'absolute', bottom: '6px', right: '6px', padding: '2px 6px', borderRadius: '5px', background: 'rgba(0,0,0,0.78)', fontSize: '10.5px', fontWeight: 600 }}>
+                                  {item.duration}
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
+                              <div style={{ fontSize: '13px', fontWeight: 600, lineHeight: 1.35, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.title}</div>
+                              <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', marginTop: 'auto' }}>{item.channelTitle}</div>
+                              <button type="button" className={`btn btn-sm ${added ? 'btn-white' : 'btn-secondary'}`} style={{ width: '100%', marginTop: '4px' }} onClick={() => addToQueue(item)}>
+                                {added ? <Check size={14} /> : <Plus size={14} />}
+                                {added ? 'เพิ่มแล้ว' : 'เพิ่มเข้าคิว'}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {!searchQuery.trim() && (
+                  <div style={{ textAlign: 'center', paddingTop: '8px' }}>
+                    <button type="button" className="btn btn-secondary" onClick={() => fetchFeed(feedCategory, true)}>
+                      <RefreshCw size={15} /> สุ่มเพลงชุดใหม่ในหมวดนี้
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: NOW PLAYING + VOTE SKIP + EMOJI REACTIONS */}
+        {activeTab === 'now' && (
+          <div className="animate-spring-up" style={{ maxWidth: '680px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {currentTrack ? (
+              <div className="card" style={{ overflow: 'hidden', borderRadius: '16px' }}>
+                <div style={{ position: 'relative', aspectRatio: '16/9', background: '#000' }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={currentTrack.thumbnail} alt={currentTrack.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9), transparent 55%)' }} />
+                  <div style={{ position: 'absolute', bottom: '14px', left: '16px', right: '16px' }}>
+                    <div style={{ display: 'flex', gap: '6px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                      <span className="pill-badge pill-green">กำลังเล่น</span>
+                      <span className="pill-badge pill-red">ขอโดย: {currentTrack.addedBy}</span>
+                    </div>
+                    <h2 style={{ fontSize: '19px', fontWeight: 700, lineHeight: 1.3 }}>{currentTrack.title}</h2>
+                  </div>
+                </div>
+
+                <div style={{ padding: '14px 16px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {canControl && (
+                    <>
+                      <button type="button" className="btn btn-white btn-sm" onClick={() => getSocket().emit('play-pause', { roomId, hostSecret, isPlaying: !room?.isPlaying })}>
+                        {room?.isPlaying ? <Pause size={15} /> : <Play size={15} />}
+                        {room?.isPlaying ? 'พักเล่น' : 'เล่นต่อ'}
+                      </button>
+                      <button type="button" className="btn btn-red btn-sm" onClick={() => getSocket().emit('skip-track', { roomId, hostSecret })}>
+                        <SkipForward size={15} /> ข้ามทันที
+                      </button>
+                    </>
+                  )}
+                  <button type="button" className={`btn btn-sm ${hasVoted ? 'btn-red' : 'btn-secondary'}`} onClick={() => getSocket().emit('vote-skip', { roomId, voter: nickname })}>
+                    <Vote size={15} /> โหวตข้าม ({skipVotes.length}/{skipThreshold})
+                  </button>
+                  {canControl && (
+                    <Link href={`/room/${roomId}/car`} className="btn btn-outline btn-sm" style={{ marginLeft: 'auto' }}>
+                      <Monitor size={14} /> เปิดจอภาพ
+                    </Link>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="card" style={{ padding: '44px 20px', textAlign: 'center' }}>
+                <p style={{ fontSize: '16px', fontWeight: 700, marginBottom: '8px' }}>ยังไม่มีเพลงในคิว</p>
+                <button type="button" className="btn btn-white" onClick={() => goTab(() => setActiveTab('feed'))}>ไปเลือกเพลงจากฟีด</button>
+              </div>
+            )}
+
+            {/* Emoji Reaction Bar */}
+            <div className="card" style={{ padding: '14px 16px' }}>
+              <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '10px' }}>ส่งหัวใจ / อิโมจิลอยขึ้นหน้าจอ</div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                {REACTION_EMOJIS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => sendReaction(emoji)}
+                    className="btn btn-secondary"
+                    style={{ width: '46px', height: '46px', padding: 0, fontSize: '21px', borderRadius: '12px' }}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Unified Queue & Wait Time ETA Hub right inside Now Playing! */}
+            <div className="glass" style={{ padding: '16px 18px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+                <div style={{ fontSize: '15px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '7px' }}>
+                  <ListMusic size={17} /> คิวเพลงทั้งหมด ({room?.queue.length || 0})
+                </div>
+                {room && room.queue.length > 0 && (
+                  <span className="pill-badge pill-cyan">
+                    เวลารวมในคิว {formatWaitTime(room.queue.slice(Math.max(0, room.currentIndex)).reduce((acc, q) => acc + parseDurationSec(q.duration), 0))}
+                  </span>
+                )}
+              </div>
+              {!room?.queue.length ? (
+                <div style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center', padding: '14px 0' }}>ยังไม่มีเพลงในคิว</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', maxHeight: '340px', overflowY: 'auto' }}>
+                  {room.queue.map((item, idx) => {
+                    const isCurrent = idx === room.currentIndex;
+                    const waitSec = idx > room.currentIndex
+                      ? room.queue.slice(Math.max(0, room.currentIndex), idx).reduce((acc, q) => acc + parseDurationSec(q.duration), 0)
+                      : 0;
+                    return (
+                      <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 10px', borderRadius: '12px', background: isCurrent ? 'rgba(255,45,85,0.16)' : 'rgba(255,255,255,0.04)', border: isCurrent ? '1px solid rgba(255,45,85,0.45)' : '1px solid transparent' }}>
+                        <span style={{ width: '20px', textAlign: 'center', fontSize: '12px', fontWeight: 700, color: isCurrent ? '#ffb3c1' : 'var(--text-muted)' }}>
+                          {isCurrent ? '▶' : idx + 1}
+                        </span>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={item.thumbnail} alt="" style={{ width: '54px', height: '34px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }} />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
+                          <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+                            ขอโดย {item.addedBy} {idx > room.currentIndex ? `· รอ ${formatWaitTime(waitSec)}` : isCurrent ? '· กำลังเล่น' : '· เล่นแล้ว'}
+                          </div>
+                        </div>
+                        {canControl && !isCurrent && (
+                          <button type="button" className="btn-icon" style={{ width: '32px', height: '32px' }} title="เล่นทันที" onClick={() => getSocket().emit('jump-to-track', { roomId, hostSecret, index: idx })}>
+                            <Play size={14} />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </div>
         )}
-      </div>
 
-      {/* Toast */}
+        {/* TAB 3: QUEUE */}
+        {activeTab === 'queue' && (
+          <div className="animate-spring-up" style={{ maxWidth: '820px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+              <h2 style={{ fontSize: '20px', fontWeight: 800 }}>คิวเพลง ({room?.queue.length || 0})</h2>
+              {isHost && (room?.queue.length || 0) > 0 && (
+                <button type="button" className="btn btn-danger btn-sm" onClick={() => getSocket().emit('clear-queue', { roomId, hostSecret })}>
+                  <Trash2 size={14} /> ล้างคิวทั้งหมด
+                </button>
+              )}
+            </div>
+
+            {!room?.queue.length ? (
+              <div className="card" style={{ padding: '40px 20px', textAlign: 'center' }}>
+                <p style={{ color: 'var(--text-secondary)', marginBottom: '12px' }}>ยังไม่มีเพลงในคิว</p>
+                <button type="button" className="btn btn-white btn-sm" onClick={() => goTab(() => setActiveTab('feed'))}>เพิ่มเพลงเลย</button>
+              </div>
+            ) : (
+              room.queue.map((item, idx) => {
+                const isCurrent = idx === room.currentIndex;
+                return (
+                  <div
+                    key={item.id}
+                    className="card"
+                    style={{
+                      padding: '10px 12px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '12px',
+                      background: isCurrent ? '#222' : '#121212',
+                      borderColor: isCurrent ? 'rgba(255,0,51,0.6)' : undefined,
+                    }}
+                  >
+                    <span style={{ width: '24px', textAlign: 'center', fontSize: '13px', fontWeight: 700, color: isCurrent ? '#ff0033' : 'var(--text-muted)' }}>
+                      {isCurrent ? '▶' : idx + 1}
+                    </span>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={item.thumbnail} alt="" style={{ width: '68px', height: '42px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: '13.5px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
+                      <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>ขอโดย {item.addedBy} {item.duration ? `· ${item.duration}` : ''}</div>
+                    </div>
+                    {canControl && (
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        {!isCurrent && (
+                          <button type="button" className="btn-icon" title="เล่นเพลงนี้ทันที" onClick={() => getSocket().emit('jump-to-track', { roomId, hostSecret, index: idx })}>
+                            <Play size={16} />
+                          </button>
+                        )}
+                        <button type="button" className="btn-icon" title="ลบออกจากคิว" onClick={() => getSocket().emit('remove-from-queue', { roomId, itemId: item.id, hostSecret })}>
+                          <Trash2 size={16} color="#ff8a84" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: PER-USER GOOGLE YOUTUBE PLAYLIST SYNC */}
+        {activeTab === 'playlist' && (
+          <div className="animate-spring-up" style={{ maxWidth: '800px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="glass" style={{ padding: '22px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                <h2 style={{ fontSize: '19px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <ListPlus size={20} /> เพลย์ลิสต์ YouTube ส่วนตัวของคุณ
+                </h2>
+                {nextAuthSession?.user?.name && (
+                  <span className="pill-badge pill-green">บัญชี: {nextAuthSession.user.name}</span>
+                )}
+              </div>
+              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '16px' }}>
+                แต่ละคนจะเห็นเฉพาะเพลย์ลิสต์จากบัญชี Google ของตัวเองเท่านั้น แยกกันเป็นอิสระ
+              </p>
+
+              {requiresGoogle ? (
+                <div style={{ padding: '28px 20px', borderRadius: '16px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.12)', textAlign: 'center' }}>
+                  <p style={{ fontSize: '14.5px', fontWeight: 600, marginBottom: '6px' }}>กรุณาเข้าสู่ระบบด้วย Google เพื่อซิงก์เพลงของคุณ</p>
+                  <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', marginBottom: '16px' }}>
+                    ระบบจะขอสิทธิ์อ่านรายการเพลย์ลิสต์ YouTube แบบอ่านอย่างเดียวเท่านั้น
+                  </p>
+                  <button type="button" className="btn btn-white" onClick={() => signIn('google', { callbackUrl: `/room/${roomId}/queue` })}>
+                    เข้าสู่ระบบด้วย Google
+                  </button>
+                </div>
+              ) : myPlaylistsLoading ? (
+                <div style={{ padding: '20px', textAlign: 'center', fontSize: '13.5px', color: 'var(--text-secondary)' }}>
+                  กำลังดึงเพลย์ลิสต์จากบัญชี Google ของคุณ...
+                </div>
+              ) : myPlaylistsError ? (
+                <div style={{ fontSize: '13px', color: '#ff9f9a' }}>{myPlaylistsError}</div>
+              ) : myPlaylists.length === 0 ? (
+                <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+                  ไม่พบเพลย์ลิสต์ในบัญชี Google นี้ (คุณยังสามารถวางลิงก์เพลย์ลิสต์สาธารณะด้านล่างได้)
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '12px' }}>
+                  {myPlaylists.map((pl) => (
+                    <button
+                      key={pl.id}
+                      type="button"
+                      className="glass glass-hover"
+                      style={{ padding: '10px', textAlign: 'left', color: '#fff', cursor: 'pointer', display: 'flex', gap: '10px', alignItems: 'center' }}
+                      onClick={() => handleSelectMyPlaylist(pl)}
+                    >
+                      {pl.thumbnail ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={pl.thumbnail} alt="" style={{ width: '52px', height: '52px', borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }} />
+                      ) : (
+                        <div style={{ width: '52px', height: '52px', borderRadius: '8px', background: 'rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                          <ListMusic size={20} />
+                        </div>
+                      )}
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pl.title}</div>
+                        <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>{pl.itemCount} เพลง</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Secondary: Public Playlist URL import */}
+            <div className="glass" style={{ padding: '18px 22px' }}>
+              <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>หรือวางลิงก์เพลย์ลิสต์สาธารณะ</div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <MdTextField
+                  label=""
+                  placeholder="https://music.youtube.com/playlist?list=PL..."
+                  value={playlistUrl}
+                  onValueChange={setPlaylistUrl}
+                />
+                <button type="button" className="btn btn-secondary" style={{ height: '46px' }} onClick={handleLoadPlaylist} disabled={playlistLoading}>
+                  ดึงข้อมูล
+                </button>
+              </div>
+              {playlistError && <div style={{ color: '#ff9f9a', fontSize: '13px', marginTop: '10px' }}>{playlistError}</div>}
+            </div>
+
+            {playlistPreview && (
+              <div className="glass" style={{ padding: '18px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+                  <div>
+                    <div style={{ fontSize: '16px', fontWeight: 700 }}>{playlistPreview.title}</div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>พบ {playlistPreview.count} เพลง</div>
+                  </div>
+                  <button type="button" className="btn btn-white" onClick={handleImportPlaylist}>
+                    <Plus size={16} /> เพิ่มทั้งหมด {playlistPreview.count} เพลงเข้าคิว
+                  </button>
+                </div>
+                <div style={{ maxHeight: '340px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {playlistPreview.items.map((item, idx) => (
+                    <div key={`${item.videoId}_${idx}`} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '6px 8px', borderRadius: '10px', background: 'rgba(255,255,255,0.05)' }}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={item.thumbnail} alt="" style={{ width: '56px', height: '34px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }} />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: '13px', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
+                        <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>{item.channelTitle}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 5: ADMIN PANEL, DISPLAYS & MEMBERS */}
+        {activeTab === 'queue' && (
+          <QueueTools roomId={roomId} hostSecret={hostSecret} canManage={isHost} locked={(room as { locked?: boolean } | null)?.locked}
+            queue={room?.queue || []} currentIndex={room?.currentIndex ?? -1} onAdd={addToQueue} />
+        )}
+        {activeTab === 'admin' && (
+          <div className="animate-spring-up" style={{ maxWidth: '860px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
+            <div className="card" style={{ padding: '20px', display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+              {([['shuffle', 'สุ่มคิวที่เหลือ'], ['dedupe', 'ลบเพลงซ้ำ'], ['clear', 'ล้างคิวที่เหลือ']] as const).map(([action, label]) => (
+                <button key={action} type="button" className="btn btn-secondary btn-sm" onClick={() => { if (action !== 'clear' || window.confirm('ล้างคิวที่เหลือทั้งหมด?')) getSocket().emit('admin-queue', { roomId, hostSecret, action }); }}>{label}</button>
+              ))}
+              <a href="/status" target="_blank" className="btn btn-secondary btn-sm">สถานะเซิร์ฟเวอร์</a>
+            </div>
+
+            {/* Admin Controls */}
+            <div className="card" style={{ padding: '20px' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <Crown size={18} color="#fbc02d" /> แผงควบคุมแอดมิน
+              </h3>
+              {canControl ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: '13.5px', display: 'flex', alignItems: 'center', gap: '7px' }}><Wand2 size={15} /> เล่นอัตโนมัติ (Auto-Play)</span>
+                    <MdSwitch checked={Boolean(room?.autoPlay)} onChange={(c) => getSocket().emit('toggle-autoplay', { roomId, hostSecret, autoPlay: c })} />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: '13.5px' }}>ล็อกคิว (ห้ามคนอื่นเพิ่มเพลง)</span>
+                    <MdSwitch checked={Boolean(room?.lockQueue)} onChange={(c) => getSocket().emit('toggle-lock-queue', { roomId, hostSecret, lockQueue: c })} />
+                  </div>
+                  <div style={{ padding: '12px', borderRadius: '12px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: '13.5px', fontWeight: 600 }}>โหมดแวะพัก / พักหน้าจอ</span>
+                      <MdSwitch checked={Boolean(room?.standbyMode)} onChange={(c) => getSocket().emit('toggle-standby', { roomId, hostSecret, standbyMode: c, standbyMessage: standbyDraft })} />
+                    </div>
+                    <input
+                      className="field-input"
+                      style={{ height: '36px', fontSize: '12.5px' }}
+                      value={standbyDraft}
+                      onChange={(e) => setStandbyDraft(e.target.value)}
+                      placeholder="ข้อความบนหน้าจอพัก..."
+                    />
+                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>หยุดเพลงชั่วคราวพร้อมหน้าจอพักสวยงาม โดยข้อมูลคิวทั้งหมดไม่ถูกลบ</span>
+                  </div>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => { const next = !carQueueVisible; setCarQueueVisible(next); getSocket().emit('toggle-car-queue', { roomId, hostSecret, show: next }); }}>
+                    {carQueueVisible ? <MonitorOff size={15} /> : <MonitorPlay size={15} />}
+                    {carQueueVisible ? 'ซ่อนแถบคิวบนจอภาพ' : 'แสดงแถบคิวบนจอภาพ'}
+                  </button>
+                  {isHost && (
+                    <>
+                      <button type="button" className="btn btn-danger btn-sm" onClick={() => getSocket().emit('clear-queue', { roomId, hostSecret })}>
+                        <Trash2 size={15} /> ล้างคิวเพลงทั้งหมด
+                      </button>
+                      <button type="button" className="btn btn-danger btn-sm" onClick={() => { if (confirm('ยืนยันปิดห้องนี้?')) getSocket().emit('delete-room', { roomId, hostSecret }); }}>
+                        ปิดห้องถาวร
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                  คุณเข้าห้องในฐานะผู้ฟัง สิทธิ์แอดมินผูกกับคีย์ลับของคนสร้างห้องเท่านั้น (ต่อให้ตั้งชื่อเหมือนกันก็ไม่สามารถใช้สิทธิ์แอดมินได้)
+                </div>
+              )}
+            </div>
+
+            {/* Displays */}
+            <div className="card" style={{ padding: '20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
+                <h3 style={{ fontSize: '16px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '7px' }}>
+                  <Monitor size={18} /> จอภาพ ({room?.displays?.length || 0})
+                </h3>
+                <button type="button" className="btn-icon" onClick={() => getSocket().emit('request-sync', { roomId })}><RefreshCw size={14} /></button>
+              </div>
+              {(room?.displays || []).length === 0 ? (
+                <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '12px' }}>ยังไม่มีจอภาพเชื่อมต่อ</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
+                  {room?.displays?.map((d) => (
+                    <div key={d.socketId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', borderRadius: '10px', background: '#111', border: '1px solid var(--border)' }}>
+                      <span style={{ fontSize: '13.5px', fontWeight: 600 }}>{d.label}</span>
+                      <span className="pill-badge pill-green">ออนไลน์</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {canControl && (
+                <Link href={`/room/${roomId}/car`} className="btn btn-white btn-sm" style={{ width: '100%' }}>
+                  <MonitorPlay size={15} /> เปิดจอภาพนี้
+                </Link>
+              )}
+            </div>
+
+            {/* Members */}
+            <div className="card" style={{ padding: '20px', gridColumn: '1 / -1' }}>
+              <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                <Users size={18} /> สมาชิกในห้อง ({room?.members.length || 0})
+              </h3>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '8px' }}>
+                {room?.members.map((m) => (
+                  <div key={m.socketId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: '10px', background: '#111', border: '1px solid var(--border)' }}>
+                    <span style={{ fontSize: '13.5px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      {m.nickname}
+                      {m.isHost && <Crown size={13} color="#fbc02d" />}
+                      {!m.isHost && m.isMod && <Shield size={13} color="#7dd3fc" />}
+                    </span>
+                    {isHost && !m.isHost && (
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        <button type="button" className="btn btn-secondary btn-sm" style={{ height: '28px', padding: '0 8px', fontSize: '11px' }} onClick={() => getSocket().emit('toggle-mod', { roomId, hostSecret, targetSocketId: m.socketId })}>
+                          {m.isMod ? 'ปลด Mod' : 'ตั้ง Mod'}
+                        </button>
+                        <button type="button" className="btn btn-outline btn-sm" style={{ height: '28px', padding: '0 8px', fontSize: '11px' }} onClick={() => getSocket().emit('transfer-host', { roomId, hostSecret, targetSocketId: m.socketId })}>
+                          โอน
+                        </button>
+                        <button type="button" className="btn btn-danger btn-sm" style={{ height: '28px', padding: '0 8px', fontSize: '11px' }} onClick={() => getSocket().emit('kick-member', { roomId, hostSecret, targetSocketId: m.socketId })}>
+                          เชิญออก
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Mini Player Bar (sits cleanly above the fixed capsule nav) */}
+      {currentTrack && activeTab !== 'now' && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '76px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 'min(94vw, 560px)',
+            zIndex: 68,
+            borderRadius: '18px',
+            background: 'rgba(16, 17, 26, 0.88)',
+            border: '1px solid rgba(255,255,255,0.16)',
+            backdropFilter: 'blur(14px)',
+            padding: '8px 12px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            cursor: 'pointer',
+            boxShadow: '0 10px 30px rgba(0,0,0,0.45)',
+          }}
+          onClick={() => goTab(() => setActiveTab('now'))}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={currentTrack.thumbnail} alt="" style={{ width: '40px', height: '40px', borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentTrack.title}</div>
+            <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>ขอโดย {currentTrack.addedBy}</div>
+          </div>
+          <button type="button" className="btn-icon" style={{ width: '34px', height: '34px', fontSize: '16px' }} onClick={(e) => { e.stopPropagation(); sendReaction('❤️'); }}>❤️</button>
+          <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={(e) => { e.stopPropagation(); if (canControl) getSocket().emit('skip-track', { roomId, hostSecret }); else getSocket().emit('vote-skip', { roomId, voter: nickname }); }}>
+            <SkipForward size={17} />
+          </button>
+        </div>
+      )}
+
+      {/* Fixed Floating Capsule Navigation Bar (never scrolls away!) */}
+      <nav
+        className="sam-nav"
+        aria-label="เมนูนำทางห้อง"
+        style={{
+          position: 'fixed',
+          bottom: '14px',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          zIndex: 75,
+          display: 'flex',
+          alignItems: 'center',
+          gap: '4px',
+          padding: '6px',
+          borderRadius: '999px',
+          background: 'rgba(14, 15, 22, 0.86)',
+          border: '1px solid rgba(255, 255, 255, 0.18)',
+          backdropFilter: 'blur(16px)',
+          WebkitBackdropFilter: 'blur(16px)',
+          boxShadow: '0 14px 36px rgba(0, 0, 0, 0.55)',
+          maxWidth: '96vw',
+          overflowX: 'auto',
+        }}
+      >
+        {[
+          { id: 'feed' as Tab, label: 'ฟีด', icon: <Flame size={16} /> },
+          { id: 'now' as Tab, label: 'กำลังเล่น', icon: <Play size={16} /> },
+          { id: 'queue' as Tab, label: `คิว(${room?.queue.length || 0})`, icon: <ListMusic size={16} /> },
+          { id: 'playlist' as Tab, label: 'YouTube', icon: <ListPlus size={16} /> },
+          { id: 'admin' as Tab, label: isHost ? 'แอดมิน' : 'สมาชิก', icon: <Shield size={16} /> },
+        ].map((item) => {
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '9px 14px',
+                borderRadius: '999px',
+                border: 'none',
+                background: active ? 'rgba(255, 255, 255, 0.94)' : 'transparent',
+                color: active ? '#08090d' : 'rgba(255, 255, 255, 0.78)',
+                fontSize: '12.5px',
+                fontWeight: active ? 700 : 500,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
+                transition: 'background 0.18s ease, color 0.18s ease',
+              }}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <VoteBurst count={skipVotes.length} need={skipThreshold} />
+      <ShareSheet
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        title={`เข้าห้องเพลง ${room?.name || roomId}`}
+        text={`มาเปิดเพลงด้วยกันที่ห้อง "${room?.name || roomId}" (ID: ${roomId})`}
+        url={typeof window === 'undefined' ? '' : `${window.location.origin}/room/${roomId}/queue`}
+        roomId={roomId}
+      />
+
+      {/* Exit Confirmation Modal */}
+      {exitConfirmOpen && (
+        <div
+          style={{ position: 'fixed', inset: 0, zIndex: 9600, background: 'rgba(0,0,0,0.68)', backdropFilter: 'blur(8px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}
+          onClick={() => setExitConfirmOpen(false)}
+        >
+          <div className="glass animate-scale-in" style={{ maxWidth: '360px', width: '100%', padding: '24px', borderRadius: '22px', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+            <h3 style={{ fontSize: '18px', fontWeight: 700, marginBottom: '6px' }}>ต้องการออกจากห้องใช่ไหม?</h3>
+            <p style={{ fontSize: '13.5px', color: 'var(--text-secondary)', marginBottom: '20px' }}>
+              ข้อมูลคิวเพลงจะไม่ถูกลบ คุณสามารถกดกลับเข้าห้องเดิมได้จากหน้าแรกทันที
+            </p>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setExitConfirmOpen(false)}>อยู่ในห้องต่อ</button>
+              <button type="button" className="btn btn-red" onClick={() => router.push('/')}>ออกจากห้อง</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {toast && (
-        <div className={`toast toast-${toast.type}`} style={{ position: 'fixed', bottom: '80px', left: '50%', transform: 'translateX(-50%)', zIndex: 9999 }}>
+        <div className="toast-q"
+          style={{
+            position: 'fixed',
+            bottom: '74px',
+            left: '16px',
+            zIndex: 9999,
+            padding: '10px 14px',
+            borderRadius: '10px',
+            background: '#222',
+            border: `1px solid ${toast.type === 'error' ? '#ff4e45' : toast.type === 'success' ? '#2ba640' : 'rgba(255,255,255,0.2)'}`,
+            color: '#fff',
+            fontSize: '13px',
+            fontWeight: 500,
+            boxShadow: '0 10px 28px rgba(0,0,0,0.6)',
+          }}
+        >
           {toast.msg}
         </div>
       )}
