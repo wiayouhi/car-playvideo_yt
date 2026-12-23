@@ -1,8 +1,8 @@
 'use client';
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ListMusic, MessageSquareQuote, Pause, Play, Plus, SkipForward } from 'lucide-react';
-import SongRequests, { type SongRequestSummary } from './SongRequests';
+import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward } from 'lucide-react';
+import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
 import { getSocket } from '@/lib/socket';
 import { lyricIndexAt, parseLyrics, wordProgress, type LyricLine, type LyricPart } from '@/lib/lyrics';
 import { emptyLyricClock, readLyricClock, sampleLyricClock } from '@/lib/lyricClock';
@@ -20,7 +20,11 @@ type Props = {
   requests: SongRequestSummary[];
   canApproveRequests: boolean;
   onRequestTrack: (id: string) => void;
+  onRequestJump: (id: string) => void;
   onRequestDecision: (id: string, approved: boolean) => void;
+  requestVoting: RequestVoting;
+  hasVotedSkip: boolean;
+  skipVoteCount: number;
 };
 
 type Progress = { time: number; videoId?: string; playing?: boolean };
@@ -80,7 +84,7 @@ export default function NowPlaying(props: Props) {
   return <NowPlayingContent key={JSON.stringify([videoId, title, channelTitle, duration])} {...props} view={view} setView={setView} />;
 }
 
-function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, onMenu, roomName, requests, canApproveRequests, onRequestTrack, onRequestDecision, view, setView }: Props & {
+function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, onMenu, roomName, requests, canApproveRequests, onRequestTrack, onRequestJump, onRequestDecision, requestVoting, hasVotedSkip, skipVoteCount, view, setView }: Props & {
   view: View; setView: (view: View) => void;
 }) {
   const [lyr, setLyr] = useState<{ synced: string; plain: string; lines?: LyricLine[] } | null>(null);
@@ -258,15 +262,22 @@ function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, on
         ) : view === 'queue' ? (
           <>
             <div className="np-queue-actions">
+              <button type="button" onClick={onSkip} aria-pressed={!canApproveRequests && hasVotedSkip}>
+                <SkipForward size={17} /> {canApproveRequests ? 'ข้ามเพลงปัจจุบัน' : hasVotedSkip ? (requestVoting.enabled ? 'ยกเลิกโหวตข้าม' : 'ยกเลิกคำขอข้าม') : 'ขอข้ามเพลงปัจจุบัน'}
+                {requestVoting.enabled && skipVoteCount > 0 && <small>{skipVoteCount}/{requestVoting.threshold}</small>}
+              </button>
               <button type="button" onClick={() => leave(() => onMenu('search'))}><Plus size={17} /> ค้นหาเพื่อขอเพลง</button>
             </div>
-            <SongRequests requests={requests} canApprove={canApproveRequests} onDecision={onRequestDecision} />
+            <SongRequests requests={requests} canApprove={canApproveRequests} onDecision={onRequestDecision} voting={requestVoting} />
             {next.length ? next.map((t, i) => (
               <div key={t.id || i} className="q-card">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={t.thumbnail} alt="" />
                 <span><b>{t.title}</b><small>{i === 0 ? 'เพลงถัดไป · ' : ''}ขอโดย {t.addedBy}</small></span>
-                {i > 0 && t.id && <button type="button" className="queue-request-button" title="ขอเล่นถัดไป" aria-label={`ขอเล่นถัดไป ${t.title}`} onClick={() => onRequestTrack(t.id!)}><SkipForward size={19} /></button>}
+                {t.id && <div className="np-track-actions">
+                  {i > 0 && <button type="button" className="queue-request-button" onClick={() => onRequestTrack(t.id!)}><ListPlus size={16} /> {canApproveRequests ? 'แซงคิว' : 'ขอแซงคิว'}</button>}
+                  <button type="button" className="queue-request-button" onClick={() => onRequestJump(t.id!)}><Play size={16} /> {canApproveRequests ? 'ข้ามไป' : 'ขอข้ามไป'}</button>
+                </div>}
               </div>
             )) : <p>ยังไม่มีเพลงถัดไป</p>}
           </>
@@ -282,7 +293,7 @@ function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, on
       <div className="np-ctl">
         <button type="button" onClick={() => setView(view === 'lyrics' ? 'art' : 'lyrics')} aria-label="เนื้อเพลง" aria-pressed={view === 'lyrics'}><MessageSquareQuote /></button>
         {onToggle && <button type="button" onClick={onToggle} aria-label={playing ? 'พัก' : 'เล่น'}>{playing ? <Pause size={38} /> : <Play size={38} />}</button>}
-        <button type="button" onClick={onSkip} aria-label="ข้าม"><SkipForward size={30} /></button>
+        <button type="button" onClick={onSkip} aria-label={canApproveRequests ? 'ข้ามเพลง' : 'ขอข้ามเพลง'} aria-pressed={!canApproveRequests && hasVotedSkip}><SkipForward size={30} /></button>
         <button type="button" className="request-badge" onClick={() => setView(view === 'queue' ? 'art' : 'queue')} aria-label={canApproveRequests && requests.length ? `คิว มีคำขอรออนุมัติ ${requests.length} รายการ` : 'คิว'} aria-pressed={view === 'queue'}>
           <ListMusic />{canApproveRequests && requests.length > 0 && <small>{requests.length}</small>}
         </button>

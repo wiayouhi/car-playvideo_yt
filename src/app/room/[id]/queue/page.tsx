@@ -10,7 +10,7 @@ import NowPlaying from '@/components/NowPlaying';
 import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
 import QueueTools from '@/components/QueueTools';
-import SongRequests, { type SongRequestSummary } from '@/components/SongRequests';
+import SongRequests, { type RequestVoting, type SongRequestSummary } from '@/components/SongRequests';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { signIn, useSession } from 'next-auth/react';
@@ -147,6 +147,7 @@ export default function QueueRoomPage() {
   const [isHost, setIsHost] = useState(false);
   const [isMod, setIsMod] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [mySocketId, setMySocketId] = useState('');
   const [initialLoading, setInitialLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('feed');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -347,6 +348,7 @@ export default function QueueRoomPage() {
 
       const doJoin = () => {
         setConnected(true);
+        setMySocketId(socket.id || '');
         socket.emit('join-room', {
           roomId,
           nickname: session.nickname,
@@ -411,7 +413,7 @@ export default function QueueRoomPage() {
       socket.on('toast-notify', (d: { title: string; subtitle?: string }) => {
         showToast(d.subtitle ? `${d.title}: ${d.subtitle}` : d.title, 'info');
       });
-      socket.on('disconnect', () => setConnected(false));
+      socket.on('disconnect', () => { setConnected(false); setMySocketId(''); });
       socket.on('error', (e: { message: string }) => {
         showToast(e.message, 'error');
         if ((e as { code?: string }).code === 'locked') router.push(`/join?id=${roomId}`);
@@ -435,7 +437,7 @@ export default function QueueRoomPage() {
       recordPlayed(item);
       getSocket().emit('add-to-queue', { roomId, hostSecret, position, item: { ...item, addedBy: nickname } });
       setAddedIds((prev) => ({ ...prev, [item.videoId]: true }));
-      showToast(position === 'next' ? 'กำลังส่งคำขอเล่นถัดไป' : 'กำลังส่งคำขอเพลง', 'info');
+      showToast(position === 'next' ? 'กำลังส่งคำขอแซงคิว' : 'กำลังเพิ่มเพลงท้ายคิว', 'info');
       setTimeout(() => {
         setAddedIds((prev) => {
           const next = { ...prev };
@@ -551,10 +553,23 @@ export default function QueueRoomPage() {
   const canControl = isHost || isMod;
   const currentTrack = room && room.currentIndex >= 0 ? room.queue[room.currentIndex] : undefined;
   const requestTrackNext = (itemId: string) => getSocket().emit('request-queue-next', { roomId, hostSecret, itemId });
+  const requestTrackJump = (itemId: string) => getSocket().emit('request-track-jump', { roomId, hostSecret, itemId });
   const decideRequest = (requestId: string, approved: boolean) => getSocket().emit('decide-song-request', { roomId, hostSecret, requestId, approved });
+  const skipCurrent = () => {
+    if (canControl) getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id });
+    else getSocket().emit('vote-skip', { roomId, voter: nickname, itemId: currentTrack?.id });
+  };
   const skipVotes = room?.skipVotes || [];
   const skipThreshold = (room?.members?.length || 1) <= 1 ? 1 : Math.max(2, Math.ceil((room?.members?.length || 1) / 2));
   const hasVoted = skipVotes.includes(nickname);
+  const skipVoteCount = skipVotes.filter((name) => room?.members.some((member) => member.nickname === name)).length;
+  const requestVoting: RequestVoting = {
+    voterId: mySocketId,
+    memberIds: (room?.members || []).map((member) => member.socketId),
+    threshold: skipThreshold,
+    enabled: room?.voteEnabled !== false,
+    onVote: (requestId) => { getSocket().emit('vote-song-request', { roomId, requestId }); },
+  };
   const displayedGrid = searchQuery.trim() ? searchResults : feedItems;
 
   return (
@@ -812,7 +827,7 @@ export default function QueueRoomPage() {
             <button type="button" className="btn btn-secondary" onClick={() => setSearchOpen(true)}>
               <Search size={16} /> ค้นหาเพื่อขอเพลง
             </button>
-            <SongRequests requests={room?.pendingRequests || []} canApprove={canControl} onDecision={decideRequest} />
+            <SongRequests requests={room?.pendingRequests || []} canApprove={canControl} onDecision={decideRequest} voting={requestVoting} />
 
             {!room?.queue.length ? (
               <div className="card" style={{ padding: '40px 20px', textAlign: 'center' }}>
@@ -822,6 +837,7 @@ export default function QueueRoomPage() {
             ) : (
               room.queue.map((item, idx) => {
                 const isCurrent = idx === room.currentIndex;
+                const upcoming = room.currentIndex >= 0 && idx > room.currentIndex;
                 return (
                   <div
                     key={item.id}
@@ -829,6 +845,7 @@ export default function QueueRoomPage() {
                     style={{
                       padding: '10px 12px',
                       display: 'flex',
+                      flexWrap: 'wrap',
                       alignItems: 'center',
                       gap: '12px',
                       background: isCurrent ? '#222' : '#121212',
@@ -844,14 +861,21 @@ export default function QueueRoomPage() {
                       <div style={{ fontSize: '13.5px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
                       <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>ขอโดย {item.addedBy} {item.duration ? `· ${item.duration}` : ''}</div>
                     </div>
-                    {room.currentIndex >= 0 && idx > room.currentIndex + 1 && (
-                      <button type="button" className="btn-icon" title="ขอเล่นถัดไป" aria-label={`ขอเล่นถัดไป ${item.title}`} onClick={() => requestTrackNext(item.id)}>
-                        <SkipForward size={16} />
-                      </button>
-                    )}
-                    {canControl && (
-                      <div style={{ display: 'flex', gap: '4px' }}>
-                        {!isCurrent && (
+                    <div className="queue-track-actions">
+                      {isCurrent && <button type="button" className="btn btn-secondary btn-sm" aria-pressed={!canControl && hasVoted} onClick={skipCurrent}>
+                        <SkipForward size={15} /> {canControl ? 'ข้ามเพลง' : hasVoted ? (room.voteEnabled === false ? 'ยกเลิกคำขอข้าม' : 'ยกเลิกโหวตข้าม') : 'ขอข้ามเพลง'}
+                        {room.voteEnabled !== false && skipVoteCount > 0 && <small>{skipVoteCount}/{skipThreshold}</small>}
+                      </button>}
+                      {upcoming && <>
+                        {idx > room.currentIndex + 1 && <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestTrackNext(item.id)}>
+                          <ListPlus size={15} /> {canControl ? 'แซงคิว' : 'ขอแซงคิว'}
+                        </button>}
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestTrackJump(item.id)}>
+                          <Play size={15} /> {canControl ? 'ข้ามไปเพลงนี้' : 'ขอข้ามไปเพลงนี้'}
+                        </button>
+                      </>}
+                      {canControl && <>
+                        {!isCurrent && !upcoming && (
                           <button type="button" className="btn-icon" title="เล่นเพลงนี้ทันทีและเก็บคิวเดิม" onClick={() => getSocket().emit('jump-to-track', { roomId, hostSecret, itemId: item.id, index: idx })}>
                             <Play size={16} />
                           </button>
@@ -859,8 +883,8 @@ export default function QueueRoomPage() {
                         <button type="button" className="btn-icon" title="ลบออกจากคิว" onClick={() => getSocket().emit('remove-from-queue', { roomId, itemId: item.id, hostSecret })}>
                           <Trash2 size={16} color="#ff8a84" />
                         </button>
-                      </div>
-                    )}
+                      </>}
+                    </div>
                   </div>
                 );
               })
@@ -1199,23 +1223,27 @@ export default function QueueRoomPage() {
           onToggle={canControl ? () => getSocket().emit('play-pause', { roomId, hostSecret, isPlaying: !room?.isPlaying }) : undefined}
           onMenu={(m) => { if (m === 'search') { setActiveTab('feed'); setSearchOpen(true); } else setActiveTab(m); }}
           roomName={`${room?.name || ''} (${roomId})`}
-          onSkip={() => { if (canControl) getSocket().emit('skip-track', { roomId, hostSecret }); else getSocket().emit('vote-skip', { roomId, voter: nickname }); }}
+          onSkip={skipCurrent}
           requests={room?.pendingRequests || []}
           canApproveRequests={canControl}
           onRequestTrack={requestTrackNext}
+          onRequestJump={requestTrackJump}
           onRequestDecision={decideRequest}
+          requestVoting={requestVoting}
+          hasVotedSkip={hasVoted}
+          skipVoteCount={skipVoteCount}
         />
       )}
       {canControl && skipVotes.length > 0 && (
         <div className="ask" role="alertdialog">
           <span><b>ขอข้ามเพลง</b>{skipVotes.join(', ')}</span>
-          <button type="button" onClick={() => getSocket().emit('skip-track', { roomId, hostSecret })}>อนุมัติ</button>
+          <button type="button" onClick={() => getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id })}>อนุมัติ</button>
           <button type="button" onClick={() => getSocket().emit('clear-votes', { roomId, hostSecret })}>ปฏิเสธ</button>
         </div>
       )}
       {searchOpen && <SearchOverlay<VideoItem> onClose={() => setSearchOpen(false)} onAdd={addToQueue} onRequestNext={(item) => addToQueue(item, 'next')} added={addedIds} />}
 
-      <VoteBurst count={skipVotes.length} need={skipThreshold} />
+      <VoteBurst count={requestVoting.enabled ? skipVoteCount : 0} need={skipThreshold} />
       <ShareSheet
         open={shareOpen}
         onClose={() => setShareOpen(false)}

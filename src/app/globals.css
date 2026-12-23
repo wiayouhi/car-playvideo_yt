@@ -704,6 +704,13 @@ html:not([data-seen]) .page-in{animation-delay:2.2s}
 .np .queue-request-button{padding:0 9px;flex:none}
 .request-badge{position:relative}
 .request-badge small{position:absolute;top:0;right:0;min-width:17px;height:17px;padding:0 4px;border-radius:20px;background:#ff2d55;color:white;opacity:1;font-size:10px;line-height:17px;font-weight:700;text-align:center}
+.queue-track-actions,.np-track-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.queue-track-actions{width:100%;justify-content:flex-end}
+.queue-track-actions:empty{display:none}
+.np-track-actions{justify-content:flex-end}
+.np .np-queue-actions{flex-wrap:wrap;gap:6px}
+.np .np-track-actions .queue-request-button{font-size:12px;min-height:34px;padding:0 7px}
+.q-card:has(.np-track-actions){flex-wrap:wrap}
 @keyframes rise{from{opacity:0;transform:translateY(22px)}}
 .np{animation:sheet .45s cubic-bezier(.2,.9,.3,1)}@keyframes sheet{from{transform:translateY(100%)}}
 .so,.np-body>img,.ytm-main>div{animation:rise .4s ease-out}

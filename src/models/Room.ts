@@ -16,6 +16,8 @@ export interface ISongRequest extends IQueueItem {
   queueItemId?: string;
   requesterSocketId: string;
   position: 'next' | 'end';
+  action?: 'next' | 'jump';
+  votes?: string[];
 }
 
 export interface IMember {
@@ -76,6 +78,8 @@ const SongRequestSchema = new Schema<ISongRequest>({
   queueItemId: { type: String, default: undefined },
   requesterSocketId: { type: String, required: true },
   position: { type: String, enum: ['next', 'end'], default: 'next' },
+  action: { type: String, enum: ['next', 'jump'], default: 'next' },
+  votes: { type: [String], default: [] },
 });
 
 const MemberSchema = new Schema<IMember>({
