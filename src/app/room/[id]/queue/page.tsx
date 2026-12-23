@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import SuggestList from '@/components/SuggestList';
+import { MY_CATEGORIES, isFrequent, myFeed, recordPlayed } from '@/lib/played';
+import NowPlaying from '@/components/NowPlaying';
+import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
 import QueueTools from '@/components/QueueTools';
 import { useParams, useRouter } from 'next/navigation';
@@ -141,6 +143,8 @@ export default function QueueRoomPage() {
   const [connected, setConnected] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('feed');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const swipeX = useRef<[number, number] | null>(null);
   const [carQueueVisible, setCarQueueVisible] = useState(true);
   const [shareOpen, setShareOpen] = useState(false);
   const [joinUrl, setJoinUrl] = useState('');
@@ -177,6 +181,12 @@ export default function QueueRoomPage() {
   const [playlistLoading, setPlaylistLoading] = useState(false);
   const [playlistPreview, setPlaylistPreview] = useState<{ title: string; count: number; items: VideoItem[] } | null>(null);
   const [playlistError, setPlaylistError] = useState('');
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [filter, setFilter] = useState('');
+  useEffect(() => {
+    setFilter('');
+    setPicked(new Set((playlistPreview?.items || []).flatMap((t, i) => (isFrequent(t.videoId) ? [i] : []))));
+  }, [playlistPreview]);
 
   // Toast
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
@@ -190,6 +200,11 @@ export default function QueueRoomPage() {
 
   const fetchFeed = useCallback(async (cat: string, refresh = false) => {
     setFeedLoading(true);
+    if (cat.startsWith('my-')) {
+      setFeedItems(myFeed<VideoItem>(cat));
+      setFeedLoading(false);
+      return;
+    }
     try {
       const recent = getRecentSearches();
       const seed = recent[0] || '';
@@ -392,6 +407,7 @@ export default function QueueRoomPage() {
 
   const addToQueue = useCallback(
     (item: VideoItem) => {
+      recordPlayed(item);
       getSocket().emit('add-to-queue', { roomId, item: { ...item, addedBy: nickname } });
       setAddedIds((prev) => ({ ...prev, [item.videoId]: true }));
       showToast(`เพิ่ม "${item.title.slice(0, 28)}..." เข้าคิวแล้ว`, 'success');
@@ -485,14 +501,14 @@ export default function QueueRoomPage() {
   };
 
   const handleImportPlaylist = () => {
-    if (!playlistPreview?.items?.length) return;
+    if (!playlistPreview?.items?.length || !picked.size) return;
     getSocket().emit('add-playlist-to-queue', {
       roomId,
-      items: playlistPreview.items,
+      items: playlistPreview.items.filter((_, i) => picked.has(i)),
       addedBy: nickname,
       playlistTitle: playlistPreview.title,
     });
-    showToast(`ซิงก์เพลย์ลิสต์ "${playlistPreview.title}" (${playlistPreview.count} เพลง) เข้าคิวแล้ว!`, 'success');
+    showToast(`ซิงก์เพลย์ลิสต์ "${playlistPreview.title}" (${picked.size} เพลง) เข้าคิวแล้ว!`, 'success');
     setPlaylistPreview(null);
     setPlaylistUrl('');
     setActiveTab('queue');
@@ -576,47 +592,23 @@ export default function QueueRoomPage() {
       </aside>
 
       {/* Main Content */}
-      <main className="ytm-main" style={{ paddingBottom: '120px' }}>
+      <main className="ytm-main"
+        onTouchStart={(e) => { swipeX.current = (e.target as HTMLElement).closest('.chip-row, [style*="overflow-x"], input') ? null : [e.touches[0].clientX, e.touches[0].clientY]; }}
+        onTouchEnd={(e) => {
+          if (!swipeX.current) return;
+          const dx = e.changedTouches[0].clientX - swipeX.current[0];
+          const dy = e.changedTouches[0].clientY - swipeX.current[1];
+          if (Math.abs(dx) > 80 && Math.abs(dx) > Math.abs(dy) * 2) setActiveTab(dx < 0 ? 'playlist' : 'feed');
+        }}
+        style={{ paddingBottom: '120px' }}>
         {/* Spacer for clean top breathing room (navigation is now a fixed floating capsule!) */}
 
         {/* TAB 1: FEED + BUILT-IN SEARCH (exact YT Music style!) */}
         {activeTab === 'feed' && (
           <div className="animate-spring-up">
-            {/* Search bar right inside the feed! */}
-            <div style={{ display: 'flex', gap: '8px', marginBottom: suggestions.length > 0 ? '8px' : '12px' }}>
-              <MdTextField
-                label=""
-                placeholder="ค้นหาเพลง ศิลปิน หรือวางลิงก์ YouTube..."
-                value={searchQuery}
-                onValueChange={handleSearchInput}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    setSuggestions([]);
-                    runSearch(searchQuery);
-                  }
-                }}
-                leadingIcon={<Search size={17} />}
-                trailingIcon={
-                  searchQuery ? (
-                    <button type="button" className="btn-icon" style={{ width: '28px', height: '28px' }} onClick={() => { setSearchQuery(''); setSearchResults([]); setSuggestions([]); }}>
-                      <X size={15} />
-                    </button>
-                  ) : undefined
-                }
-              />
-              <button type="button" className="btn btn-white" style={{ height: '46px' }} onClick={() => { setSuggestions([]); runSearch(searchQuery); }}>
-                ค้นหา
-              </button>
-            </div>
-
-            <SuggestList query={searchQuery} items={suggestions}
-              onPick={(v) => { setSearchQuery(v); setSuggestions([]); runSearch(v); }}
-              onFill={(v) => handleSearchInput(v + ' ')} />
-
             {/* Category Mood Chips */}
             <div className="chip-row" style={{ marginBottom: '14px' }}>
-              {feedCategories.map((cat) => (
+              {[...MY_CATEGORIES, ...feedCategories].map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
@@ -653,11 +645,14 @@ export default function QueueRoomPage() {
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                {!displayedGrid.length && <p style={{ opacity: 0.7 }}>ยังไม่มีเพลงในหมวดนี้ เพลงที่คุณเพิ่มเข้าคิวจะถูกจำไว้ในเครื่องนี้</p>}
                 {/* Spotlight Featured Card (top track) */}
                 {displayedGrid[0] && (
                   <div
                     className="glass glass-hover"
+                    onClick={(e) => { if (!(e.target as HTMLElement).closest('button')) addToQueue(displayedGrid[0]); }}
                     style={{
+                      cursor: 'pointer',
                       display: 'grid',
                       gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
                       overflow: 'hidden',
@@ -727,7 +722,7 @@ export default function QueueRoomPage() {
                       {displayedGrid.slice(9).map((item) => {
                         const added = Boolean(addedIds[item.videoId]);
                         return (
-                          <div key={item.videoId} className="glass glass-hover" style={{ overflow: 'hidden', borderRadius: '16px', display: 'flex', flexDirection: 'column' }}>
+                          <div key={item.videoId} className="glass glass-hover" onClick={(e) => { if (!(e.target as HTMLElement).closest('button')) addToQueue(item); }} style={{ cursor: 'pointer', overflow: 'hidden', borderRadius: '16px', display: 'flex', flexDirection: 'column' }}>
                             <div style={{ position: 'relative', aspectRatio: '16/9', background: '#111' }}>
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img src={item.thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
@@ -940,6 +935,12 @@ export default function QueueRoomPage() {
 
         {/* TAB 4: PER-USER GOOGLE YOUTUBE PLAYLIST SYNC */}
         {activeTab === 'playlist' && (
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <button type="button" className="btn btn-secondary" onClick={() => setActiveTab('queue')}><ListMusic size={16} /> คิว ({room?.queue.length || 0})</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setActiveTab('admin')}><Shield size={16} /> {isHost ? 'แอดมิน' : 'สมาชิก'}</button>
+          </div>
+        )}
+        {activeTab === 'playlist' && (
           <div className="animate-spring-up" style={{ maxWidth: '800px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="glass" style={{ padding: '22px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
@@ -1027,12 +1028,20 @@ export default function QueueRoomPage() {
                     <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>พบ {playlistPreview.count} เพลง</div>
                   </div>
                   <button type="button" className="btn btn-white" onClick={handleImportPlaylist}>
-                    <Plus size={16} /> เพิ่มทั้งหมด {playlistPreview.count} เพลงเข้าคิว
+                    <Plus size={16} /> เพิ่มที่เลือก {picked.size} เพลง
                   </button>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                  <input className="pick-filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="กรองชื่อเพลงหรือศิลปิน" />
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPicked(new Set(playlistPreview.items.flatMap((t, i) => (`${t.title} ${t.channelTitle}`.toLowerCase().includes(filter.toLowerCase()) ? [i] : []))))}>{filter ? 'เลือกที่กรอง' : 'เลือกทั้งหมด'}</button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPicked(new Set())}>ล้าง</button>
                 </div>
                 <div style={{ maxHeight: '340px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {playlistPreview.items.map((item, idx) => (
-                    <div key={`${item.videoId}_${idx}`} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '6px 8px', borderRadius: '10px', background: 'rgba(255,255,255,0.05)' }}>
+                    <div key={`${item.videoId}_${idx}`} role="checkbox" aria-checked={picked.has(idx)} tabIndex={0}
+                      onClick={() => setPicked((p) => { const n = new Set(p); if (!n.delete(idx)) n.add(idx); return n; })}
+                      hidden={!`${item.title} ${item.channelTitle}`.toLowerCase().includes(filter.toLowerCase())}
+                      className={`pick ${picked.has(idx) ? 'on' : ''}`} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '6px 8px', borderRadius: '10px', background: 'rgba(255,255,255,0.05)' }}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={item.thumbnail} alt="" style={{ width: '56px', height: '34px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }} />
                       <div style={{ minWidth: 0, flex: 1 }}>
@@ -1178,7 +1187,7 @@ export default function QueueRoomPage() {
         <div
           style={{
             position: 'fixed',
-            bottom: '76px',
+            bottom: 'calc(96px + env(safe-area-inset-bottom))',
             left: '50%',
             transform: 'translateX(-50%)',
             width: 'min(94vw, 560px)',
@@ -1202,6 +1211,7 @@ export default function QueueRoomPage() {
             <div style={{ fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentTrack.title}</div>
             <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>ขอโดย {currentTrack.addedBy}</div>
           </div>
+          <button type="button" className="btn-icon" aria-label="คิวเพลง" style={{ width: '34px', height: '34px' }} onClick={(e) => { e.stopPropagation(); setActiveTab('queue'); }}><ListMusic size={17} /></button>
           <button type="button" className="btn-icon" style={{ width: '34px', height: '34px', fontSize: '16px' }} onClick={(e) => { e.stopPropagation(); sendReaction('❤️'); }}>❤️</button>
           <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={(e) => { e.stopPropagation(); if (canControl) getSocket().emit('skip-track', { roomId, hostSecret }); else getSocket().emit('vote-skip', { roomId, voter: nickname }); }}>
             <SkipForward size={17} />
@@ -1229,46 +1239,33 @@ export default function QueueRoomPage() {
           backdropFilter: 'blur(16px)',
           WebkitBackdropFilter: 'blur(16px)',
           boxShadow: '0 14px 36px rgba(0, 0, 0, 0.55)',
-          maxWidth: '96vw',
-          overflowX: 'auto',
+          width: 'min(94vw, 560px)',
         }}
       >
         {[
-          { id: 'feed' as Tab, label: 'ฟีด', icon: <Flame size={16} /> },
-          { id: 'now' as Tab, label: 'กำลังเล่น', icon: <Play size={16} /> },
-          { id: 'queue' as Tab, label: `คิว(${room?.queue.length || 0})`, icon: <ListMusic size={16} /> },
-          { id: 'playlist' as Tab, label: 'YouTube', icon: <ListPlus size={16} /> },
-          { id: 'admin' as Tab, label: isHost ? 'แอดมิน' : 'สมาชิก', icon: <Shield size={16} /> },
-        ].map((item) => {
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '9px 14px',
-                borderRadius: '999px',
-                border: 'none',
-                background: active ? 'rgba(255, 255, 255, 0.94)' : 'transparent',
-                color: active ? '#08090d' : 'rgba(255, 255, 255, 0.78)',
-                fontSize: '12.5px',
-                fontWeight: active ? 700 : 500,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-                transition: 'background 0.18s ease, color 0.18s ease',
-              }}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+          { label: 'หน้าแรก', icon: <Flame />, on: activeTab === 'feed', go: () => setActiveTab('feed') },
+          { label: 'ค้นหา', icon: <Search />, on: searchOpen, go: () => setSearchOpen(true) },
+          { label: 'คลังเพลง', icon: <ListPlus />, on: activeTab === 'playlist', go: () => setActiveTab('playlist') },
+        ].map((m) => (
+          <button key={m.label} type="button" className={`ytm-nav-item ${m.on ? 'active' : ''}`} onClick={m.go}>
+            {m.icon}
+            <span>{m.label}</span>
+          </button>
+        ))}
       </nav>
+      {activeTab === 'now' && currentTrack && (
+        <NowPlaying
+          track={currentTrack}
+          next={room?.queue.slice(room.currentIndex + 1) || []}
+          playing={Boolean(room?.isPlaying)}
+          onClose={() => setActiveTab('feed')}
+          onToggle={canControl ? () => getSocket().emit('play-pause', { roomId, hostSecret, isPlaying: !room?.isPlaying }) : undefined}
+          onVolume={isHost ? (volume: number) => getSocket().emit('set-volume', { roomId, hostSecret, volume }) : undefined}
+          onMenu={(m) => { if (m === 'search') { setActiveTab('feed'); setSearchOpen(true); } else setActiveTab(m); }}
+          onSkip={() => { if (canControl) getSocket().emit('skip-track', { roomId, hostSecret }); else getSocket().emit('vote-skip', { roomId, voter: nickname }); }}
+        />
+      )}
+      {searchOpen && <SearchOverlay<VideoItem> onClose={() => setSearchOpen(false)} onAdd={addToQueue} added={addedIds} />}
 
       <VoteBurst count={skipVotes.length} need={skipThreshold} />
       <ShareSheet

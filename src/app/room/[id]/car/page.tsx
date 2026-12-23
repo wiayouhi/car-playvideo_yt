@@ -106,6 +106,8 @@ interface TrackTransition {
   addedBy?: string;
 }
 
+import { BreakScreen, Island } from '@/components/CarExtras';
+
 export default function MonitorDisplayPage() {
   const params = useParams();
   const router = useRouter();
@@ -281,6 +283,14 @@ export default function MonitorDisplayPage() {
 
   // Countdown for Up Next widget
   useEffect(() => {
+    const t = setInterval(() => {
+      const time = playerRef.current?.getCurrentTime?.();
+      if (typeof time === 'number') getSocket().emit('progress', { roomId, time });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [roomId]);
+
+  useEffect(() => {
     const timer = setInterval(() => {
       if (!playerRef.current || !playerReadyRef.current) return;
       try {
@@ -334,6 +344,7 @@ export default function MonitorDisplayPage() {
             if (vidToPlay) {
               lastLoadedVideoIdRef.current = vidToPlay;
               e.target.loadVideoById(vidToPlay);
+              (e.target as unknown as { setVolume: (v: number) => void }).setVolume(Number(localStorage.getItem('volume') ?? 100));
               e.target.playVideo();
             }
           },
@@ -415,6 +426,7 @@ export default function MonitorDisplayPage() {
       socket.off('track-changing');
       socket.off('force-play');
       socket.off('sync-playback');
+      socket.off('set-volume');
       socket.off('toggle-car-queue');
       socket.off('song-added');
       socket.off('toast-notify');
@@ -476,6 +488,11 @@ export default function MonitorDisplayPage() {
         }
       });
 
+      socket.on('set-volume', ({ volume }: { volume: number }) => {
+        localStorage.setItem('volume', String(volume));
+        (playerRef.current as unknown as { setVolume?: (v: number) => void })?.setVolume?.(volume);
+        pushNotification({ title: `ระดับเสียง ${volume}%`, subtitle: 'ปรับโดยแอดมิน' });
+      });
       socket.on('toggle-car-queue', ({ show }: { show: boolean }) => setShowQueue(show));
 
       socket.on('song-added', (d: { title: string; thumbnail: string; addedBy: string }) => {
@@ -592,40 +609,8 @@ export default function MonitorDisplayPage() {
             </button>
           )}
 
-          {/* Animated Standby / Pause Screen (preserves all queue data!) */}
           {room?.standbyMode && (
-            <div className="rest"
-              style={{
-                position: 'absolute',
-                inset: 0,
-                zIndex: 48,
-                background: 'radial-gradient(60% 50% at 30% 25%, rgba(56,189,248,0.22), transparent 70%), radial-gradient(50% 50% at 75% 75%, rgba(168,85,247,0.22), transparent 70%), rgba(8,9,13,0.94)',
-                backdropFilter: 'blur(20px)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '32px',
-                textAlign: 'center',
-                gap: '14px',
-              }}
-            >
-              <div style={{ fontSize: 'clamp(56px, 10vw, 104px)', fontWeight: 800, letterSpacing: '-0.04em', lineHeight: 1 }}>
-                {clockStr || '--:--'}
-              </div>
-              <span className="pill-badge pill-amber" style={{ fontSize: '13px', padding: '6px 14px' }}>
-                โหมดพักหน้าจอชั่วคราว · {displayLabel}
-              </span>
-              <h2 style={{ fontSize: 'clamp(20px, 3vw, 28px)', fontWeight: 700, maxWidth: '520px' }}>
-                {room.standbyMessage || 'แวะพักสักครู่ เดี๋ยวกลับมาฟังกันต่อ'}
-              </h2>
-              <p style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>
-                ข้อมูลคิวทั้งหมด ({room.queue.length} เพลง) ยังถูกเก็บไว้อย่างปลอดภัย ไม่ถูกลบ
-              </p>
-              <div className="visualizer" style={{ height: '24px', marginTop: '8px' }}>
-                {[1, 2, 3, 4].map((n) => <span key={n} className="visualizer-bar" style={{ animationDuration: '1.8s' }} />)}
-              </div>
-            </div>
+            <BreakScreen clock={clockStr || '--:--'} message={room.standbyMessage || 'แวะพักสักครู่ เดี๋ยวกลับมาฟังกันต่อ'} queue={upcomingTracks} />
           )}
 
           {/* Friendly Embed Error + Open Original YouTube Link */}
@@ -698,53 +683,11 @@ export default function MonitorDisplayPage() {
           </div>
 
           <VoteBurst count={room?.skipVotes?.length || 0} />
-          {/* BIG, HIGH-VISIBILITY NOTIFICATION BANNER (readable from far away!) */}
-          {notif && (
-            <div className="toast-r"
-              style={{
-                position: 'absolute',
-                top: '74px',
-                right: 16,
-                
-                zIndex: 65,
-                width: 'min(92vw, 560px)',
-                borderRadius: '20px',
-                overflow: 'hidden',
-                background: 'rgba(12, 13, 20, 0.94)',
-                border: '1px solid rgba(255, 255, 255, 0.28)',
-                borderLeft: '6px solid #ff2d55',
-                backdropFilter: 'blur(26px)',
-                boxShadow: '0 24px 64px rgba(0, 0, 0, 0.72)',
-                animation: notifLeaving ? 'toastOut .35s ease-in forwards' : 'toastIn .55s cubic-bezier(.2,1.3,.4,1) both',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '16px 20px' }}>
-                {notif.thumbnail ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={notif.thumbnail} alt="" style={{ width: '74px', height: '52px', borderRadius: '10px', objectFit: 'cover', flexShrink: 0 }} />
-                ) : (
-                  <div style={{ width: '48px', height: '48px', borderRadius: '14px', background: 'rgba(255,45,85,0.22)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <Bell size={24} color="#ff8099" />
-                  </div>
-                )}
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: '18px', fontWeight: 800, color: '#fff', lineHeight: 1.2 }}>{notif.title}</div>
-                  {notif.subtitle && (
-                    <div style={{ fontSize: '15px', fontWeight: 500, color: 'rgba(255,255,255,0.82)', marginTop: '3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {notif.subtitle}
-                    </div>
-                  )}
-                </div>
-              </div>
-              <div style={{ height: '4px', background: 'rgba(255,255,255,0.1)' }}>
-                <div style={{ height: '100%', background: '#ff2d55', transformOrigin: 'left', animation: 'drainBar 5.5s linear forwards' }} />
-              </div>
-            </div>
-          )}
+          <Island note={notif} leaving={notifLeaving} track={currentTrack} />
 
           {/* Up Next Widget */}
           {showNextWidget && nextTrack && (
-            <div style={{ position: 'absolute', bottom: '22px', right: '18px', zIndex: 55, width: 'min(88vw, 370px)', borderRadius: '18px', overflow: 'hidden', background: 'rgba(12,13,20,0.94)', border: '1px solid rgba(255,255,255,0.24)', backdropFilter: 'blur(24px)', boxShadow: '0 20px 52px rgba(0,0,0,0.6)', animation: 'slideInRight 0.35s ease both' }}>
+            <div key={nextTrack.videoId} data-anim="next" style={{ position: 'absolute', bottom: '22px', right: '18px', zIndex: 55, width: 'min(88vw, 370px)', borderRadius: '18px', overflow: 'hidden', background: 'rgba(12,13,20,0.94)', border: '1px solid rgba(255,255,255,0.24)', backdropFilter: 'blur(24px)', boxShadow: '0 20px 52px rgba(0,0,0,0.6)', animation: 'slideInRight 0.35s ease both' }}>
               <div style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={nextTrack.thumbnail} alt="" style={{ width: '74px', height: '48px', borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }} />
@@ -760,7 +703,7 @@ export default function MonitorDisplayPage() {
 
         {/* Clean Glass Side Queue */}
         {showQueue && currentTrack && (
-          <aside style={{ width: '300px', maxWidth: '34vw', height: '100%', background: 'rgba(12,13,20,0.9)', borderLeft: '1px solid rgba(255,255,255,0.12)', backdropFilter: 'blur(22px)', display: 'flex', flexDirection: 'column', padding: '68px 14px 16px', zIndex: 30, minHeight: 0 }}>
+          <aside data-anim="q" style={{ width: '300px', maxWidth: '34vw', height: '100%', background: 'rgba(12,13,20,0.9)', borderLeft: '1px solid rgba(255,255,255,0.12)', backdropFilter: 'blur(22px)', display: 'flex', flexDirection: 'column', padding: '68px 14px 16px', zIndex: 30, minHeight: 0 }}>
             <div style={{ padding: '12px', borderRadius: '14px', background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.12)', marginBottom: '14px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', fontSize: '11.5px', fontWeight: 700, color: '#ffb3c1' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Volume2 size={13} /> กำลังเล่น</span>

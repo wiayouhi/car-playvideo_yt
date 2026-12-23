@@ -183,7 +183,13 @@ export const FEED_CATEGORIES: { id: string; label: string; query: string }[] = [
   { id: 'workout', label: 'ออกกำลังกาย', query: 'workout music mix high energy hits' },
   { id: 'drive', label: 'ขับรถ', query: 'เพลงขับรถกลางคืน ชิลๆ official mv' },
   { id: 'focus', label: 'โฟกัส', query: 'lofi chill beats focus music' },
-  { id: 'trending', label: 'ฮิตติดเทรนด์', query: 'เพลงไทยฮิต 2026 official mv' },
+  { id: 'trending', label: 'มาแรง', query: 'เพลงไทยฮิต 2026 official mv' },
+  { id: 'new', label: 'มาใหม่', query: 'เพลงใหม่ล่าสุด 2026 official mv' },
+  { id: 'lukthung', label: 'ลูกทุ่ง', query: 'เพลงลูกทุ่งฮิต official mv' },
+  { id: 'rock', label: 'ร็อก', query: 'เพลงร็อกไทยฮิต official mv' },
+  { id: 'hiphop', label: 'ฮิปฮอป', query: 'ฮิปฮอปไทย official mv' },
+  { id: 'indie', label: 'อินดี้', query: 'เพลงอินดี้ไทย official mv' },
+  { id: 'kpop', label: 'K-Pop', query: 'kpop hits official mv' },
   { id: 'global', label: 'สากล', query: 'top pop hits 2026 official music video' },
 ];
 

@@ -1,0 +1,98 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Check, History, Plus, Search, X } from 'lucide-react';
+import { addRecentSearch, getRecentSearches } from '@/lib/cookies';
+
+type Item = { videoId: string; title: string; thumbnail: string; channelTitle: string; duration?: string };
+const GENRES = ['เพลงไทยป๊อป', 'ลูกทุ่ง', 'เพลงร็อกไทย', 'ฮิปฮอปไทย', 'T-Pop', 'K-Pop', 'อินดี้ไทย', 'Lo-fi', 'EDM', 'เพลงสากลฮิต'];
+const covers: Record<string, string> = {};
+const search = async (q: string, limit: number) =>
+  (await (await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}&limit=${limit}`)).json()).results || [];
+
+function Genre({ name, onPick }: { name: string; onPick: (s: string) => void }) {
+  const [img, setImg] = useState(covers[name]);
+  useEffect(() => {
+    if (!img) search(name, 1).then((r) => r[0] && setImg((covers[name] = r[0].thumbnail))).catch(() => {});
+  }, [name, img]);
+  return (
+    <button type="button" className="so-genre" onClick={() => onPick(name)} style={img ? { backgroundImage: `linear-gradient(transparent 30%,#000c),url(${img})` } : undefined}>{name}</button>
+  );
+}
+
+export default function SearchOverlay<T extends Item>({ onClose, onAdd, added }: { onClose: () => void; onAdd: (t: T) => void; added: Record<string, boolean> }) {
+  const [q, setQ] = useState('');
+  const [sug, setSug] = useState<string[]>([]);
+  const [results, setResults] = useState<T[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const seq = useRef(0);
+  const input = useRef<HTMLInputElement>(null);
+
+  // แนะนำคำค้นเฉพาะตอนกำลังพิมพ์ ผลเพลงจะโหลดเมื่อกดค้นหา/เลือกคำเท่านั้น รายการจึงไม่เด้งใต้นิ้ว
+  useEffect(() => {
+    if (!q.trim() || results || loading) return;
+    let live = true;
+    const t = setTimeout(async () => {
+      try {
+        const d = await (await fetch(`/api/youtube/suggest?q=${encodeURIComponent(q.trim())}`)).json();
+        if (live) setSug(d.suggestions || []);
+      } catch {}
+    }, 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [q, results, loading]);
+
+  const reset = (v: string) => { seq.current++; setQ(v); setResults(null); setSug([]); setLoading(false); setError(false); };
+  const run = async (v: string) => {
+    if (!v.trim()) return;
+    reset(v);
+    const id = seq.current;
+    setLoading(true);
+    input.current?.blur();
+    try {
+      const r = await search(v.trim(), 30);
+      if (id !== seq.current) return;
+      setResults(r);
+      if (r.length) addRecentSearch(v.trim());
+    } catch { if (id === seq.current) setError(true); }
+    if (id === seq.current) setLoading(false);
+  };
+
+  const words = q.trim() ? sug : getRecentSearches().slice(0, 6);
+  return (
+    <div className="so">
+      <form className="so-bar" onSubmit={(e) => { e.preventDefault(); run(q); }}>
+        <button type="button" onClick={onClose} aria-label="กลับ"><ArrowLeft size={22} /></button>
+        <input ref={input} autoFocus value={q} onChange={(e) => reset(e.target.value)} placeholder="ค้นหาเพลง ศิลปิน หรือลิงก์ YouTube" enterKeyHint="search" />
+        {q && <button type="button" onClick={() => { reset(''); input.current?.focus(); }} aria-label="ล้าง"><X size={20} /></button>}
+      </form>
+      {loading ? (
+        <div className="so-load" role="status">
+          <svg width="64" height="40" fill="#ff2d55">{[0, 1, 2, 3, 4].map((i) => (
+            <rect key={i} x={i * 14} width="8" y="10" height="20" rx="4">
+              <animate attributeName="height" values="8;40;8" dur=".9s" begin={`${i * 0.12}s`} repeatCount="indefinite" />
+              <animate attributeName="y" values="16;0;16" dur=".9s" begin={`${i * 0.12}s`} repeatCount="indefinite" />
+            </rect>))}</svg>
+          กำลังหาเพลง...
+        </div>
+      ) : error ? <p>ค้นหาไม่สำเร็จ ลองกดค้นหาอีกครั้ง</p> : results ? (
+        results.length ? results.map((t) => (
+          <button type="button" key={t.videoId} className="so-row" onClick={() => onAdd(t)}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={t.thumbnail} alt="" />
+            <span><b>{t.title}</b><small>{t.channelTitle} {t.duration}</small></span>
+            {added[t.videoId] ? <Check size={22} color="#30d158" /> : <Plus size={22} />}
+          </button>
+        )) : <p>ไม่พบเพลง ลองคำอื่น</p>
+      ) : (
+        <>
+          {words.map((s) => (
+            <button type="button" key={s} className="so-row" onClick={() => run(s)}>
+              {q ? <Search size={18} /> : <History size={18} />}<span>{s}</span>
+            </button>
+          ))}
+          {!q && <><h3>แนวเพลง</h3><div className="so-grid">{GENRES.map((g) => <Genre key={g} name={g} onPick={run} />)}</div></>}
+        </>
+      )}
+    </div>
+  );
+}

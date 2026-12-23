@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { ArrowRight, History, Monitor, Smartphone, X } from 'lucide-react';
 import { getRecentRooms, getRoomSession } from '@/lib/cookies';
@@ -21,7 +22,7 @@ export function RejoinRoomBanner() {
     if (!recents.length) return;
     const latest = recents[0];
     const session = getRoomSession(latest.roomId);
-    if (!session) return;
+    if (!session || sessionStorage.getItem('rejoin-closed') === latest.roomId) return;
 
     // Verify room still exists on server before prompting user
     let active = true;
@@ -45,17 +46,19 @@ export function RejoinRoomBanner() {
 
   if (!candidate || dismissed) return null;
 
-  return (
+  // portal ไป body เพื่อให้ fixed ยึดกับขอบจอจริง ไม่ยึดกับหน้าที่มี transform
+  return createPortal(
     <div
       className="animate-spring-up"
       style={{
         position: 'fixed',
-        top: '76px',
-        left: '50%',
-        transform: 'translateX(-50%)',
+        bottom: 'calc(12px + env(safe-area-inset-bottom, 0px))',
+        left: 12,
+        right: 12,
+        margin: '0 auto',
         zIndex: 85,
-        width: 'min(94vw, 560px)',
-        padding: '14px 16px',
+        maxWidth: 440,
+        padding: '10px 12px',
         borderRadius: '18px',
         background: 'rgba(18, 20, 30, 0.88)',
         border: '1px solid rgba(255, 255, 255, 0.24)',
@@ -103,10 +106,11 @@ export function RejoinRoomBanner() {
         <Link href={`/room/${candidate.roomId}/${candidate.role}`} className="btn btn-white btn-sm">
           เข้าห้องเดิม <ArrowRight size={14} />
         </Link>
-        <button type="button" className="btn-icon" style={{ width: '32px', height: '32px' }} onClick={() => setDismissed(true)} aria-label="ปิด">
+        <button type="button" className="btn-icon" style={{ width: '32px', height: '32px' }} onClick={() => { sessionStorage.setItem('rejoin-closed', candidate.roomId); setDismissed(true); }} aria-label="ปิด">
           <X size={16} />
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

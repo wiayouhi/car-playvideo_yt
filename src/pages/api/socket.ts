@@ -575,6 +575,21 @@ export default async function SocketHandler(
     });
 
     // Play/Pause (verified Host/Mod or Display)
+    socket.on('progress', ({ roomId, time }) => {
+      if (socket.rooms.has(roomId) && typeof time === 'number') socket.to(roomId).emit('progress', { time });
+    });
+
+    socket.on('set-volume', async ({ roomId, hostSecret, volume }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHost(room, socket.id, hostSecret) || !Number.isFinite(volume)) return;
+        io.to(room.roomId).emit('set-volume', { volume: Math.min(100, Math.max(0, Math.round(volume))) });
+      } catch (err) {
+        console.error('set-volume error:', err);
+      }
+    });
+
     socket.on('play-pause', async ({ roomId, hostSecret, isPlaying, fromDisplay }) => {
       try {
         await connectDB();
