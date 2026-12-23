@@ -8,8 +8,12 @@ type Item = { videoId: string; title: string; thumbnail: string; channelTitle: s
 const GENRES = ['เพลงไทยป๊อป', 'ลูกทุ่ง', 'เพลงร็อกไทย', 'ฮิปฮอปไทย', 'T-Pop', 'K-Pop', 'อินดี้ไทย', 'Lo-fi', 'EDM', 'เพลงสากลฮิต'];
 const covers: Record<string, string> = {};
 let queue: Promise<unknown> = Promise.resolve();
-const search = async (q: string, limit: number, page = 1) =>
-  (await (await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}&limit=${limit}&page=${page}`)).json()).results || [];
+const search = async (q: string, limit: number, page = 1) => {
+  const response = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}&limit=${limit}&page=${page}`);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'ค้นหาไม่สำเร็จ');
+  return data.results || [];
+};
 
 function Genre({ name, onPick }: { name: string; onPick: (s: string) => void }) {
   const [img, setImg] = useState(() => covers[name] || (typeof window === 'undefined' ? '' : localStorage.getItem('cover:' + name) || ''));
@@ -32,15 +36,19 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, added }:
   const [sug, setSug] = useState<string[]>([]);
   const [results, setResults] = useState<T[] | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState('');
   const seq = useRef(0);
   const page = useRef(1);
   const [closing, setClosing] = useState(false);
   const close = () => { setClosing(true); setTimeout(onClose, 300); };
   const more = async () => {
     const id = seq.current;
-    const next: T[] = await search(q.trim(), 60, ++page.current);
-    if (id === seq.current) setResults((old) => [...new Map([...(old || []), ...next].map((t) => [t.videoId, t])).values()]);
+    try {
+      const next: T[] = await search(q.trim(), 60, ++page.current);
+      if (id === seq.current) setResults((old) => [...new Map([...(old || []), ...next].map((t) => [t.videoId, t])).values()]);
+    } catch {
+      page.current = Math.max(1, page.current - 1);
+    }
   };
   const input = useRef<HTMLInputElement>(null);
 
@@ -57,7 +65,7 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, added }:
     return () => { live = false; clearTimeout(t); };
   }, [q, results, loading]);
 
-  const reset = (v: string) => { seq.current++; setQ(v); setResults(null); setSug([]); setLoading(false); setError(false); };
+  const reset = (v: string) => { seq.current++; setQ(v); setResults(null); setSug([]); setLoading(false); setError(''); };
   const run = async (v: string) => {
     if (!v.trim()) return;
     reset(v);
@@ -70,7 +78,7 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, added }:
       if (id !== seq.current) return;
       setResults(r);
       if (r.length) addRecentSearch(v.trim());
-    } catch { if (id === seq.current) setError(true); }
+    } catch (err) { if (id === seq.current) setError(err instanceof Error ? err.message : 'ค้นหาไม่สำเร็จ'); }
     if (id === seq.current) setLoading(false);
   };
 
@@ -84,7 +92,7 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, added }:
       </form>
       {loading ? (
         <Loader />
-      ) : error ? <p>ค้นหาไม่สำเร็จ ลองกดค้นหาอีกครั้ง</p> : results ? (
+      ) : error ? <p>{error}</p> : results ? (
         results.length ? <>{results.map((t) => (
           <button type="button" key={t.videoId} className="so-row" onClick={() => onAdd(t)}>
             {/* eslint-disable-next-line @next/next/no-img-element */}

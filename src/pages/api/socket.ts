@@ -620,8 +620,14 @@ export default async function SocketHandler(
     });
 
     // Play/Pause (verified Host/Mod or Display)
-    socket.on('progress', ({ roomId, time }) => {
-      if (socket.rooms.has(roomId) && typeof time === 'number') socket.to(roomId).emit('progress', { time });
+    socket.on('progress', ({ roomId, time, videoId, playing }) => {
+      if (socket.rooms.has(roomId) && typeof time === 'number') {
+        socket.to(roomId).emit('progress', {
+          time,
+          videoId: typeof videoId === 'string' ? videoId : undefined,
+          playing: typeof playing === 'boolean' ? playing : undefined,
+        });
+      }
     });
 
     socket.on('set-volume', async ({ roomId, hostSecret, volume }) => {

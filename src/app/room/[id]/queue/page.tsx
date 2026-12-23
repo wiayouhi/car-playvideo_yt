@@ -183,7 +183,7 @@ export default function QueueRoomPage() {
   const [requiresGoogle, setRequiresGoogle] = useState(false);
   const [playlistUrl, setPlaylistUrl] = useState('');
   const [playlistLoading, setPlaylistLoading] = useState(false);
-  const [playlistPreview, setPlaylistPreview] = useState<{ title: string; count: number; items: VideoItem[] } | null>(null);
+  const [playlistPreview, setPlaylistPreview] = useState<{ title: string; count: number; items: VideoItem[]; single?: boolean } | null>(null);
   const [playlistError, setPlaylistError] = useState('');
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [filter, setFilter] = useState('');
@@ -256,6 +256,11 @@ export default function QueueRoomPage() {
     try {
       const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(clean)}&limit=15`);
       const data = await res.json();
+      if (!res.ok) {
+        setSearchResults([]);
+        showToast(data.error || 'ค้นหาไม่สำเร็จ', 'error');
+        return;
+      }
       setSearchResults(data.results || []);
       if (data.results?.length) addRecentSearch(clean);
     } catch {
@@ -499,7 +504,7 @@ export default function QueueRoomPage() {
     setPlaylistError('');
     setPlaylistPreview(null);
     if (!playlistUrl.trim()) {
-      setPlaylistError('กรุณาวางลิงก์เพลย์ลิสต์ YouTube');
+      setPlaylistError('กรุณาวางลิงก์เพลงหรือไลฟ์ YouTube');
       return;
     }
     setPlaylistLoading(true);
@@ -507,9 +512,9 @@ export default function QueueRoomPage() {
       const res = await fetch(`/api/youtube/playlist?url=${encodeURIComponent(playlistUrl.trim())}`);
       const data = await res.json();
       if (!res.ok) {
-        setPlaylistError(data.error || 'ดึงเพลย์ลิสต์ไม่สำเร็จ');
+        setPlaylistError(data.error || 'ดึงเพลงไม่สำเร็จ');
       } else {
-        setPlaylistPreview({ title: data.title, count: data.count, items: data.items });
+        setPlaylistPreview({ title: data.title, count: data.count, items: data.items, single: data.kind === 'video' });
       }
     } catch {
       setPlaylistError('เชื่อมต่อไม่สำเร็จ');
@@ -519,7 +524,15 @@ export default function QueueRoomPage() {
   };
 
   const handleImportPlaylist = () => {
-    if (!playlistPreview?.items?.length || !picked.size) return;
+    if (!playlistPreview?.items?.length) return;
+    if (playlistPreview.single) {
+      addToQueue(playlistPreview.items[0]);
+      setPlaylistPreview(null);
+      setPlaylistUrl('');
+      setActiveTab('queue');
+      return;
+    }
+    if (!picked.size) return;
     getSocket().emit('add-playlist-to-queue', {
       roomId,
       items: playlistPreview.items.filter((_, i) => picked.has(i)),
@@ -871,7 +884,7 @@ export default function QueueRoomPage() {
                 <div style={{ fontSize: '13px', color: '#ff9f9a' }}>{myPlaylistsError}</div>
               ) : myPlaylists.length === 0 ? (
                 <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-                  ไม่พบเพลย์ลิสต์ในบัญชี Google นี้ (คุณยังสามารถวางลิงก์เพลย์ลิสต์สาธารณะด้านล่างได้)
+                  ไม่พบเพลย์ลิสต์ในบัญชี Google นี้ คุณสามารถวางลิงก์เพลงหรือไลฟ์ด้านล่างได้
                 </div>
               ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '12px' }}>
@@ -901,13 +914,13 @@ export default function QueueRoomPage() {
               )}
             </div>
 
-            {/* Secondary: Public Playlist URL import */}
+            {/* Resolve the selected video from a YouTube link */}
             <div className="glass" style={{ padding: '18px 22px' }}>
-              <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>หรือวางลิงก์เพลย์ลิสต์สาธารณะ</div>
+              <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '8px' }}>วางลิงก์เพลงหรือไลฟ์ YouTube</div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <MdTextField
                   label=""
-                  placeholder="https://music.youtube.com/playlist?list=PL..."
+                  placeholder="https://www.youtube.com/watch?v=..."
                   value={playlistUrl}
                   onValueChange={setPlaylistUrl}
                 />
@@ -923,21 +936,21 @@ export default function QueueRoomPage() {
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
                   <div>
                     <div style={{ fontSize: '16px', fontWeight: 700 }}>{playlistPreview.title}</div>
-                    <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>พบ {playlistPreview.count} เพลง</div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{playlistPreview.single ? 'เพลงจากลิงก์' : `พบ ${playlistPreview.count} เพลง`}</div>
                   </div>
                   <button type="button" className="btn btn-white" onClick={handleImportPlaylist}>
-                    <Plus size={16} /> เพิ่มที่เลือก {picked.size} เพลง
+                    <Plus size={16} /> {playlistPreview.single ? 'เพิ่มเพลงนี้' : `เพิ่มที่เลือก ${picked.size} เพลง`}
                   </button>
                 </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                {!playlistPreview.single && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
                   <input className="pick-filter" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="กรองชื่อเพลงหรือศิลปิน" />
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPicked(new Set(playlistPreview.items.flatMap((t, i) => (`${t.title} ${t.channelTitle}`.toLowerCase().includes(filter.toLowerCase()) ? [i] : []))))}>{filter ? 'เลือกที่กรอง' : 'เลือกทั้งหมด'}</button>
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPicked(new Set())}>ล้าง</button>
-                </div>
+                </div>}
                 <div style={{ maxHeight: '340px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {playlistPreview.items.map((item, idx) => (
-                    <div key={`${item.videoId}_${idx}`} role="checkbox" aria-checked={picked.has(idx)} tabIndex={0}
-                      onClick={() => setPicked((p) => { const n = new Set(p); if (!n.delete(idx)) n.add(idx); return n; })}
+                    <div key={`${item.videoId}_${idx}`} role={playlistPreview.single ? undefined : 'checkbox'} aria-checked={playlistPreview.single ? undefined : picked.has(idx)} tabIndex={playlistPreview.single ? undefined : 0}
+                      onClick={playlistPreview.single ? undefined : () => setPicked((p) => { const n = new Set(p); if (!n.delete(idx)) n.add(idx); return n; })}
                       hidden={!`${item.title} ${item.channelTitle}`.toLowerCase().includes(filter.toLowerCase())}
                       className={`pick ${picked.has(idx) ? 'on' : ''}`} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '6px 8px', borderRadius: '10px', background: 'rgba(255,255,255,0.05)' }}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}

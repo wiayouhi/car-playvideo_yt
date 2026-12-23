@@ -733,3 +733,109 @@ html:not([data-seen]) .page-in{animation-delay:2.2s}
 .ab textarea{border:0;border-radius:12px;padding:10px;background:#ffffff14;color:#fff;font-size:16px}
 .ab button,.ab label{min-height:40px;display:inline-flex;align-items:center;padding:0 14px;border:0;border-radius:99px;background:#ffffff1c;color:#fff;cursor:pointer}
 .ab button[aria-pressed=true],.ab .ab-send{background:#fff;color:#000;justify-content:center}.ab img{width:64px;height:40px;object-fit:cover;border-radius:8px}
+
+/* Lyrics keep their dimensions while the clock advances. */
+.np>.np-bg {
+  inset: -55px;
+  background-position: center;
+  background-size: cover;
+  filter: blur(36px) brightness(.38);
+  animation: none;
+  transform: none;
+  pointer-events: none;
+}
+.np>.np-aura {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 85%, #ffffff12, transparent 65%);
+  opacity: .5;
+  transition: opacity 800ms ease;
+}
+.np>.np-aura.is-hook { opacity: 1; }
+.np-body { scrollbar-width: thin; scroll-behavior: auto; }
+.np-body>img.np-cover {
+  transform: none;
+  animation: none;
+  transition: none;
+  border-radius: 18px;
+}
+.np-lyrics {
+  flex: 0 0 auto;
+  width: 100%;
+  padding: clamp(40px, 23dvh, 200px) 0 44dvh;
+}
+.np-hint { display: block; margin-bottom: 18px; }
+.np .np-line {
+  flex: none;
+  width: 100%;
+  max-width: 100%;
+  max-height: none;
+  min-height: 0;
+  padding: 8px 0;
+  font-size: clamp(21px, 5.5vw, 30px);
+  line-height: 1.55;
+  font-weight: 750;
+  text-align: left;
+  white-space: pre-wrap;
+  color: #ffffff70;
+  opacity: 1;
+  transform: none;
+  animation: none;
+  transition: color 280ms ease;
+}
+.np .np-line.right { text-align: right; }
+.np .np-line.is-past { color: #ffffff91; }
+.np .np-line.is-active { color: #fff; }
+.np .np-line.gap {
+  display: flex;
+  align-items: center;
+  min-height: 1.55em;
+  max-height: none;
+  padding: 8px 0;
+  overflow: visible;
+  opacity: 1;
+}
+.np-dots { opacity: 0; transition: opacity 250ms ease; }
+.np-line.is-active .np-dots { opacity: .75; }
+.np-dots i { width: 7px; height: 7px; margin-right: 6px; }
+.np-main { display: block; }
+.np-word {
+  --fill: 0%;
+  background-image: linear-gradient(to right, #fff var(--fill), #ffffff64 var(--fill));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  color: transparent;
+}
+.np-line.is-past .np-word {
+  background: none;
+  color: inherit;
+}
+.np-line:not(.is-active):not(.is-past) .np-word {
+  background: none;
+  color: inherit;
+}
+.np-back {
+  display: block;
+  font-size: .65em;
+  font-weight: 600;
+  color: #ffffffaa;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 240ms ease, transform 320ms ease;
+}
+.np-back.is-in, .np-lyrics.is-unsynced .np-back {
+  opacity: 1;
+  transform: none;
+}
+.np-lyrics.is-unsynced .np-line { color: #ffffffe0; }
+.np-lyrics.is-unsynced .np-word { background: none; color: inherit; }
+.np-plain-lyrics { white-space: pre-line; line-height: 1.7; }
+@media (prefers-reduced-motion: reduce) {
+  .np, .np.bye, .np-dots i { animation: none; }
+  .np .np-line, .np-back, .np>.np-aura { transition: none; }
+}

@@ -15,6 +15,7 @@ declare module 'yt-search' {
 
   export interface YTSearchResult {
     videos: YTSearchVideo[];
+    live?: (YTSearchVideo & { status?: 'LIVE' | 'UPCOMING' })[];
   }
 
   export interface YTSearchPlaylistItem {

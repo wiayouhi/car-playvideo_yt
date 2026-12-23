@@ -1,9 +1,12 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ListMusic, MessageSquareQuote, Pause, Play, SkipForward } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
+import { lyricIndexAt, parseLyrics, wordProgress, type LyricLine, type LyricPart } from '@/lib/lyrics';
+import { emptyLyricClock, readLyricClock, sampleLyricClock } from '@/lib/lyricClock';
 
-type Track = { title: string; thumbnail: string; addedBy?: string; channelTitle?: string };
+type Track = { videoId?: string; title: string; thumbnail: string; addedBy?: string; channelTitle?: string; duration?: string };
 type Props = {
   track: Track;
   next: Track[];
@@ -15,277 +18,210 @@ type Props = {
   onMenu: (m: 'feed' | 'search' | 'playlist') => void;
 };
 
-type WordSeg = { text: string; start: number; end: number; hold: boolean };
-type LyricLine = {
-  at: number;
-  end: number;
-  text: string;
-  main: string;
-  back: string;
-  side: '' | 'right';
-  words: WordSeg[]; // ว่าง = บรรทัดปกติ (ไม่รองรับรายคำ)
-};
+type Progress = { time: number; videoId?: string; playing?: boolean };
+type View = 'art' | 'lyrics' | 'queue';
 
-function parseTime(mm: string, ss: string) {
-  return Number(mm) * 60 + Number(ss);
-}
-
-function parseWords(rawMain: string, lineStart: number, lineEnd: number): WordSeg[] {
-  const tokens = [...rawMain.matchAll(/<(\d+):([\d.]+)>([^<]*)/g)];
-  if (tokens.length < 2) return [];
-
-  const words: WordSeg[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    const start = parseTime(t[1], t[2]);
-    const nextStart = i + 1 < tokens.length ? parseTime(tokens[i + 1][1], tokens[i + 1][2]) : lineEnd;
-    const end = Math.max(start + 0.08, nextStart);
-    const text = t[3];
-    if (!text) continue;
-    const dur = end - start;
-    const hold = dur >= 0.85 || (i === tokens.length - 1 && dur >= 0.65);
-    words.push({ text, start, end, hold });
-  }
-  return words.length && words[0].start >= lineStart - 1 ? words : [];
-}
-
-function WordLyric({
-  line,
-  now,
-  active,
-}: {
-  line: LyricLine;
-  now: number;
-  active: boolean;
-}) {
-  if (!line.words.length) {
-    return <span className={`np-plain ${active ? 'is-active' : ''}`}>{line.main}</span>;
-  }
-
+function Words({ parts, text }: { parts: LyricPart[]; text: string }) {
+  if (!parts.length) return <>{text}</>;
   return (
-    <span className="np-words">
-      {line.words.map((w, idx) => {
-        const dur = Math.max(0.08, w.end - w.start);
-        const ratio =
-          now <= w.start ? 0 : now >= w.end ? 1 : (now - w.start) / dur;
-        const pct = Math.round(ratio * 1000) / 10;
-        const isCurrent = active && now >= w.start && now < w.end;
-        const isDone = now >= w.end;
-        const isHold = w.hold && (isCurrent || (active && ratio > 0.35));
-
+    <>
+      {parts.map((part, i) => {
+        const [, before, word, after] = part.text.match(/^(\s*)([\s\S]*?)(\s*)$/)!;
         return (
-          <span
-            key={`${idx}-${w.start}`}
-            className={[
-              'np-word',
-              isDone ? 'is-done' : '',
-              isCurrent ? 'is-current' : '',
-              isHold ? 'is-hold' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            style={{ '--fill': `${pct}%` } as React.CSSProperties}
-          >
-            {w.text}
-          </span>
+          <Fragment key={i}>
+            {before}
+            {word && <span className="np-word" data-start={part.start} data-end={part.end}>{word}</span>}
+            {after}
+          </Fragment>
         );
       })}
-    </span>
+    </>
   );
 }
 
-export default function NowPlaying({ track, next, playing, onClose, onToggle, onSkip, onMenu, roomName }: Props) {
-  const [view, setView] = useState<'art' | 'lyrics' | 'queue'>('art');
-  const [lyr, setLyr] = useState<{ synced: string; plain: string } | null>(null);
-  const [hasSyncClock, setHasSyncClock] = useState(false);
-  const [now, setNow] = useState(0);
+function LyricRow({ line, index, current, active, synced }: {
+  line: LyricLine; index: number; current: number; active: boolean; synced: boolean;
+}) {
+  const gap = !line.main && !line.back;
+  return (
+    <div
+      data-lyric-index={index}
+      aria-current={synced && active ? 'true' : undefined}
+      className={[
+        'np-line', line.side, gap ? 'gap' : '',
+        synced && active ? 'is-active' : '',
+        synced && !active && index <= current ? 'is-past' : '',
+      ].filter(Boolean).join(' ')}
+    >
+      {gap ? (
+        <span className="np-dots" aria-hidden="true"><i /><i /><i /></span>
+      ) : (
+        <>
+          {line.main && <span className="np-main"><Words parts={line.mainParts} text={line.main} /></span>}
+          {line.backGroups.map((back, i) => (
+            <span className="np-back" data-start={back.start} data-end={back.end} key={i}>
+              (<Words parts={back.parts} text={back.text} />)
+            </span>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
 
-  const body = useRef<HTMLDivElement>(null);
-  const active = useRef<HTMLButtonElement>(null);
+export default function NowPlaying(props: Props) {
+  const [view, setView] = useState<View>('art');
+  const { videoId, title, channelTitle, duration } = props.track;
+  return <NowPlayingContent key={JSON.stringify([videoId, title, channelTitle, duration])} {...props} view={view} setView={setView} />;
+}
+
+function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, onMenu, roomName, view, setView }: Props & {
+  view: View; setView: (view: View) => void;
+}) {
+  const [lyr, setLyr] = useState<{ synced: string; plain: string; lines?: LyricLine[] } | null>(null);
+  const [hasSyncClock, setHasSyncClock] = useState(false);
+  const [current, setCurrent] = useState(-1);
+  const [activeIndexes, setActiveIndexes] = useState<number[]>([]);
   const [closing, setClosing] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
+  const clock = useRef(emptyLyricClock());
+  const currentRef = useRef(-1);
+  const activeKeyRef = useRef('');
+  const playingRef = useRef(playing);
+  const touch = useRef<[number, number, boolean] | null>(null);
+  const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => { playingRef.current = playing; }, [playing]);
+  useEffect(() => () => { if (leaveTimer.current) clearTimeout(leaveTimer.current); }, []);
+
   const leave = (then: () => void) => {
+    if (leaveTimer.current) return;
     setClosing(true);
-    setTimeout(then, 280);
+    leaveTimer.current = setTimeout(then, 280);
   };
 
-  // เก็บ anchor เวลาแบบ monotonic เพื่อไม่ให้กระตุกตอน packet มาช้า/เร็ว
-  const clockRef = useRef<{
-    baseTime: number;
-    basePerf: number;
-    playing: boolean;
-    offset: number;
-    lastServerTime: number;
-  }>({
-    baseTime: 0,
-    basePerf: performance.now(),
-    playing,
-    offset: 0,
-    lastServerTime: 0,
-  });
-
   useEffect(() => {
-    clockRef.current.playing = playing;
-    clockRef.current.baseTime = now;
-    clockRef.current.basePerf = performance.now();
-  }, [playing]); // eslint-disable-line react-hooks/exhaustive-deps
+    const controller = new AbortController();
+    const query = new URLSearchParams({
+      title: track.title, artist: track.channelTitle || '', duration: track.duration || '',
+    });
+    fetch('/api/lyrics?' + query.toString(), {
+      signal: controller.signal,
+    })
+      .then((r) => r.ok ? r.json() : { synced: '', plain: '' })
+      .then((data: { synced: string; plain: string; lines?: LyricLine[] }) => { if (!controller.signal.aborted) setLyr(data); })
+      .catch(() => { if (!controller.signal.aborted) setLyr({ synced: '', plain: '' }); });
+    return () => controller.abort();
+  }, [track.videoId, track.title, track.channelTitle, track.duration]);
 
-  useEffect(() => {
-    const old = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = old;
-    };
-  }, []);
-
-  const touch = useRef<[number, number, boolean] | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    setLyr(null);
-    setHasSyncClock(false);
-    setNow(0);
-    clockRef.current = {
-      baseTime: 0,
-      basePerf: performance.now(),
-      playing,
-      offset: 0,
-      lastServerTime: 0,
-    };
-
-    fetch(`/api/lyrics?title=${encodeURIComponent(track.title)}&artist=${encodeURIComponent(track.channelTitle || '')}`)
-      .then((r) => r.json())
-      .then((d) => live && setLyr(d))
-      .catch(() => live && setLyr({ synced: '', plain: '' }));
-
-    return () => {
-      live = false;
-    };
-  }, [track.title, track.channelTitle]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // รับเวลาจากจอหลักและปรับ drift แบบนุ่ม ๆ (ไม่กระชาก)
   useEffect(() => {
     const socket = getSocket();
-    const onProgress = ({ time: serverTime }: { time: number }) => {
-      if (typeof serverTime !== 'number' || Number.isNaN(serverTime)) return;
-      const c = clockRef.current;
-      const perfNow = performance.now();
-      const predicted = c.playing ? c.baseTime + (perfNow - c.basePerf) / 1000 : c.baseTime;
-      const target = serverTime + c.offset;
-      const drift = target - predicted;
-
-      setHasSyncClock(true);
-      c.lastServerTime = serverTime;
-
-      // ถ้าเพี้ยนเกิน 1.2 วิ (เช่น กด seek/ข้ามเพลง) ให้ snap ทันที
-      if (Math.abs(drift) > 1.2) {
-        c.baseTime = target;
-        c.basePerf = perfNow;
-      } else {
-        // ปรับทีละนิดลดอาการกระตุก
-        c.baseTime = predicted + drift * 0.35;
-        c.basePerf = perfNow;
-      }
+    const onProgress = (packet: Progress) => {
+      if (!packet || !Number.isFinite(packet.time) || packet.time < 0) return;
+      if (packet.videoId && track.videoId && packet.videoId !== track.videoId) return;
+      const now = performance.now();
+      const c = clock.current;
+      const isPlaying = typeof packet.playing === 'boolean' ? packet.playing : playingRef.current;
+      clock.current = sampleLyricClock(c, packet.time, isPlaying, now);
+      if (!c.sampled) setHasSyncClock(true);
     };
-
     socket.on('progress', onProgress);
-    return () => {
-      socket.off('progress', onProgress);
-    };
-  }, [track.title]);
+    return () => { socket.off('progress', onProgress); };
+  }, [track.videoId, track.title]);
 
-  // ลูปเวลา 60fps เฉพาะตอนเปิดหน้าเนื้อเพลง
+  const lines = useMemo(() => lyr?.lines?.length ? lyr.lines : parseLyrics(lyr?.synced || ''), [lyr]);
+  const maxEnds = useMemo(() => {
+    const ends: number[] = [];
+    for (const line of lines) ends.push(Math.max(ends.at(-1) ?? 0, line.end));
+    return ends;
+  }, [lines]);
+
   useEffect(() => {
-    if (view !== 'lyrics' || !hasSyncClock) return;
-    let raf = 0;
+    if (view !== 'lyrics' || !hasSyncClock || !lines.length) return;
+    let frame = 0;
+    let words: HTMLElement[] = [];
+    let backs: HTMLElement[] = [];
+    let index = -2;
+    let activeKey = '';
     const tick = () => {
-      const c = clockRef.current;
-      const t = c.playing ? c.baseTime + (performance.now() - c.basePerf) / 1000 : c.baseTime;
-      setNow(Math.max(0, t));
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [view, hasSyncClock]);
-
-  const lines = useMemo<LyricLine[]>(() => {
-    const rawLines = (lyr?.synced || '')
-      .split('\n')
-      .map((l) => l.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)/))
-      .filter((m): m is RegExpMatchArray => Boolean(m));
-
-    if (!rawLines.length) return [];
-
-    let side: '' | 'right' = '';
-    const parsed: LyricLine[] = rawLines.map((m, idx) => {
-      const at = parseTime(m[1], m[2]);
-      const nextAt = idx + 1 < rawLines.length ? parseTime(rawLines[idx + 1][1], rawLines[idx + 1][2]) : at + 6;
-      const rawBody = m[3];
-
-      const cleanAll = rawBody.replace(/<[\d:.]+>/g, '').trim();
-      const speakerMatch = cleanAll.match(/^(ชาย|หญิง|M|F|v1|v2)\s*[:：]\s*/i);
-      if (speakerMatch) {
-        side = /หญิง|f|v2/i.test(speakerMatch[1]) ? 'right' : '';
+      const time = readLyricClock(clock.current, performance.now());
+      const nextIndex = lyricIndexAt(lines, time);
+      const singing: number[] = [];
+      for (let i = nextIndex; i >= 0 && maxEnds[i] > time; i--) {
+        if (lines[i].end > time) singing.push(i);
       }
-      const noSpeaker = speakerMatch ? cleanAll.slice(speakerMatch[0].length).trim() : cleanAll;
-      const back = ((noSpeaker.match(/[(（][^)）]*[)）]/g) || []) as string[]).join(' ').trim();
-      const main = noSpeaker.replace(/[(（][^)）]*[)）]/g, '').trim() || noSpeaker;
+      singing.reverse();
+      const key = singing.join(',');
+      if (nextIndex !== index || key !== activeKey) {
+        for (const back of backs) back.classList.remove('is-in');
+        index = nextIndex;
+        activeKey = key;
+        const rows = singing.map((i) => ({
+          line: lines[i],
+          element: body.current?.querySelector<HTMLElement>('[data-lyric-index="' + i + '"]'),
+        }));
+        words = rows.flatMap(({ element }) => element ? Array.from(element.querySelectorAll<HTMLElement>('.np-word')) : []);
+        backs = rows.flatMap(({ element }) => element ? Array.from(element.querySelectorAll<HTMLElement>('.np-back')) : []);
+        if (currentRef.current !== index) {
+          currentRef.current = index;
+          setCurrent(index);
+        }
+        if (activeKeyRef.current !== key) {
+          activeKeyRef.current = key;
+          setActiveIndexes(singing);
+        }
+      }
+      for (const word of words) {
+        const fill = wordProgress(time, Number(word.dataset.start), Number(word.dataset.end));
+        word.style.setProperty('--fill', fill.toFixed(1) + '%');
+      }
+      for (const back of backs) {
+        back.classList.toggle('is-in', time >= Number(back.dataset.start) && time < Number(back.dataset.end));
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      for (const back of backs) back.classList.remove('is-in');
+    };
+  }, [view, hasSyncClock, lines, maxEnds]);
 
-      // ถอดคำเฉพาะส่วนเนื้อหลัก (ตัดแท็กเวลาของวงเล็บออกไม่ให้ปน)
-      const rawNoSpeaker = speakerMatch ? rawBody.replace(/^(ชาย|หญิง|M|F|v1|v2)\s*[:：]\s*/i, '') : rawBody;
-      const rawMain = rawNoSpeaker.replace(/[(（][^()（）]*[)）]/g, '').trim();
-      const words = back ? [] : parseWords(rawMain, at, nextAt);
-
-      return {
-        at,
-        end: nextAt,
-        text: noSpeaker,
-        main,
-        back,
-        side,
-        words,
-      };
-    });
-
-    if (parsed[0].at > 5) {
-      parsed.unshift({
-        at: 0,
-        end: parsed[0].at,
-        text: '',
-        main: '',
-        back: '',
-        side: '',
-        words: [],
-      });
+  // Animate only on a line change. A new target starts from the current scroll
+  // position, so rapid lines and seeks never queue competing scroll animations.
+  useLayoutEffect(() => {
+    const container = body.current;
+    if (view !== 'lyrics' || !hasSyncClock || !container) return;
+    const row = container.querySelector<HTMLElement>('[data-lyric-index="' + current + '"]');
+    const target = row
+      ? Math.max(0, container.scrollTop + row.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientHeight * 0.32)
+      : 0;
+    const start = container.scrollTop;
+    const distance = target - start;
+    if (Math.abs(distance) < 1) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      container.scrollTop = target;
+      return;
     }
-    return parsed;
-  }, [lyr?.synced]);
+    let frame = 0;
+    let started: number | undefined;
+    const scroll = (stamp: number) => {
+      if (started === undefined) started = stamp;
+      const progress = Math.min(1, (stamp - started) / 480);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      container.scrollTop = start + distance * eased;
+      if (progress < 1) frame = requestAnimationFrame(scroll);
+    };
+    frame = requestAnimationFrame(scroll);
+    return () => cancelAnimationFrame(frame);
+  }, [current, view, hasSyncClock, lines]);
 
-  const cur = useMemo(() => {
-    if (!hasSyncClock || !lines.length) return -1;
-    let idx = -1;
-    for (let i = 0; i < lines.length; i++) {
-      if (lines[i].at <= now) idx = i;
-      else break;
-    }
-    return idx;
-  }, [hasSyncClock, lines, now]);
-
-  useEffect(() => {
-    const b = body.current;
-    const el = active.current;
-    if (b && el) {
-      b.scrollTo({ top: Math.max(0, el.offsetTop - b.clientHeight * 0.34), behavior: 'smooth' });
-    }
-  }, [cur, view]);
-
-  const hook = useMemo(() => {
-    if (cur < 0 || !lines[cur]?.main || lines[cur].main.length <= 5) return false;
-    return lines.filter((l) => l.main === lines[cur].main).length > 1;
-  }, [cur, lines]);
+  const hook = current >= 0 && lines[current]?.main.length > 5 &&
+    lines.filter((line) => line.main === lines[current].main).length > 1;
 
   return (
     <div
-      className={`np ${closing ? 'bye' : ''}`}
+      className={'np ' + (closing ? 'bye' : '')}
       onTouchStart={(e) => {
         const el = e.target as HTMLElement;
         const top = !el.closest('.np-body') || el.closest('.np-body')!.scrollTop <= 0;
@@ -298,112 +234,44 @@ export default function NowPlaying({ track, next, playing, onClose, onToggle, on
         const dy = e.changedTouches[0].clientY - y;
         if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) leave(() => onMenu(dx > 0 ? 'feed' : 'playlist'));
         else if (top && dy > 110 && dy > Math.abs(dx) * 1.5) leave(onClose);
+        touch.current = null;
       }}
     >
-      <div className="np-bg" style={{ backgroundImage: `url(${track.thumbnail})` }} />
-      <div className={`np-aura ${hook ? 'is-hook' : ''}`} aria-hidden="true" />
-
+      <div className="np-bg" style={{ backgroundImage: 'url(' + track.thumbnail + ')' }} />
+      <div className={'np-aura ' + (hook ? 'is-hook' : '')} aria-hidden="true" />
       <small className="np-room">กำลังเล่นในห้อง {roomName}</small>
       <div className="np-top">
-        <button type="button" onClick={() => leave(onClose)} aria-label="ปิด">
-          <ChevronDown size={28} />
-        </button>
+        <button type="button" onClick={() => leave(onClose)} aria-label="ปิด"><ChevronDown size={28} /></button>
         <button type="button" onClick={() => leave(() => onMenu('feed'))}>หน้าแรก</button>
         <button type="button" onClick={() => leave(() => onMenu('search'))}>ค้นหา</button>
         <button type="button" onClick={() => leave(() => onMenu('playlist'))}>คลังเพลง</button>
       </div>
-
       <div className="np-body" ref={body} key={view}>
         {view === 'art' ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={track.thumbnail} alt="" className={`np-cover ${playing ? 'is-playing' : ''}`} />
+          <img src={track.thumbnail} alt="" className={'np-cover ' + (playing ? 'is-playing' : '')} />
         ) : view === 'queue' ? (
-          next.length ? (
-            next.map((t, i) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <div key={i} className="q-card" style={{ animationDelay: `${Math.min(i, 8) * 50}ms` }}>
-                <img src={t.thumbnail} alt="" />
-                <span>
-                  <b>{t.title}</b>
-                  <small>ขอโดย {t.addedBy}</small>
-                </span>
-              </div>
-            ))
-          ) : (
-            <p>ยังไม่มีเพลงถัดไป</p>
-          )
-        ) : !lyr ? (
-          <p>กำลังหาเนื้อเพลง...</p>
-        ) : lines.length ? (
-          <>
+          next.length ? next.map((t, i) => (
+            <div key={i} className="q-card">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={t.thumbnail} alt="" />
+              <span><b>{t.title}</b><small>ขอโดย {t.addedBy}</small></span>
+            </div>
+          )) : <p>ยังไม่มีเพลงถัดไป</p>
+        ) : !lyr ? <p>กำลังหาเนื้อเพลง...</p> : lines.length ? (
+          <div className={'np-lyrics ' + (!hasSyncClock ? 'is-unsynced' : '')}>
             {!hasSyncClock && <small className="np-hint">เปิดจอภาพเพื่อให้เนื้อเพลงซิงค์ตามเวลาจริง</small>}
-            {lines.map((l, i) => {
-              const isCur = i === cur;
-              const showBack = Boolean(l.back) && (isCur || i === cur + 1 || !hasSyncClock);
-
-              return (
-                <button
-                  type="button"
-                  key={`${i}-${l.at}`}
-                  ref={isCur ? active : undefined}
-                  className={[
-                    'np-line',
-                    l.side,
-                    isCur ? 'is-active' : '',
-                    i < cur ? 'is-past' : '',
-                    l.text ? '' : 'gap',
-                    l.words.length ? 'has-words' : 'is-plain-line',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  onClick={() => {
-                    if (!hasSyncClock) return;
-                    const c = clockRef.current;
-                    c.offset += l.at - c.lastServerTime;
-                    c.baseTime = l.at;
-                    c.basePerf = performance.now();
-                    setNow(l.at);
-                  }}
-                >
-                  {l.text ? (
-                    <span className="np-line-stack">
-                      <WordLyric line={l} now={now} active={isCur} />
-                      <em className={`np-back ${showBack ? 'is-in' : ''}`}>{l.back}</em>
-                    </span>
-                  ) : (
-                    <span className="np-dots">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </>
-        ) : (
-          <p style={{ whiteSpace: 'pre-line' }}>{lyr.plain || 'ไม่พบเนื้อเพลงนี้'}</p>
-        )}
+            {lines.map((line, i) => <LyricRow key={i} line={line} index={i} current={current} active={activeIndexes.includes(i)} synced={hasSyncClock} />)}
+          </div>
+        ) : <p className="np-plain-lyrics">{lyr.plain || 'ไม่พบเนื้อเพลงนี้'}</p>}
       </div>
-
       <h2>{track.title}</h2>
       <small>{track.channelTitle || track.addedBy}</small>
-
       <div className="np-ctl">
-        <button type="button" onClick={() => setView(view === 'lyrics' ? 'art' : 'lyrics')} aria-label="เนื้อเพลง" aria-pressed={view === 'lyrics'}>
-          <MessageSquareQuote />
-        </button>
-        {onToggle && (
-          <button type="button" onClick={onToggle} aria-label={playing ? 'พัก' : 'เล่น'}>
-            {playing ? <Pause size={38} /> : <Play size={38} />}
-          </button>
-        )}
-        <button type="button" onClick={onSkip} aria-label="ข้าม">
-          <SkipForward size={30} />
-        </button>
-        <button type="button" onClick={() => setView(view === 'queue' ? 'art' : 'queue')} aria-label="คิว" aria-pressed={view === 'queue'}>
-          <ListMusic />
-        </button>
+        <button type="button" onClick={() => setView(view === 'lyrics' ? 'art' : 'lyrics')} aria-label="เนื้อเพลง" aria-pressed={view === 'lyrics'}><MessageSquareQuote /></button>
+        {onToggle && <button type="button" onClick={onToggle} aria-label={playing ? 'พัก' : 'เล่น'}>{playing ? <Pause size={38} /> : <Play size={38} />}</button>}
+        <button type="button" onClick={onSkip} aria-label="ข้าม"><SkipForward size={30} /></button>
+        <button type="button" onClick={() => setView(view === 'queue' ? 'art' : 'queue')} aria-label="คิว" aria-pressed={view === 'queue'}><ListMusic /></button>
       </div>
     </div>
   );

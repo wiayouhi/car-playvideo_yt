@@ -1,4 +1,5 @@
 import ytSearch from 'yt-search';
+import { liveVideoIdFromPage, parseYouTubeInput } from './youtubeLink';
 
 export interface VideoResult {
   videoId: string;
@@ -38,76 +39,89 @@ function getCache(key: string): VideoResult[] | null {
   return entry.data;
 }
 
-export function extractVideoId(input: string): string | null {
-  const trimmed = input.trim();
-  const patterns = [
-    /(?:youtube\.com\/watch\?.*v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/|music\.youtube\.com\/watch\?.*v=)([a-zA-Z0-9_-]{11})/,
-    /^([a-zA-Z0-9_-]{11})$/,
-  ];
-  for (const pattern of patterns) {
-    const match = trimmed.match(pattern);
-    if (match) return match[1];
-  }
-  return null;
-}
-
 function normalizeThumbnail(videoId: string, raw?: string): string {
   if (raw && raw.startsWith('http')) return raw;
   return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 }
 
-export async function lookupVideoById(videoId: string): Promise<VideoResult> {
+async function withTimeout<T>(promise: Promise<T>, milliseconds: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('YouTube lookup timed out')), milliseconds); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function lookupVideoById(videoId: string): Promise<VideoResult | null> {
   const cacheKey = `vid:${videoId}`;
   const cached = getCache(cacheKey);
   if (cached && cached[0]) return cached[0];
 
-  // Try yt-search video lookup first (gives duration + views)
+  // oEmbed identifies the exact video without searching for a substitute.
   try {
-    const info = await ytSearch({ videoId });
-    if (info && info.videoId) {
+    const url = 'https://www.youtube.com/oembed?url=' +
+      encodeURIComponent('https://www.youtube.com/watch?v=' + videoId) + '&format=json';
+    const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (response.ok) {
+      const data = await response.json();
+      if (typeof data.title === 'string' && data.title.trim()) {
+        const result: VideoResult = {
+          videoId, title: data.title,
+          thumbnail: normalizeThumbnail(videoId, data.thumbnail_url),
+          channelTitle: data.author_name || '', duration: '',
+        };
+        setCache(cacheKey, [result], FEED_TTL_MS);
+        return result;
+      }
+    }
+  } catch (err) {
+    console.warn('oEmbed lookup failed, trying yt-search:', err);
+  }
+
+  try {
+    const info = await withTimeout(ytSearch({ videoId }), 5500);
+    if (info && info.videoId === videoId && info.title) {
       const result: VideoResult = {
-        videoId: info.videoId,
-        title: info.title || `Video ${videoId}`,
-        thumbnail: normalizeThumbnail(info.videoId, info.thumbnail || info.image),
+        videoId, title: info.title,
+        thumbnail: normalizeThumbnail(videoId, info.thumbnail || info.image),
         channelTitle: info.author?.name || '',
-        duration: info.timestamp || '',
-        views: info.views,
-        ago: info.ago,
+        duration: info.timestamp && info.timestamp !== '0:00' ? info.timestamp : '',
+        views: info.views, ago: info.ago,
       };
       setCache(cacheKey, [result], FEED_TTL_MS);
       return result;
     }
   } catch (err) {
-    console.warn('yt-search video lookup failed, trying oEmbed:', err);
+    console.warn('yt-search video lookup failed:', err);
   }
+  return null;
+}
 
-  // Fast oEmbed fallback (free, no key, no quota)
+async function resolveChannelLive(path: string): Promise<string | null> {
   try {
-    const oembedUrl = `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`;
-    const res = await fetch(oembedUrl, { signal: AbortSignal.timeout(5000) });
-    if (res.ok) {
-      const data = await res.json();
-      const result: VideoResult = {
-        videoId,
-        title: data.title || `Video ${videoId}`,
-        thumbnail: normalizeThumbnail(videoId, data.thumbnail_url),
-        channelTitle: data.author_name || '',
-        duration: '',
-      };
-      setCache(cacheKey, [result], FEED_TTL_MS);
-      return result;
-    }
-  } catch (err) {
-    console.warn('oEmbed lookup failed:', err);
+    const response = await fetch('https://www.youtube.com' + path, {
+      redirect: 'follow', signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) return null;
+    const redirected = parseYouTubeInput(response.url);
+    const liveId = liveVideoIdFromPage(await response.text());
+    return liveId && (redirected.kind !== 'video' || redirected.videoId === liveId) ? liveId : null;
+  } catch {
+    return null;
   }
+}
 
-  return {
-    videoId,
-    title: `วิดีโอ ${videoId}`,
-    thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
-    channelTitle: 'YouTube',
-    duration: '',
-  };
+export async function resolveYouTubeVideo(input: string): Promise<VideoResult | null> {
+  const parsed = parseYouTubeInput(input);
+  const id = parsed.kind === 'video' ? parsed.videoId
+    : parsed.kind === 'channel-live' ? await resolveChannelLive(parsed.path) : null;
+  if (!id) return null;
+  const video = await lookupVideoById(id);
+  return video && parsed.kind === 'channel-live' ? { ...video, duration: 'LIVE' } : video;
 }
 
 export async function searchYouTubeUnlimited(query: string, limit = 14, page = 1): Promise<VideoResult[]> {
@@ -115,10 +129,10 @@ export async function searchYouTubeUnlimited(query: string, limit = 14, page = 1
   if (!cleanQuery) return [];
 
   // Direct URL or Video ID
-  const directId = extractVideoId(cleanQuery);
-  if (directId) {
-    const video = await lookupVideoById(directId);
-    return [video];
+  const parsed = parseYouTubeInput(cleanQuery);
+  if (parsed.kind !== 'search') {
+    const video = await resolveYouTubeVideo(cleanQuery);
+    return video ? [video] : [];
   }
 
   const cacheKey = `q:${cleanQuery.toLowerCase()}:${limit}:${page}`;
@@ -139,6 +153,23 @@ export async function searchYouTubeUnlimited(query: string, limit = 14, page = 1
         views: v.views,
         ago: v.ago,
       }));
+
+    const seen = new Set(videos.map((v) => v.videoId));
+    const liveVideos: VideoResult[] = [];
+    for (const live of result.live || []) {
+      if (!live.videoId || !live.title || live.status !== 'LIVE' || seen.has(live.videoId)) continue;
+      seen.add(live.videoId);
+      liveVideos.push({
+        videoId: live.videoId,
+        title: live.title,
+        thumbnail: normalizeThumbnail(live.videoId, live.thumbnail || live.image),
+        channelTitle: live.author?.name || '',
+        duration: 'LIVE',
+      });
+    }
+    if (/\blive\b|ไลฟ์|สด/i.test(cleanQuery)) videos.unshift(...liveVideos);
+    else videos.push(...liveVideos);
+    videos.splice(limit);
 
     if (videos.length > 0) {
       setCache(cacheKey, videos, SEARCH_TTL_MS);

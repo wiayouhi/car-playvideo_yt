@@ -1,0 +1,186 @@
+export type LyricPart = { text: string; start: number; end: number };
+export type LyricBack = { text: string; parts: LyricPart[]; start: number; end: number };
+
+export type LyricLine = {
+  at: number;
+  end: number;
+  main: string;
+  back: string;
+  mainParts: LyricPart[];
+  backParts: LyricPart[];
+  backGroups: LyricBack[];
+  side: '' | 'right';
+};
+
+const timestamp = (minutes: string, seconds: string) => Number(minutes) * 60 + Number(seconds);
+
+type Fragment = { text: string; start: number; end: number; marked: boolean };
+
+function splitTimedText(raw: string, at: number, end: number): Fragment[] | null {
+  const marks = [...raw.matchAll(/<(\d+):(\d+(?:\.\d+)?)>/g)];
+  if (!marks.length) return null;
+
+  const times = marks.map((m) => timestamp(m[1], m[2]));
+  if (times.some((t, i) => !Number.isFinite(t) || t < at - 0.1 || t > end + 0.1 || (i > 0 && t < times[i - 1]))) return null;
+
+  const fragments: Fragment[] = [];
+  const prefix = raw.slice(0, marks[0].index);
+  if (prefix) fragments.push({ text: prefix, start: at, end: times[0], marked: false });
+  marks.forEach((mark, i) => {
+    const from = (mark.index ?? 0) + mark[0].length;
+    const to = i + 1 < marks.length ? marks[i + 1].index : raw.length;
+    fragments.push({ text: raw.slice(from, to), start: times[i], end: times[i + 1] ?? end, marked: true });
+  });
+
+  // A lone start marker cannot establish word durations without a closing marker.
+  const hasClosingMark = marks.length > 1 && !fragments.at(-1)?.text.trim();
+  const timedTextCount = fragments.filter((f) => f.marked && f.text.trim() && f.end > f.start).length;
+  return timedTextCount >= 2 || (timedTextCount === 1 && hasClosingMark) ? fragments : null;
+}
+
+function separateVoices(fragments: Fragment[]) {
+  const main: LyricPart[] = [];
+  const groups: LyricPart[][] = [];
+  let depth = 0;
+  for (const fragment of fragments) {
+    let buffer = '';
+    const flush = () => {
+      if (buffer) (depth ? groups[groups.length - 1] : main).push({ text: buffer, start: fragment.start, end: fragment.end });
+      buffer = '';
+    };
+    for (const char of fragment.text) {
+      if (char === '(' || char === '（') {
+        flush();
+        if (!depth) groups.push([]);
+        depth++;
+      } else if ((char === ')' || char === '）') && depth) {
+        flush();
+        depth--;
+      } else {
+        buffer += char;
+      }
+    }
+    flush();
+  }
+  return { main, groups };
+}
+
+function makeLine(at: number, end: number, plain: string, timed: Fragment[] | null, side: LyricLine['side']): LyricLine {
+  const voices = separateVoices(timed ?? [{ text: plain, start: at, end, marked: false }]);
+  const backGroups = voices.groups.flatMap((parts): LyricBack[] => {
+    const meaningful = parts.filter((p) => p.text.trim());
+    const text = parts.map((p) => p.text).join('').trim();
+    return meaningful.length ? [{
+      text, parts: timed ? parts : [], start: meaningful[0].start, end: meaningful[meaningful.length - 1].end,
+    }] : [];
+  });
+  return {
+    at, end, side,
+    main: voices.main.map((p) => p.text).join('').trim(),
+    back: backGroups.map((g) => g.text).join(' '),
+    mainParts: timed ? voices.main : [],
+    backParts: backGroups.flatMap((g) => g.parts),
+    backGroups,
+  };
+}
+
+export function parseLyrics(synced: string): LyricLine[] {
+  const offset = Number(synced.match(/\[offset:([+-]?\d+)\]/i)?.[1] || 0) / 1000;
+  const entries: { at: number; raw: string }[] = [];
+  for (const row of synced.split(/\r?\n/)) {
+    const stamps = [...row.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+    if (!stamps.length || stamps[0].index !== 0) continue;
+    let prefixEnd = 0;
+    const leading: typeof stamps = [];
+    for (const stamp of stamps) {
+      if (stamp.index !== prefixEnd) break;
+      leading.push(stamp);
+      prefixEnd += stamp[0].length;
+    }
+    const raw = row.slice(prefixEnd);
+    for (const stamp of leading) entries.push({ at: Math.max(0, timestamp(stamp[1], stamp[2]) - offset), raw });
+  }
+  entries.sort((a, b) => a.at - b.at);
+
+  return entries.map(({ at, raw }, i) => {
+    const next = entries.slice(i + 1).find((entry) => entry.at > at);
+    const lastMark = [...raw.matchAll(/<(\d+):(\d+(?:\.\d+)?)>/g)].at(-1);
+    const lastTime = lastMark ? Math.max(0, timestamp(lastMark[1], lastMark[2]) - offset) : at;
+    const end = next?.at ?? Math.max(at + 6, lastTime + 2);
+    const cleanRaw = raw.replace(/^(\s*(?:<\d+:\d+(?:\.\d+)?>\s*)*)(ชาย|หญิง|M|F|v1|v2)\s*[:：]\s*/i, '$1');
+    const side = /^(?:\s*(?:<\d+:\d+(?:\.\d+)?>\s*)*)(หญิง|F|v2)\s*[:：]/i.test(raw) ? 'right' : '';
+    // Enhanced LRC timestamps are absolute and share the line's offset.
+    const shifted = cleanRaw.replace(/<(\d+):(\d+(?:\.\d+)?)>/g, (_, m: string, s: string) => {
+      const time = Math.max(0, timestamp(m, s) - offset);
+      return `<0:${time.toFixed(3)}>`;
+    });
+    const timed = splitTimedText(shifted, at, end);
+    const plain = cleanRaw.replace(/<\d+:\d+(?:\.\d+)?>/g, '');
+    return makeLine(at, end, plain, timed, side as LyricLine['side']);
+  });
+}
+
+type FileWord = { text?: unknown; start_ms?: unknown; end_ms?: unknown };
+type FileLine = FileWord & { words?: unknown };
+
+export function parseLyricsFile(file: unknown): LyricLine[] {
+  if (!file || typeof file !== 'object' || !('lines' in file) || !Array.isArray(file.lines)) return [];
+  const source = (file.lines as FileLine[])
+    .filter((line) => line && typeof line.text === 'string' && typeof line.start_ms === 'number' &&
+      Number.isFinite(line.start_ms) && line.start_ms >= 0)
+    .sort((a, b) => Number(a.start_ms) - Number(b.start_ms));
+  return source.map((line, index) => {
+    const at = Number(line.start_ms) / 1000;
+    const nextLine = source.slice(index + 1).find((entry) => Number(entry.start_ms) > Number(line.start_ms));
+    const next = nextLine ? Number(nextLine.start_ms) / 1000 : at + 6;
+    const wordEnd = Array.isArray(line.words) ? (line.words as FileWord[]).reduce((max, word) =>
+      word && typeof word.end_ms === 'number' && Number.isFinite(word.end_ms) ? Math.max(max, word.end_ms / 1000) : max, at) : at;
+    const end = typeof line.end_ms === 'number' && Number.isFinite(line.end_ms) && line.end_ms > Number(line.start_ms)
+      ? line.end_ms / 1000 : Math.max(next, wordEnd);
+    const text = String(line.text);
+    const speaker = text.match(/^(ชาย|หญิง|M|F|v1|v2)\s*[:：]\s*/i);
+    const side = speaker && /หญิง|f|v2/i.test(speaker[1]) ? 'right' : '';
+    const plain = speaker ? text.slice(speaker[0].length) : text;
+    let timed: Fragment[] | null = null;
+    if (Array.isArray(line.words) && line.words.length) {
+      const words = line.words as FileWord[];
+      if (words.every((w) => w && typeof w.text === 'string' && typeof w.start_ms === 'number' &&
+        Number.isFinite(w.start_ms) && w.start_ms >= 0) &&
+        words.map((w) => String(w.text)).join('').trim() === text.trim()) {
+        let skip = speaker?.[0].length ?? 0;
+        const parts = words.map((w, i): Fragment => {
+          const start = Number(w.start_ms) / 1000;
+          const nextStart = i + 1 < words.length ? Number(words[i + 1].start_ms) / 1000 : end;
+          const finish = typeof w.end_ms === 'number' && Number.isFinite(w.end_ms) ? w.end_ms / 1000 : nextStart;
+          const raw = String(w.text);
+          const remove = Math.min(skip, raw.length);
+          skip -= remove;
+          return { text: raw.slice(remove), start, end: finish, marked: true };
+        });
+        if (parts.every((w, i) => w.start >= at - 0.1 && w.end > w.start && w.end <= end + 0.1 &&
+          (i === 0 || w.start >= parts[i - 1].start))) timed = parts;
+      }
+    }
+    return makeLine(at, end, plain, timed, side);
+  });
+}
+
+export function lyricIndexAt(lines: LyricLine[], time: number): number {
+  let low = 0;
+  let high = lines.length - 1;
+  let found = -1;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    if (lines[mid].at <= time) {
+      found = mid;
+      low = mid + 1;
+    } else high = mid - 1;
+  }
+  return found;
+}
+
+export function wordProgress(time: number, start: number, end: number): number {
+  if (time < start) return 0;
+  if (end <= start || time >= end) return 100;
+  return Math.max(0, Math.min(100, ((time - start) / (end - start)) * 100));
+}

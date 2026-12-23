@@ -17,7 +17,6 @@ import {
   Play,
   QrCode,
   RefreshCw,
-  Search,
   Share2,
   SkipForward,
   User,
@@ -126,10 +125,8 @@ export default function MonitorDisplayPage() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [joinUrl, setJoinUrl] = useState('');
   const [playerError, setPlayerError] = useState<string | null>(null);
-  const [findingAlt, setFindingAlt] = useState(false);
   const [needsTapToPlay, setNeedsTapToPlay] = useState(false);
   const [clockStr, setClockStr] = useState('');
-  const autoAltTriedRef = useRef<Record<string, boolean>>({});
 
   const [showNextWidget, setShowNextWidget] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -199,61 +196,6 @@ export default function MonitorDisplayPage() {
     setSecondsLeft(null);
   }, [roomId]);
 
-  // Search and play an embeddable alternative version (lyric/audio/live) when original is blocked by channel owner
-  const handleFindPlayableAlt = useCallback(async () => {
-    const r = roomRef.current;
-    const track = r && r.currentIndex >= 0 ? r.queue[r.currentIndex] : undefined;
-    if (!track) return;
-
-    setFindingAlt(true);
-    try {
-      const cleanTitle = track.title.replace(/\(official.*?\)|\[official.*?\]|official\s*(music\s*)?video|mv/gi, '').trim();
-      const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(`${cleanTitle} lyrics audio`)}&limit=6`);
-      const data = await res.json();
-      const alt = (data.results || []).find((v: { videoId: string }) => v.videoId && v.videoId !== track.videoId);
-      if (alt) {
-        setPlayerError(null);
-        pushNotification({
-          title: 'กำลังเล่นเวอร์ชันทางเลือก',
-          subtitle: alt.title,
-          thumbnail: alt.thumbnail,
-        });
-        playerRef.current?.loadVideoById(alt.videoId);
-      } else {
-        setPlayerError('ไม่พบเวอร์ชันอื่นที่เล่นบนเว็บได้ กดข้ามไปเพลงถัดไปได้เลยครับ');
-      }
-    } catch {
-      setPlayerError('ค้นหาเวอร์ชันอื่นไม่สำเร็จ');
-    } finally {
-      setFindingAlt(false);
-    }
-  }, [loadVideo, pushNotification]);
-
-  const triedRef = useRef<{ base: string; ids: string[] }>({ base: '', ids: [] });
-  const autoAltRef = useRef<() => void>(() => {});
-  autoAltRef.current = async () => {
-    const r = roomRef.current;
-    const track = r?.queue[r.currentIndex];
-    if (!track) return;
-    const t = triedRef.current;
-    if (t.base !== track.videoId) triedRef.current = { base: track.videoId, ids: [track.videoId] };
-    const tried = triedRef.current.ids;
-    if (tried.length <= 5) {
-      try {
-        const q = track.title.replace(/[([].*?[)\]]|official|music video|\bmv\b/gi, '').trim();
-        const data = await (await fetch(`/api/youtube/search?q=${encodeURIComponent(q + ' เนื้อเพลง lyrics')}&limit=12`)).json();
-        const alt = (data.results || []).find((v: { videoId: string }) => !tried.includes(v.videoId));
-        if (alt) {
-          tried.push(alt.videoId);
-          setPlayerError(null);
-          playerRef.current?.loadVideoById(alt.videoId); // ref keeps the queue id, so track-ended still matches
-          return;
-        }
-      } catch { /* skip below */ }
-    }
-    handleTrackEnded();
-  };
-
   useEffect(() => {
     if (room && room.currentIndex < 0 && playerReadyRef.current) {
       lastLoadedVideoIdRef.current = pendingVideoIdRef.current = '';
@@ -283,12 +225,20 @@ export default function MonitorDisplayPage() {
     }
   }, [room?.standbyMode, room?.isPlaying]);
 
-  // Countdown for Up Next widget
+  // Publish the actual player clock, including pauses and buffering.
   useEffect(() => {
     const t = setInterval(() => {
-      const time = playerRef.current?.getCurrentTime?.();
-      if (typeof time === 'number') getSocket().emit('progress', { roomId, time });
-    }, 500);
+      const player = playerRef.current;
+      const videoId = lastLoadedVideoIdRef.current;
+      if (!player || !playerReadyRef.current || !videoId) return;
+      try {
+        const time = player.getCurrentTime();
+        const playing = player.getPlayerState() === 1;
+        if (Number.isFinite(time)) getSocket().emit('progress', { roomId, videoId, time, playing });
+      } catch {
+        // The player can briefly be unavailable while a video loads.
+      }
+    }, 250);
     return () => clearInterval(t);
   }, [roomId]);
 
@@ -297,9 +247,14 @@ export default function MonitorDisplayPage() {
       if (!playerRef.current || !playerReadyRef.current) return;
       try {
         if (playerRef.current.getPlayerState() !== 1) return;
+        const r = roomRef.current;
+        if (r?.queue[r.currentIndex]?.duration === 'LIVE') {
+          setShowNextWidget(false);
+          setSecondsLeft(null);
+          return;
+        }
         const cur = playerRef.current.getCurrentTime();
         const total = playerRef.current.getDuration();
-        const r = roomRef.current;
         if (total > 20) {
           const left = Math.max(0, Math.ceil(total - cur));
           if (left <= 18 && r && r.currentIndex < r.queue.length - 1) {
@@ -629,9 +584,6 @@ export default function MonitorDisplayPage() {
                     <Play size={16} /> เปิดต้นฉบับบน YouTube
                   </a>
                 )}
-                <button type="button" className="btn btn-secondary" onClick={handleFindPlayableAlt} disabled={findingAlt}>
-                  <Search size={15} /> {findingAlt ? 'กำลังค้นหา...' : 'ค้นหาเวอร์ชันที่ฝังได้'}
-                </button>
                 <button type="button" className="btn btn-red" onClick={() => getSocket().emit('vote-skip', { roomId, voter: displayLabel })}>
                   <SkipForward size={15} /> ข้ามเพลง
                 </button>
