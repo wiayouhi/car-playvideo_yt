@@ -10,6 +10,7 @@ import NowPlaying from '@/components/NowPlaying';
 import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
 import QueueTools from '@/components/QueueTools';
+import SongRequests, { type SongRequestSummary } from '@/components/SongRequests';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { signIn, useSession } from 'next-auth/react';
@@ -80,6 +81,7 @@ interface RoomData {
   name: string;
   hostNickname: string;
   queue: QueueItem[];
+  pendingRequests?: SongRequestSummary[];
   skipVotes?: string[];
   currentIndex: number;
   isPlaying: boolean;
@@ -433,7 +435,7 @@ export default function QueueRoomPage() {
       recordPlayed(item);
       getSocket().emit('add-to-queue', { roomId, hostSecret, position, item: { ...item, addedBy: nickname } });
       setAddedIds((prev) => ({ ...prev, [item.videoId]: true }));
-      showToast(position === 'next' ? 'ส่งคำขอเล่นถัดไปแล้ว' : `ส่งคำขอ "${item.title.slice(0, 28)}..." เข้าคิวแล้ว`, 'info');
+      showToast(position === 'next' ? 'กำลังส่งคำขอเล่นถัดไป' : 'กำลังส่งคำขอเพลง', 'info');
       setTimeout(() => {
         setAddedIds((prev) => {
           const next = { ...prev };
@@ -535,11 +537,12 @@ export default function QueueRoomPage() {
     if (!picked.size) return;
     getSocket().emit('add-playlist-to-queue', {
       roomId,
+      hostSecret,
       items: playlistPreview.items.filter((_, i) => picked.has(i)),
       addedBy: nickname,
       playlistTitle: playlistPreview.title,
     });
-    showToast(`ซิงก์เพลย์ลิสต์ "${playlistPreview.title}" (${picked.size} เพลง) เข้าคิวแล้ว!`, 'success');
+    showToast(`กำลังส่งเพลงจากเพลย์ลิสต์ ${picked.size} เพลง`, 'info');
     setPlaylistPreview(null);
     setPlaylistUrl('');
     setActiveTab('queue');
@@ -547,6 +550,8 @@ export default function QueueRoomPage() {
 
   const canControl = isHost || isMod;
   const currentTrack = room && room.currentIndex >= 0 ? room.queue[room.currentIndex] : undefined;
+  const requestTrackNext = (itemId: string) => getSocket().emit('request-queue-next', { roomId, hostSecret, itemId });
+  const decideRequest = (requestId: string, approved: boolean) => getSocket().emit('decide-song-request', { roomId, hostSecret, requestId, approved });
   const skipVotes = room?.skipVotes || [];
   const skipThreshold = (room?.members?.length || 1) <= 1 ? 1 : Math.max(2, Math.ceil((room?.members?.length || 1) / 2));
   const hasVoted = skipVotes.includes(nickname);
@@ -584,6 +589,11 @@ export default function QueueRoomPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          {canControl && Boolean(room?.pendingRequests?.length) && (
+            <button type="button" className="btn-icon request-badge" title="ดูคำขอเพลงรออนุมัติ" aria-label={`คำขอเพลงรออนุมัติ ${room?.pendingRequests?.length} รายการ`} onClick={() => setActiveTab('queue')}>
+              <ListMusic size={19} /><small>{room?.pendingRequests?.length}</small>
+            </button>
+          )}
           <button type="button" className="btn-icon" title="แชร์ห้อง (IG/TikTok/LINE)" onClick={() => setShareOpen(true)}>
             <Share2 size={19} />
           </button>
@@ -799,6 +809,10 @@ export default function QueueRoomPage() {
                 </button>
               )}
             </div>
+            <button type="button" className="btn btn-secondary" onClick={() => setSearchOpen(true)}>
+              <Search size={16} /> ค้นหาเพื่อขอเพลง
+            </button>
+            <SongRequests requests={room?.pendingRequests || []} canApprove={canControl} onDecision={decideRequest} />
 
             {!room?.queue.length ? (
               <div className="card" style={{ padding: '40px 20px', textAlign: 'center' }}>
@@ -830,6 +844,11 @@ export default function QueueRoomPage() {
                       <div style={{ fontSize: '13.5px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
                       <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>ขอโดย {item.addedBy} {item.duration ? `· ${item.duration}` : ''}</div>
                     </div>
+                    {room.currentIndex >= 0 && idx > room.currentIndex + 1 && (
+                      <button type="button" className="btn-icon" title="ขอเล่นถัดไป" aria-label={`ขอเล่นถัดไป ${item.title}`} onClick={() => requestTrackNext(item.id)}>
+                        <SkipForward size={16} />
+                      </button>
+                    )}
                     {canControl && (
                       <div style={{ display: 'flex', gap: '4px' }}>
                         {!isCurrent && (
@@ -1181,6 +1200,10 @@ export default function QueueRoomPage() {
           onMenu={(m) => { if (m === 'search') { setActiveTab('feed'); setSearchOpen(true); } else setActiveTab(m); }}
           roomName={`${room?.name || ''} (${roomId})`}
           onSkip={() => { if (canControl) getSocket().emit('skip-track', { roomId, hostSecret }); else getSocket().emit('vote-skip', { roomId, voter: nickname }); }}
+          requests={room?.pendingRequests || []}
+          canApproveRequests={canControl}
+          onRequestTrack={requestTrackNext}
+          onRequestDecision={decideRequest}
         />
       )}
       {canControl && skipVotes.length > 0 && (

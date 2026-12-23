@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { createServer } from 'node:http';
+import { test } from 'node:test';
+import mongoose from 'mongoose';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import next from 'next';
+import { io } from 'socket.io-client';
+import Room from '../src/models/Room.ts';
+
+function waitFor(socket, event, matches = () => true) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.off(event, listener);
+      reject(new Error(`Timed out waiting for ${event}`));
+    }, 20000);
+    const listener = (value) => {
+      if (!matches(value)) return;
+      clearTimeout(timer);
+      socket.off(event, listener);
+      resolve(value);
+    };
+    socket.on(event, listener);
+  });
+}
+
+test('listener requests wait for approval in the real room', { timeout: 120000 }, async () => {
+  let database, app, server, host, listener;
+  try {
+    database = await MongoMemoryServer.create();
+    process.env.MONGODB_URI = database.getUri();
+    await mongoose.connect(process.env.MONGODB_URI);
+    const song = (id) => ({
+      id, videoId: id, title: id, thumbnail: '', duration: '', channelTitle: '',
+      addedBy: 'host', addedAt: new Date(),
+    });
+    await Room.create({
+      roomId: 'TESTROOM', name: 'Test', password: 'test-hash', hostNickname: 'host',
+      hostSecret: 'test-host', currentIndex: 0, isPlaying: true,
+      queue: ['current', 'second', 'third'].map(song),
+    });
+    app = next({ dev: false, hostname: '127.0.0.1' });
+    await app.prepare();
+    server = createServer(app.getRequestHandler());
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${server.address().port}`;
+    const response = await fetch(url + '/api/socket');
+    assert.equal(response.status, 200);
+    host = io(url, { path: '/api/socket', transports: ['websocket'], forceNew: true });
+    listener = io(url, { path: '/api/socket', transports: ['websocket'], forceNew: true });
+    const hostJoined = waitFor(host, 'room-joined');
+    const listenerJoined = waitFor(listener, 'room-joined');
+    host.on('connect', () => host.emit('join-room', { roomId: 'TESTROOM', nickname: 'host', hostSecret: 'test-host' }));
+    const access = createHmac('sha256', 'test-hash').update('TESTROOM').digest('hex');
+    listener.on('connect', () => listener.emit('join-room', { roomId: 'TESTROOM', nickname: 'listener', access }));
+    await hostJoined;
+    await listenerJoined;
+
+    const update = (predicate) => waitFor(host, 'room-update', ({ room }) => predicate(room));
+    let received = update((room) => room.pendingRequests.length === 1);
+    listener.emit('add-to-queue', { roomId: 'TESTROOM', position: 'next', item: { videoId: 'new', title: 'new' } });
+    let room = (await received).room;
+    assert.deepEqual(room.queue.map((item) => item.id), ['current', 'second', 'third']);
+    const requestId = room.pendingRequests[0].id;
+    received = update((r) => r.pendingRequests.length === 0 && r.queue.length === 4);
+    host.emit('decide-song-request', { roomId: 'TESTROOM', requestId, approved: true, hostSecret: 'test-host' });
+    room = (await received).room;
+    assert.equal(room.queue[1].videoId, 'new');
+
+    received = update((r) => r.pendingRequests.length === 1);
+    listener.emit('request-queue-next', { roomId: 'TESTROOM', itemId: 'third' });
+    room = (await received).room;
+    assert.equal(room.queue.at(-1).id, 'third');
+    received = update((r) => r.pendingRequests.length === 0 && r.queue[2].id === 'third');
+    host.emit('decide-song-request', { roomId: 'TESTROOM', requestId: room.pendingRequests[0].id, approved: true });
+    room = (await received).room;
+    assert.equal(room.queue.filter((item) => item.id === 'third').length, 1);
+    assert.equal(room.queue[3].id, 'second');
+
+    received = update((r) => r.pendingRequests.length === 1);
+    listener.emit('add-to-queue', { roomId: 'TESTROOM', position: 'end', item: { videoId: 'rejected', title: 'rejected' } });
+    room = (await received).room;
+    received = update((r) => r.pendingRequests.length === 0);
+    host.emit('decide-song-request', { roomId: 'TESTROOM', requestId: room.pendingRequests[0].id, approved: false });
+    room = (await received).room;
+    assert.equal(room.queue.some((item) => item.videoId === 'rejected'), false);
+
+    received = update((r) => r.pendingRequests.length === 2);
+    listener.emit('add-playlist-to-queue', {
+      roomId: 'TESTROOM', items: [{ videoId: 'p1', title: 'p1' }, { videoId: 'p2', title: 'p2' }],
+    });
+    room = (await received).room;
+    assert.equal(room.queue.some((item) => item.videoId === 'p1'), false);
+    received = update((r) => r.pendingRequests.length === 1 && r.queue.at(-1).videoId === 'p1');
+    host.emit('decide-song-request', { roomId: 'TESTROOM', requestId: room.pendingRequests[0].id, approved: true });
+    room = (await received).room;
+    assert.equal(room.queue.at(-1).videoId, 'p1');
+  } finally {
+    host?.disconnect();
+    listener?.disconnect();
+    if (mongoose.connection.readyState === 1 && host && listener) {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const room = await Room.findOne({ roomId: 'TESTROOM' }).lean();
+        if (!room?.members.length) break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+    server?.io?.close();
+    server?.closeAllConnections();
+    if (server?.listening) await new Promise((resolve) => server.close(resolve));
+    await app?.close();
+    await mongoose.disconnect();
+    await database?.stop();
+  }
+});

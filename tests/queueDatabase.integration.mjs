@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import Room from '../src/models/Room.ts';
-import { jumpToQueueTrack, nextRequestPosition, queueSnapshotFilter } from '../src/lib/queueOrder.ts';
+import { jumpToQueueTrack, moveQueuedTrackNext, nextRequestPosition, queueSnapshotFilter } from '../src/lib/queueOrder.ts';
 
 let database;
 before(async () => {
@@ -61,4 +61,17 @@ test('next requests are stored in order after the current track', async () => {
     assert.ok(room);
   }
   assert.deepEqual(room.queue.map((item) => item.id), ['played', 'current', 'request1', 'request2', 'later', 'chosen']);
+});
+
+test('approval moves an existing track once and removes its pending request atomically', async () => {
+  const room = await createRoom('APPROVAL');
+  const request = { ...track('request', true), queueItemId: 'chosen', requesterSocketId: 'listener', position: 'next' };
+  await Room.updateOne({ roomId: room.roomId }, { $push: { pendingRequests: request } });
+  const queue = moveQueuedTrackNext(room.toObject().queue, room.currentIndex, 'chosen');
+  const filter = { ...queueSnapshotFilter(room), 'pendingRequests.id': request.id };
+  const update = { $set: { queue }, $pull: { pendingRequests: { id: request.id } } };
+  const approved = await Room.findOneAndUpdate(filter, update, { returnDocument: 'after' });
+  assert.deepEqual(approved.queue.map((item) => item.id), ['played', 'current', 'chosen', 'later']);
+  assert.equal(approved.pendingRequests.length, 0);
+  assert.equal(await Room.findOneAndUpdate(filter, update, { returnDocument: 'after' }), null);
 });

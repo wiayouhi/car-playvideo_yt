@@ -20,6 +20,15 @@ export function nextRequestPosition<T extends IdentifiedTrack>(queue: T[], curre
   return position;
 }
 
+export function moveQueuedTrackNext<T extends IdentifiedTrack>(queue: T[], currentIndex: number, targetId: string): T[] | null {
+  const index = queue.findIndex((track) => track.id === targetId);
+  if (currentIndex < 0 || index <= currentIndex) return null;
+  const reordered = [...queue];
+  const [target] = reordered.splice(index, 1);
+  reordered.splice(nextRequestPosition(reordered, currentIndex), 0, { ...target, requestedNext: true });
+  return reordered;
+}
+
 export function jumpToQueueTrack<T extends IdentifiedTrack>(queue: T[], currentIndex: number, targetId: string) {
   const targetIndex = queue.findIndex((track) => track.id === targetId);
   if (targetIndex < 0) return null;

@@ -1,12 +1,13 @@
 'use client';
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ListMusic, MessageSquareQuote, Pause, Play, SkipForward } from 'lucide-react';
+import { ChevronDown, ListMusic, MessageSquareQuote, Pause, Play, Plus, SkipForward } from 'lucide-react';
+import SongRequests, { type SongRequestSummary } from './SongRequests';
 import { getSocket } from '@/lib/socket';
 import { lyricIndexAt, parseLyrics, wordProgress, type LyricLine, type LyricPart } from '@/lib/lyrics';
 import { emptyLyricClock, readLyricClock, sampleLyricClock } from '@/lib/lyricClock';
 
-type Track = { videoId?: string; title: string; thumbnail: string; addedBy?: string; channelTitle?: string; duration?: string };
+type Track = { id?: string; videoId?: string; title: string; thumbnail: string; addedBy?: string; channelTitle?: string; duration?: string };
 type Props = {
   track: Track;
   next: Track[];
@@ -16,6 +17,10 @@ type Props = {
   onSkip: () => void;
   roomName: string;
   onMenu: (m: 'feed' | 'search' | 'playlist') => void;
+  requests: SongRequestSummary[];
+  canApproveRequests: boolean;
+  onRequestTrack: (id: string) => void;
+  onRequestDecision: (id: string, approved: boolean) => void;
 };
 
 type Progress = { time: number; videoId?: string; playing?: boolean };
@@ -75,7 +80,7 @@ export default function NowPlaying(props: Props) {
   return <NowPlayingContent key={JSON.stringify([videoId, title, channelTitle, duration])} {...props} view={view} setView={setView} />;
 }
 
-function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, onMenu, roomName, view, setView }: Props & {
+function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, onMenu, roomName, requests, canApproveRequests, onRequestTrack, onRequestDecision, view, setView }: Props & {
   view: View; setView: (view: View) => void;
 }) {
   const [lyr, setLyr] = useState<{ synced: string; plain: string; lines?: LyricLine[] } | null>(null);
@@ -251,13 +256,20 @@ function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, on
           // eslint-disable-next-line @next/next/no-img-element
           <img src={track.thumbnail} alt="" className={'np-cover ' + (playing ? 'is-playing' : '')} />
         ) : view === 'queue' ? (
-          next.length ? next.map((t, i) => (
-            <div key={i} className="q-card">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={t.thumbnail} alt="" />
-              <span><b>{t.title}</b><small>ขอโดย {t.addedBy}</small></span>
+          <>
+            <div className="np-queue-actions">
+              <button type="button" onClick={() => leave(() => onMenu('search'))}><Plus size={17} /> ค้นหาเพื่อขอเพลง</button>
             </div>
-          )) : <p>ยังไม่มีเพลงถัดไป</p>
+            <SongRequests requests={requests} canApprove={canApproveRequests} onDecision={onRequestDecision} />
+            {next.length ? next.map((t, i) => (
+              <div key={t.id || i} className="q-card">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={t.thumbnail} alt="" />
+                <span><b>{t.title}</b><small>{i === 0 ? 'เพลงถัดไป · ' : ''}ขอโดย {t.addedBy}</small></span>
+                {i > 0 && t.id && <button type="button" className="queue-request-button" title="ขอเล่นถัดไป" aria-label={`ขอเล่นถัดไป ${t.title}`} onClick={() => onRequestTrack(t.id!)}><SkipForward size={19} /></button>}
+              </div>
+            )) : <p>ยังไม่มีเพลงถัดไป</p>}
+          </>
         ) : !lyr ? <p>กำลังหาเนื้อเพลง...</p> : lines.length ? (
           <div className={'np-lyrics ' + (!hasSyncClock ? 'is-unsynced' : '')}>
             {!hasSyncClock && <small className="np-hint">เปิดจอภาพเพื่อให้เนื้อเพลงซิงค์ตามเวลาจริง</small>}
@@ -271,7 +283,9 @@ function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, on
         <button type="button" onClick={() => setView(view === 'lyrics' ? 'art' : 'lyrics')} aria-label="เนื้อเพลง" aria-pressed={view === 'lyrics'}><MessageSquareQuote /></button>
         {onToggle && <button type="button" onClick={onToggle} aria-label={playing ? 'พัก' : 'เล่น'}>{playing ? <Pause size={38} /> : <Play size={38} />}</button>}
         <button type="button" onClick={onSkip} aria-label="ข้าม"><SkipForward size={30} /></button>
-        <button type="button" onClick={() => setView(view === 'queue' ? 'art' : 'queue')} aria-label="คิว" aria-pressed={view === 'queue'}><ListMusic /></button>
+        <button type="button" className="request-badge" onClick={() => setView(view === 'queue' ? 'art' : 'queue')} aria-label={canApproveRequests && requests.length ? `คิว มีคำขอรออนุมัติ ${requests.length} รายการ` : 'คิว'} aria-pressed={view === 'queue'}>
+          <ListMusic />{canApproveRequests && requests.length > 0 && <small>{requests.length}</small>}
+        </button>
       </div>
     </div>
   );

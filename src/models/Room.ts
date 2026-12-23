@@ -12,6 +12,12 @@ export interface IQueueItem {
   requestedNext?: boolean;
 }
 
+export interface ISongRequest extends IQueueItem {
+  queueItemId?: string;
+  requesterSocketId: string;
+  position: 'next' | 'end';
+}
+
 export interface IMember {
   socketId: string;
   nickname: string;
@@ -37,6 +43,7 @@ export interface IRoom extends Document {
   members: IMember[];
   displays: IDisplay[];
   queue: IQueueItem[];
+  pendingRequests: ISongRequest[];
   skipVotes: string[];
   currentIndex: number;
   isPlaying: boolean;
@@ -51,7 +58,7 @@ export interface IRoom extends Document {
   updatedAt: Date;
 }
 
-const QueueItemSchema = new Schema<IQueueItem>({
+const queueItemFields = {
   id: { type: String, required: true },
   videoId: { type: String, required: true },
   title: { type: String, required: true },
@@ -61,6 +68,14 @@ const QueueItemSchema = new Schema<IQueueItem>({
   addedBy: { type: String, required: true },
   addedAt: { type: Date, default: Date.now },
   requestedNext: { type: Boolean, default: false },
+};
+
+const QueueItemSchema = new Schema<IQueueItem>(queueItemFields);
+const SongRequestSchema = new Schema<ISongRequest>({
+  ...queueItemFields,
+  queueItemId: { type: String, default: undefined },
+  requesterSocketId: { type: String, required: true },
+  position: { type: String, enum: ['next', 'end'], default: 'next' },
 });
 
 const MemberSchema = new Schema<IMember>({
@@ -89,6 +104,7 @@ const RoomSchema = new Schema<IRoom>(
     members: { type: [MemberSchema], default: [] },
     displays: { type: [DisplaySchema], default: [] },
     queue: { type: [QueueItemSchema], default: [] },
+    pendingRequests: { type: [SongRequestSchema], default: [] },
     skipVotes: { type: [String], default: [] },
     currentIndex: { type: Number, default: -1 },
     isPlaying: { type: Boolean, default: false },

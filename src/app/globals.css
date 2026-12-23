@@ -690,6 +690,20 @@ html:not([data-seen]) .page-in{animation-delay:2.2s}
 .shelf h3{margin:0 0 8px}.shelf>div{display:flex;gap:12px;margin-bottom:18px}.shelf button{flex:0 0 140px;background:none;border:0;color:inherit;text-align:left;cursor:pointer}.shelf img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:12px}.shelf span{display:block;font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .q-card{display:flex;flex-shrink:0;align-items:center;gap:12px;padding:8px;margin-bottom:8px;border:1px solid #ffffff24;border-radius:14px;background:#ffffff12;text-align:left;animation:rise .5s both}
 .q-card img{width:56px;height:56px;border-radius:9px;object-fit:cover}.q-card span{min-width:0}.q-card b,.q-card small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.q-card span{flex:1}
+.song-requests{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid #ffffff24;border-radius:14px;background:#ffffff0c}
+.song-requests h3{font-size:15px;margin:0}
+.song-request-row{display:flex;align-items:center;gap:8px;min-width:0}
+.song-request-row img{width:48px;height:40px;object-fit:cover;border-radius:7px;flex:none}
+.song-request-row span{flex:1;min-width:0}
+.song-request-row b,.song-request-row small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.song-request-row small{opacity:.7;font-size:12px}
+.song-request-row button{flex:none}
+.np .np-queue-actions button,.np .queue-request-button{display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid #ffffff30;border-radius:12px;background:#ffffff15;padding:0 12px}
+.np .np-queue-actions{display:flex;justify-content:flex-end;margin-bottom:8px}
+.np .queue-request-button{padding:0 9px;flex:none}
+.request-badge{position:relative}
+.request-badge small{position:absolute;top:0;right:0;min-width:17px;height:17px;padding:0 4px;border-radius:20px;background:#ff2d55;color:white;opacity:1;font-size:10px;line-height:17px;font-weight:700;text-align:center}
 @keyframes rise{from{opacity:0;transform:translateY(22px)}}
 .np{animation:sheet .45s cubic-bezier(.2,.9,.3,1)}@keyframes sheet{from{transform:translateY(100%)}}
 .so,.np-body>img,.ytm-main>div{animation:rise .4s ease-out}

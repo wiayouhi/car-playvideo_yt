@@ -3,9 +3,9 @@ import { Server as NetServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { NextApiRequest, NextApiResponse } from 'next';
 import connectDB from '@/lib/mongodb';
-import Room, { type IQueueItem } from '@/models/Room';
+import Room, { type IQueueItem, type ISongRequest } from '@/models/Room';
 import { findAutoplayCandidate } from '@/lib/ytsearch';
-import { jumpToQueueTrack, nextRequestPosition, queueSnapshotFilter } from '@/lib/queueOrder';
+import { jumpToQueueTrack, moveQueuedTrackNext, nextRequestPosition, queueSnapshotFilter } from '@/lib/queueOrder';
 import { nanoid } from 'nanoid';
 
 export type NextApiResponseServerIO = NextApiResponse & {
@@ -24,19 +24,71 @@ export const config = {
 
 const trackEndedCooldown = new Map<string, number>();
 
-async function insertNextRequest(roomId: string, item: IQueueItem) {
+async function insertNextRequest(roomId: string, item: IQueueItem, options: { queueItemId?: string; pendingId?: string } = {}) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const room = await Room.findOne({ roomId });
     if (!room) return null;
+    const filter = {
+      ...queueSnapshotFilter(room),
+      ...(options.pendingId ? { 'pendingRequests.id': options.pendingId } : {}),
+    };
+    const removePending = options.pendingId ? { $pull: { pendingRequests: { id: options.pendingId } } } : {};
+    if (options.queueItemId) {
+      const queue = moveQueuedTrackNext(room.toObject().queue as IQueueItem[], room.currentIndex, options.queueItemId);
+      if (!queue) return null;
+      const updated = await Room.findOneAndUpdate(
+        filter, { $set: { queue }, ...removePending }, { returnDocument: 'after' }
+      );
+      if (updated) return updated;
+      continue;
+    }
     const position = nextRequestPosition(room.queue, room.currentIndex);
     const updated = await Room.findOneAndUpdate(
-      queueSnapshotFilter(room),
-      { $push: { queue: { $each: [item], $position: position } } },
+      filter,
+      { $push: { queue: { $each: [item], $position: position } }, ...removePending },
       { returnDocument: 'after' }
     );
     if (updated) return updated;
   }
   return null;
+}
+
+async function startQueuedTrackIfIdle(room: InstanceType<typeof Room>, trackId: string) {
+  if (room.currentIndex !== -1) return { room, started: false };
+  const index = room.queue.findIndex((track: IQueueItem) => track.id === trackId);
+  if (index < 0) return { room, started: false };
+  const started = await Room.findOneAndUpdate(
+    { roomId: room.roomId, currentIndex: -1, [`queue.${index}.id`]: trackId },
+    { $set: { currentIndex: index, isPlaying: true, skipVotes: [] } },
+    { returnDocument: 'after' }
+  );
+  const latest = started || await Room.findOne({ roomId: room.roomId }) || room;
+  return { room: latest, started: Boolean(started) };
+}
+
+function requestTrack(request: ISongRequest): IQueueItem {
+  return {
+    id: request.id,
+    videoId: request.videoId,
+    title: request.title,
+    thumbnail: request.thumbnail,
+    duration: request.duration,
+    channelTitle: request.channelTitle,
+    addedBy: request.addedBy,
+    addedAt: request.addedAt,
+    requestedNext: request.position !== 'end',
+  };
+}
+
+async function submitSongRequest(roomId: string, request: ISongRequest) {
+  return Room.findOneAndUpdate(
+    {
+      roomId,
+      ...(request.queueItemId ? { 'pendingRequests.queueItemId': { $ne: request.queueItemId } } : {}),
+    },
+    { $push: { pendingRequests: request } },
+    { returnDocument: 'after' }
+  );
 }
 
 function getNextDisplayNumber(displays: { displayNumber: number }[]): number {
@@ -212,6 +264,7 @@ export default async function SocketHandler(
   };
 
   io.on('connection', (socket) => {
+    const connectionId = socket.id;
     guardSocket(socket);
     // Join Room with strict Host impersonation protection
     socket.on('join-room', async ({ roomId, nickname, isCarView, hostSecret }) => {
@@ -354,6 +407,19 @@ export default async function SocketHandler(
           return;
         }
 
+        if (!verifyHostOrMod(room, socket.id, hostSecret || item?.hostSecret)) {
+          const member = room.members.find((m: { socketId: string }) => m.socketId === socket.id);
+          const request: ISongRequest = {
+            ...queueItem, addedBy: member?.nickname || queueItem.addedBy, requesterSocketId: socket.id,
+            position: position === 'next' ? 'next' : 'end',
+          };
+          const updated = await submitSongRequest(room.roomId, request);
+          if (!updated) return;
+          io.to(room.roomId).emit('room-update', { room: sanitizeRoom(updated) });
+          socket.emit('toast-notify', { title: 'ส่งคำขอเพลงแล้ว', subtitle: 'รอแอดมินหรือผู้ดูแลอนุมัติ' });
+          return;
+        }
+
         let updatedRoom = position === 'next'
           ? await insertNextRequest(room.roomId, queueItem)
           : await Room.findOneAndUpdate(
@@ -366,24 +432,8 @@ export default async function SocketHandler(
           return;
         }
 
-        let startedFirst = false;
-        if (updatedRoom.currentIndex === -1) {
-          const index = updatedRoom.queue.findIndex((track: IQueueItem) => track.id === queueItem.id);
-          if (index >= 0) {
-            const started = await Room.findOneAndUpdate(
-              { roomId: room.roomId, currentIndex: -1, [`queue.${index}.id`]: queueItem.id },
-              { $set: { currentIndex: index, isPlaying: true, skipVotes: [] } },
-              { returnDocument: 'after' }
-            );
-            if (started) {
-              updatedRoom = started;
-              startedFirst = true;
-            } else {
-              const latest = await Room.findOne({ roomId: room.roomId });
-              if (latest) updatedRoom = latest;
-            }
-          }
-        }
+        const activation = await startQueuedTrackIfIdle(updatedRoom, queueItem.id);
+        updatedRoom = activation.room;
 
         io.to(updatedRoom.roomId).emit('room-update', { room: sanitizeRoom(updatedRoom) });
         io.to(updatedRoom.roomId).emit('song-added', {
@@ -394,16 +444,122 @@ export default async function SocketHandler(
           position: updatedRoom.queue.length,
         });
 
-        if (startedFirst) {
-            io.to(updatedRoom.roomId).emit('force-play', { index: updatedRoom.currentIndex, videoId: queueItem.videoId });
+        if (activation.started) {
+          io.to(updatedRoom.roomId).emit('force-play', { index: updatedRoom.currentIndex, videoId: queueItem.videoId });
         }
       } catch (err) {
         console.error('add-to-queue error:', err);
       }
     });
 
+    socket.on('request-queue-next', async ({ roomId, itemId, hostSecret }) => {
+      try {
+        if (!roomId || typeof itemId !== 'string') return;
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room) return;
+        const canApprove = verifyHostOrMod(room, socket.id, hostSecret);
+        if ((room.lockQueue || room.locked) && !canApprove) {
+          socket.emit('error', { message: 'แอดมินล็อกคิวเพลงชั่วคราว' });
+          return;
+        }
+        const index = room.queue.findIndex((track: IQueueItem) => track.id === itemId);
+        if (room.currentIndex < 0 || index <= room.currentIndex) {
+          socket.emit('error', { message: 'เพลงนี้ไม่ได้อยู่ในคิวถัดไปแล้ว' });
+          return;
+        }
+        const track = room.queue[index];
+        if (canApprove) {
+          const updated = await insertNextRequest(room.roomId, track, { queueItemId: itemId });
+          if (!updated) {
+            socket.emit('error', { message: 'คิวเปลี่ยนไปแล้ว กรุณาลองอีกครั้ง' });
+            return;
+          }
+          io.to(room.roomId).emit('room-update', { room: sanitizeRoom(updated) });
+          return;
+        }
+        const member = room.members.find((m: { socketId: string }) => m.socketId === socket.id);
+        const request: ISongRequest = {
+          id: nanoid(), videoId: track.videoId, title: track.title, thumbnail: track.thumbnail,
+          duration: track.duration, channelTitle: track.channelTitle,
+          addedBy: member?.nickname || 'ผู้ฟัง', addedAt: new Date(), requestedNext: true,
+          queueItemId: itemId, requesterSocketId: socket.id, position: 'next',
+        };
+        const updated = await submitSongRequest(room.roomId, request);
+        if (!updated) {
+          socket.emit('error', { message: 'มีคำขอเพลงนี้รออนุมัติอยู่แล้ว' });
+          return;
+        }
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(updated) });
+        socket.emit('toast-notify', { title: 'ส่งคำขอเล่นถัดไปแล้ว', subtitle: 'รอแอดมินหรือผู้ดูแลอนุมัติ' });
+      } catch (err) {
+        console.error('request-queue-next error:', err);
+      }
+    });
+
+    socket.on('decide-song-request', async ({ roomId, requestId, approved, hostSecret }) => {
+      try {
+        if (!roomId || typeof requestId !== 'string' || typeof approved !== 'boolean') return;
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        const request = room.pendingRequests.find((r: ISongRequest) => r.id === requestId) as ISongRequest | undefined;
+        if (!request) return;
+        if (!approved) {
+          const updated = await Room.findOneAndUpdate(
+            { roomId: room.roomId, 'pendingRequests.id': requestId },
+            { $pull: { pendingRequests: { id: requestId } } },
+            { returnDocument: 'after' }
+          );
+          if (!updated) return;
+          io.to(room.roomId).emit('room-update', { room: sanitizeRoom(updated) });
+          io.to(request.requesterSocketId).emit('toast-notify', { title: 'คำขอเพลงไม่ได้รับอนุมัติ', subtitle: request.title });
+          return;
+        }
+        if (request.queueItemId && (
+          room.currentIndex < 0 || room.queue.findIndex((track: IQueueItem) => track.id === request.queueItemId) <= room.currentIndex
+        )) {
+          const expired = await Room.findOneAndUpdate(
+            { roomId: room.roomId, 'pendingRequests.id': requestId },
+            { $pull: { pendingRequests: { id: requestId } } },
+            { returnDocument: 'after' }
+          );
+          if (expired) {
+            io.to(room.roomId).emit('room-update', { room: sanitizeRoom(expired) });
+            io.to(request.requesterSocketId).emit('toast-notify', { title: 'คำขอหมดอายุแล้ว', subtitle: request.title });
+          }
+          return;
+        }
+        const track = requestTrack(request);
+        const updated = request.position === 'end' && !request.queueItemId
+          ? await Room.findOneAndUpdate(
+              { roomId: room.roomId, 'pendingRequests.id': requestId },
+              { $push: { queue: track }, $pull: { pendingRequests: { id: requestId } } },
+              { returnDocument: 'after' }
+            )
+          : await insertNextRequest(room.roomId, track, { queueItemId: request.queueItemId, pendingId: requestId });
+        if (!updated) {
+          socket.emit('error', { message: 'คิวเปลี่ยนไปแล้ว กรุณาตรวจสอบคำขออีกครั้ง' });
+          return;
+        }
+        const activation = await startQueuedTrackIfIdle(updated, request.id);
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(activation.room) });
+        if (!request.queueItemId) {
+          io.to(room.roomId).emit('song-added', {
+            title: request.title, thumbnail: request.thumbnail, channelTitle: request.channelTitle, addedBy: request.addedBy,
+          });
+        }
+        if (activation.started) {
+          io.to(room.roomId).emit('force-play', { index: activation.room.currentIndex, videoId: request.videoId });
+        }
+        io.to(request.requesterSocketId).emit('toast-notify', { title: 'คำขอเพลงได้รับอนุมัติแล้ว', subtitle: request.title });
+      } catch (err) {
+        console.error('decide-song-request error:', err);
+      }
+    });
+
     // Bulk import playlist to queue
-    socket.on('add-playlist-to-queue', async ({ roomId, items, addedBy, playlistTitle }) => {
+    socket.on('add-playlist-to-queue', async ({ roomId, items, addedBy, playlistTitle, hostSecret }) => {
       try {
         if (!roomId || !Array.isArray(items) || items.length === 0) return;
         await connectDB();
@@ -419,8 +575,31 @@ export default async function SocketHandler(
           addedAt: new Date(),
         }));
 
+        const existing = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!existing) return;
+        const canApprove = verifyHostOrMod(existing, socket.id, hostSecret);
+        if (!canApprove) {
+          if (existing.lockQueue || existing.locked) {
+            socket.emit('error', { message: 'แอดมินล็อกคิวเพลงชั่วคราว' });
+            return;
+          }
+          const member = existing.members.find((m: { socketId: string }) => m.socketId === socket.id);
+          const requests = queueItems.map((item) => ({
+            ...item, addedBy: member?.nickname || addedBy || 'ผู้ฟัง',
+            requesterSocketId: socket.id, position: 'end' as const,
+          }));
+          const updated = await Room.findOneAndUpdate(
+            { roomId: existing.roomId },
+            { $push: { pendingRequests: { $each: requests } } },
+            { returnDocument: 'after' }
+          );
+          if (!updated) return;
+          io.to(existing.roomId).emit('room-update', { room: sanitizeRoom(updated) });
+          socket.emit('toast-notify', { title: `ส่งคำขอ ${requests.length} เพลงแล้ว`, subtitle: 'รอแอดมินหรือผู้ดูแลอนุมัติ' });
+          return;
+        }
         const room = await Room.findOneAndUpdate(
-          { roomId: String(roomId).trim().toUpperCase() },
+          { roomId: existing.roomId },
           { $push: { queue: { $each: queueItems } } },
           { new: true }
         );
@@ -947,13 +1126,15 @@ export default async function SocketHandler(
       try {
         await connectDB();
         const rooms = await Room.find({
-          $or: [{ 'members.socketId': socket.id }, { 'displays.socketId': socket.id }],
-        });
+          $or: [{ 'members.socketId': connectionId }, { 'displays.socketId': connectionId }],
+        }, 'roomId');
         for (const room of rooms) {
-          room.members = (room.members || []).filter((m: { socketId: string }) => m.socketId !== socket.id);
-          room.displays = (room.displays || []).filter((d: { socketId: string }) => d.socketId !== socket.id);
-          await room.save();
-          io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+          const updated = await Room.findOneAndUpdate(
+            { roomId: room.roomId },
+            { $pull: { members: { socketId: connectionId }, displays: { socketId: connectionId } } },
+            { returnDocument: 'after' }
+          );
+          if (updated) io.to(room.roomId).emit('room-update', { room: sanitizeRoom(updated) });
         }
       } catch (err) {
         console.error('disconnect error:', err);

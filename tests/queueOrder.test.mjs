@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { jumpToQueueTrack, nextRequestPosition } from '../src/lib/queueOrder.ts';
+import { jumpToQueueTrack, moveQueuedTrackNext, nextRequestPosition } from '../src/lib/queueOrder.ts';
 
 const tracks = (...ids) => ids.map((id) => ({ id }));
 
@@ -42,4 +42,14 @@ test('next requests follow existing next requests in arrival order', () => {
   assert.equal(nextRequestPosition(queue, 1), 3);
   assert.equal(nextRequestPosition(queue, -1), 4);
   assert.equal(nextRequestPosition([], -1), 0);
+});
+
+test('moving an existing song next keeps every other song in order', () => {
+  const queue = [{ id: 'played' }, { id: 'current' }, { id: 'priority', requestedNext: true }, { id: 'other' }, { id: 'chosen' }];
+  const moved = moveQueuedTrackNext(queue, 1, 'chosen');
+  assert.deepEqual(moved.map((track) => track.id), ['played', 'current', 'priority', 'chosen', 'other']);
+  assert.equal(moved[3].requestedNext, true);
+  assert.equal(queue[4].requestedNext, undefined);
+  assert.equal(moveQueuedTrackNext(queue, 1, 'played'), null);
+  assert.equal(moveQueuedTrackNext(queue, 1, 'missing'), null);
 });
