@@ -82,6 +82,7 @@ interface RoomData {
   currentIndex: number;
   isPlaying: boolean;
   standbyMode?: boolean;
+  voteEnabled?: boolean;
   standbyMessage?: string;
 }
 
@@ -119,6 +120,7 @@ export default function MonitorDisplayPage() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [trackTransition, setTrackTransition] = useState<TrackTransition | null>(null);
   const [showQueue, setShowQueue] = useState(true);
+  const [hiddenVotes, setHiddenVotes] = useState('');
   const [showQR, setShowQR] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -583,7 +585,8 @@ export default function MonitorDisplayPage() {
 
         <div style={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: '3px', padding: '4px', borderRadius: '999px', background: 'rgba(12,13,20,0.78)', border: '1px solid rgba(255,255,255,0.18)', backdropFilter: 'blur(20px)' }}>
           <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={() => setShareOpen(true)} title="แชร์ห้อง"><Share2 size={16} /></button>
-          <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={() => getSocket().emit('skip-track', { roomId, fromDisplay: true })} title="ข้ามเพลง"><SkipForward size={16} /></button>
+          <button type="button" className={`vote-switch ${room?.voteEnabled === false ? '' : 'on'}`} aria-pressed={room?.voteEnabled !== false} onClick={() => getSocket().emit('toggle-vote', { roomId, fromDisplay: true, enabled: room?.voteEnabled === false })}><i />โหวต{room?.voteEnabled === false ? 'ปิด' : 'เปิด'}</button>
+          <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={() => getSocket().emit('vote-skip', { roomId, voter: displayLabel })} title="ข้ามเพลง"><SkipForward size={16} /></button>
           <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={() => setShowQR((v) => !v)} title="QR Code"><QrCode size={16} /></button>
           <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={() => setShowQueue((v) => !v)} title="ซ่อน/แสดงคิว">{showQueue ? <EyeOff size={16} /> : <Eye size={16} />}</button>
           <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={toggleFullscreen} title="เต็มจอ">{isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
@@ -609,7 +612,7 @@ export default function MonitorDisplayPage() {
             </button>
           )}
 
-          <BreakScreen on={Boolean(room?.standbyMode)} clock={clockStr || '--:--'} message={room?.standbyMessage || 'แวะพักสักครู่ เดี๋ยวกลับมาฟังกันต่อ'} queue={upcomingTracks} />
+          <BreakScreen roomId={roomId} on={Boolean(room?.standbyMode)} clock={clockStr || '--:--'} message={room?.standbyMessage || 'แวะพักสักครู่ เดี๋ยวกลับมาฟังกันต่อ'} queue={upcomingTracks} />
 
           {/* Friendly Embed Error + Open Original YouTube Link */}
           {playerError && (
@@ -629,7 +632,7 @@ export default function MonitorDisplayPage() {
                 <button type="button" className="btn btn-secondary" onClick={handleFindPlayableAlt} disabled={findingAlt}>
                   <Search size={15} /> {findingAlt ? 'กำลังค้นหา...' : 'ค้นหาเวอร์ชันที่ฝังได้'}
                 </button>
-                <button type="button" className="btn btn-red" onClick={() => getSocket().emit('skip-track', { roomId, fromDisplay: true })}>
+                <button type="button" className="btn btn-red" onClick={() => getSocket().emit('vote-skip', { roomId, voter: displayLabel })}>
                   <SkipForward size={15} /> ข้ามเพลง
                 </button>
               </div>
@@ -664,8 +667,9 @@ export default function MonitorDisplayPage() {
           )}
 
           {/* Vote-Skip Badge */}
-          {skipVotes.length > 0 && currentTrack && (
+          {skipVotes.length > 0 && currentTrack && hiddenVotes !== skipVotes.join() && (
             <div style={{ position: 'absolute', top: '72px', right: '18px', zIndex: 50, display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 18px', borderRadius: '999px', background: 'rgba(255,214,10,0.22)', border: '1px solid rgba(255,214,10,0.55)', backdropFilter: 'blur(18px)', color: '#fff3b0', fontSize: '15px', fontWeight: 700 }}>
+              <button type="button" aria-label="ปิด" onClick={() => setHiddenVotes(skipVotes.join())} style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', fontSize: 20 }}>×</button>
               <Vote size={18} /> โหวตข้าม {skipVotes.length}/{skipThreshold}
             </div>
           )}
@@ -680,6 +684,7 @@ export default function MonitorDisplayPage() {
             ))}
           </div>
 
+          
           <VoteBurst count={room?.skipVotes?.length || 0} />
           <Island note={notif} leaving={notifLeaving} />
 

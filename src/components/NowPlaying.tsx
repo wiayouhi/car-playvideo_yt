@@ -4,19 +4,39 @@ import { ChevronDown, ListMusic, MessageSquareQuote, Pause, Play, SkipForward } 
 import { getSocket } from '@/lib/socket';
 
 type Track = { title: string; thumbnail: string; addedBy?: string; channelTitle?: string };
-type Props = { track: Track; next: Track[]; playing: boolean; onClose: () => void; onToggle?: () => void; onSkip: () => void; onMenu: (m: 'feed' | 'search' | 'playlist') => void };
+type Props = { track: Track; next: Track[]; playing: boolean; onClose: () => void; onToggle?: () => void; onSkip: () => void; roomName: string; onMenu: (m: 'feed' | 'search' | 'playlist') => void };
 
-// ใช้เวลารายคำจริงถ้ามีในไฟล์ ไม่มีก็ประมาณตามความยาวคำ
-function words(l: { at: number; text: string; raw: string }, span: number) {
-  const tagged = [...l.raw.matchAll(/<(\d+):([\d.]+)>([^<]*)/g)];
-  if (tagged.length) return tagged.map((m) => ({ text: m[3], at: Math.max(0, +m[1] * 60 + +m[2] - l.at) }));
-  const parts = Array.from(new Intl.Segmenter('th', { granularity: 'word' }).segment(l.text), (s) => s.segment);
-  let done = 0;
-  const dur = Math.min(span, l.text.length * 0.18 + 0.5);
-  return parts.map((text) => { const at = (done / l.text.length) * dur; done += text.length; return { text, at }; });
+// ระบายสีต่อเนื่องทั้งบรรทัด ถ้ามีเวลารายคำจะหยุดรอตามจริง
+function Fill({ text, raw, at, span, time, playing }: { text: string; raw: string; at: number; span: number; time: number; playing: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const anim = useRef<Animation | null>(null);
+  useEffect(() => {
+    const tags = [...raw.matchAll(/<(\d+):([\d.]+)>([^<]*)/g)];
+    const last = tags.length ? +tags[tags.length - 1][1] * 60 + +tags[tags.length - 1][2] - at + 0.6 : 0;
+    const dur = Math.max(0.5, last || Math.min(span * 0.95, text.length * 0.35 + 1));
+    const total = tags.reduce((n, m) => n + m[3].length, 0) || 1;
+    let done = 0;
+    const frames = tags.map((m) => {
+      const f = { offset: Math.min(1, Math.max(0, (+m[1] * 60 + +m[2] - at) / dur)), backgroundPositionX: `${100 - (done / total) * 100}%` };
+      done += m[3].length;
+      return f;
+    });
+    anim.current = ref.current!.animate(
+      [{ offset: 0, backgroundPositionX: '100%' }, ...frames, { offset: 1, backgroundPositionX: '0%' }],
+      { duration: dur * 1000, fill: 'both' });
+    return () => anim.current?.cancel();
+  }, [text, raw, at, span]);
+  useEffect(() => {
+    const a = anim.current;
+    if (!a) return;
+    const want = (time - at) * 1000;
+    if (Math.abs(Number(a.currentTime) - want) > 600) a.currentTime = want;
+    if (playing) a.play(); else a.pause();
+  }, [time, playing, at]);
+  return <span ref={ref} className="fill">{text}</span>;
 }
 
-export default function NowPlaying({ track, next, playing, onClose, onToggle, onSkip, onMenu }: Props) {
+export default function NowPlaying({ track, next, playing, onClose, onToggle, onSkip, onMenu, roomName }: Props) {
   const [view, setView] = useState<'art' | 'lyrics' | 'queue'>('art');
   const [lyr, setLyr] = useState<{ synced: string; plain: string } | null>(null);
   const [time, setTime] = useState<number | null>(null);
@@ -53,9 +73,21 @@ export default function NowPlaying({ track, next, playing, onClose, onToggle, on
     return m ? [{ at: +m[1] * 60 + +m[2], text: m[3].replace(/<[\d:.]+>/g, '').trim(), raw: m[3] }] : [];
   });
   if (lines.length && lines[0].at > 5) lines.unshift({ at: 0, text: '', raw: '' });
+  // นักร้องคู่ (เมื่อไฟล์ระบุ), เสียงประสานในวงเล็บ และท่อนที่ร้องซ้ำ
+  let side = '';
+  const duet = lines.map((l) => {
+    const m = l.text.match(/^(ชาย|หญิง|M|F|v1|v2)\s*[:：]\s*/i);
+    if (m) side = /หญิง|f|v2/i.test(m[1]) ? 'right' : '';
+    const text = m ? l.text.slice(m[0].length) : l.text;
+    const back = (text.match(/[(（][^)）]*[)）]/g) || []).join(' ');
+    const main = text.replace(/[(（][^)）]*[)）]/g, '').trim();
+    return { ...l, side, text, main: main || text, back: main ? back : '' };
+  });
   const cur = time === null ? -1 : lines.filter((l) => l.at <= time).length - 1;
   useEffect(() => { const b = body.current, el = active.current;
     if (b && el) b.scrollTo({ top: el.offsetTop - b.clientHeight / 3, behavior: 'smooth' }); }, [cur, view]);
+
+  const hook = cur >= 0 && duet[cur].main.length > 5 && duet.filter((l) => l.main === duet[cur].main).length > 1;
 
   return (
     <div className={`np ${closing ? 'bye' : ''}`}
@@ -73,6 +105,8 @@ export default function NowPlaying({ track, next, playing, onClose, onToggle, on
         else if (top && dy > 110 && dy > Math.abs(dx) * 1.5) leave(onClose);
       }}>
       <div className="np-bg" style={{ backgroundImage: `url(${track.thumbnail})` }} />
+      <div className={`hookfx ${hook ? 'on' : ''}`} />
+      <small className="np-room">กำลังเล่นในห้อง {roomName}</small>
       <div className="np-top">
         <button type="button" onClick={() => leave(onClose)} aria-label="ปิด"><ChevronDown size={28} /></button>
         <button type="button" onClick={() => leave(() => onMenu('feed'))}>หน้าแรก</button>
@@ -91,12 +125,15 @@ export default function NowPlaying({ track, next, playing, onClose, onToggle, on
         ) : !lyr ? <p>กำลังหาเนื้อเพลง...</p> : lines.length ? (
           <>
             {time === null && <small>เปิดจอภาพเพื่อให้เนื้อเพลงเลื่อนตามเพลง</small>}
-            {lines.map((l, i) => (
-              <button type="button" key={i} ref={i === cur ? active : undefined} className={`np-line ${i === cur ? 'on' : ''} ${l.text ? '' : 'gap'}`} style={{ animationDelay: `${Math.min(i, 8) * 60}ms` }}
+            {duet.map((l, i) => (
+              <button type="button" key={i} ref={i === cur ? active : undefined} className={`np-line ${l.side} ${i === cur ? 'on' : ''} ${l.text ? '' : 'gap'}`} style={{ animationDelay: `${Math.min(i, 8) * 60}ms` }}
                 onClick={() => { if (time === null) return; const d = l.at - time; offset.current += d; setTime(l.at); }}>
-                {l.text ? words(l, (lines[i + 1]?.at ?? l.at + 5) - l.at).map((w, k) => (
-                  <span key={k} className="w" style={i === cur ? { animationDelay: `${w.at}s`, animationPlayState: playing ? 'running' : 'paused' } : undefined}>{w.text}</span>
-                )) : <span className="np-dots"><i /><i /><i /></span>}
+                {l.text ? (
+                  <>
+                    {i === cur ? <Fill text={l.main} raw={l.back ? '' : l.raw} at={l.at} span={(lines[i + 1]?.at ?? l.at + 6) - l.at} time={time!} playing={playing} /> : l.main}
+                    {l.back && <em>{l.back}</em>}
+                  </>
+                ) : <span className="np-dots"><i /><i /><i /></span>}
               </button>
             ))}
           </>

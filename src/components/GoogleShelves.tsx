@@ -23,7 +23,7 @@ export default function GoogleShelves<T extends Item>({ onAdd }: { onAdd: (t: T)
       <div style={{ overflowX: 'auto' }}>
         {s.items.slice(0, 20).map((t, i) => (
           // eslint-disable-next-line @next/next/no-img-element
-          <button type="button" key={t.videoId + i} onClick={() => onAdd(t)}><img src={t.thumbnail} alt="" loading="lazy" /><span>{t.title}</span></button>
+          <button type="button" key={t.videoId + i} onClick={() => onAdd(t)}><img loading="lazy" decoding="async" src={t.thumbnail} alt="" /><span>{t.title}</span></button>
         ))}
       </div>
     </section>

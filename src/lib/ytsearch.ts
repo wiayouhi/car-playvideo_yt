@@ -126,7 +126,7 @@ export async function searchYouTubeUnlimited(query: string, limit = 14, page = 1
   if (cached) return cached;
 
   try {
-    const result = await ytSearch({ query: cleanQuery, pageStart: (page - 1) * 3 + 1, pageEnd: page * 3 } as unknown as string);
+    const result = await ytSearch({ query: cleanQuery, pageStart: page, pageEnd: page } as unknown as string);
     const videos: VideoResult[] = (result.videos || [])
       .filter((v) => v && v.videoId && v.title)
       .slice(0, limit)

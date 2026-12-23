@@ -72,6 +72,9 @@ function verifyHostOrMod(
 }
 
 /** Strip sensitive fields before broadcasting room state to clients */
+// เนื้อหาหน้าพักเก็บในหน่วยความจำของเซิร์ฟเวอร์
+const breakContent = new Map<string, unknown>();
+
 function sanitizeRoom(roomDoc: { toObject: () => Record<string, unknown> }) {
   const obj = roomDoc.toObject();
   delete obj.password;
@@ -471,12 +474,66 @@ export default async function SocketHandler(
     });
 
     // Vote to skip (any member)
+    socket.on('clear-votes', async ({ roomId, hostSecret }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        room.skipVotes = [];
+        await room.save();
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+      } catch (err) {
+        console.error('clear-votes error:', err);
+      }
+    });
+
+    socket.on('set-break', async ({ roomId, hostSecret, mode, photo, messages }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        const content = {
+          mode: ['auto', 'message', 'queue', 'photo'].includes(mode) ? mode : 'auto',
+          photo: typeof photo === 'string' && photo.startsWith('data:image/jpeg') && photo.length < 900000 ? photo : '',
+          messages: (Array.isArray(messages) ? messages : []).map((m) => String(m).trim().slice(0, 80)).filter(Boolean).slice(0, 10),
+        };
+        breakContent.set(room.roomId, content);
+        io.to(room.roomId).emit('break-content', content);
+      } catch (err) {
+        console.error('set-break error:', err);
+      }
+    });
+
+    socket.on('get-break', ({ roomId }) => {
+      const content = breakContent.get(String(roomId).trim().toUpperCase());
+      if (content) socket.emit('break-content', content);
+    });
+
+    socket.on('toggle-vote', async ({ roomId, hostSecret, enabled, fromDisplay }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || (!fromDisplay && !verifyHostOrMod(room, socket.id, hostSecret))) return;
+        room.voteEnabled = Boolean(enabled);
+        if (!room.voteEnabled) room.skipVotes = [];
+        await room.save();
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+        io.to(room.roomId).emit('toast-notify', { type: 'vote', title: enabled ? 'เปิดการโหวตข้ามแล้ว' : 'ปิดการโหวตข้ามแล้ว' });
+      } catch (err) {
+        console.error('toggle-vote error:', err);
+      }
+    });
+
     socket.on('vote-skip', async ({ roomId, voter }) => {
       try {
         if (!roomId || !voter) return;
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room || room.currentIndex < 0 || room.queue.length === 0) return;
+        if (room.voteEnabled === false) {
+          socket.emit('error', { message: 'ห้องนี้ปิดการโหวตอยู่' });
+          return;
+        }
 
         if (!Array.isArray(room.skipVotes)) room.skipVotes = [];
         // Use socket.id-bound key or unique voter name
@@ -488,22 +545,10 @@ export default async function SocketHandler(
           room.skipVotes.push(voterKey);
         }
 
-        const threshold = getSkipThreshold(room.members.length);
-        if (room.skipVotes.length >= threshold) {
-          io.to(room.roomId).emit('toast-notify', {
-            type: 'skip',
-            title: 'โหวตข้ามเพลงสำเร็จ!',
-            subtitle: `กำลังเปลี่ยนไปเพลงถัดไป (${room.skipVotes.length}/${threshold})`,
-          });
-          await advanceToNextTrack(room, 'vote-skip');
-        } else {
-          await room.save();
-          io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
-          io.to(room.roomId).emit('toast-notify', {
-            type: 'vote',
-            title: `${voterKey} โหวตข้ามเพลง`,
-            subtitle: `คะแนน ${room.skipVotes.length}/${threshold}`,
-          });
+        await room.save();
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+        if (room.skipVotes.includes(voterKey)) {
+          io.to(room.roomId).emit('toast-notify', { type: 'vote', title: `${voterKey} ขอข้ามเพลง`, subtitle: 'รอแอดมินอนุมัติ' });
         }
       } catch (err) {
         console.error('vote-skip error:', err);
@@ -511,12 +556,12 @@ export default async function SocketHandler(
     });
 
     // Force Skip (verified Host/Mod or Display)
-    socket.on('skip-track', async ({ roomId, hostSecret, fromDisplay }) => {
+    socket.on('skip-track', async ({ roomId, hostSecret }) => {
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room) return;
-        if (!fromDisplay && !verifyHostOrMod(room, socket.id, hostSecret)) {
+        if (!verifyHostOrMod(room, socket.id, hostSecret)) {
           socket.emit('error', { message: 'เฉพาะแอดมินหรือผู้ดูแลเท่านั้นที่ข้ามเพลงได้' });
           return;
         }

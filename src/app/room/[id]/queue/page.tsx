@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { MY_CATEGORIES, isFrequent, myFeed, recordPlayed, tasteSeeds } from '@/lib/played';
 import GoogleShelves from '@/components/GoogleShelves';
 import { LoadMore, PullRefresh } from '@/components/Scroll';
+import AdminBreak from '@/components/AdminBreak';
 import NowPlaying from '@/components/NowPlaying';
 import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
@@ -82,6 +83,7 @@ interface RoomData {
   skipVotes?: string[];
   currentIndex: number;
   isPlaying: boolean;
+  voteEnabled?: boolean;
   autoPlay: boolean;
   lockQueue?: boolean;
   standbyMode?: boolean;
@@ -621,7 +623,7 @@ export default function QueueRoomPage() {
 
         <PullRefresh onRefresh={refreshFeed} />
         {/* TAB 1: FEED + BUILT-IN SEARCH (exact YT Music style!) */}
-        {activeTab === 'feed' && (
+        {(activeTab === 'feed' || activeTab === 'now') && (
           <div className="animate-spring-up">
             <GoogleShelves onAdd={addToQueue} />
 
@@ -676,7 +678,7 @@ export default function QueueRoomPage() {
                   >
                     <div style={{ position: 'relative', minHeight: '170px', background: '#111' }}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={displayedGrid[0].thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+                      <img loading="lazy" decoding="async" src={displayedGrid[0].thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                       {displayedGrid[0].duration && (
                         <span style={{ position: 'absolute', bottom: '10px', right: '10px', padding: '3px 8px', borderRadius: '6px', background: 'rgba(0,0,0,0.75)', fontSize: '11.5px', fontWeight: 600 }}>
                           {displayedGrid[0].duration}
@@ -714,7 +716,7 @@ export default function QueueRoomPage() {
                           >
                             <div style={{ position: 'relative', aspectRatio: '16/10', width: '100%', background: '#111' }}>
                               {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={item.thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                              <img loading="lazy" decoding="async" src={item.thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                               <div style={{ position: 'absolute', bottom: '6px', right: '6px', width: '28px', height: '28px', borderRadius: '50%', background: added ? '#30d158' : 'rgba(0,0,0,0.72)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                                 {added ? <Check size={14} /> : <Plus size={15} />}
                               </div>
@@ -740,7 +742,7 @@ export default function QueueRoomPage() {
                           <div key={item.videoId} className="glass glass-hover" onClick={(e) => { if (!(e.target as HTMLElement).closest('button')) addToQueue(item); }} style={{ cursor: 'pointer', overflow: 'hidden', borderRadius: '16px', display: 'flex', flexDirection: 'column' }}>
                             <div style={{ position: 'relative', aspectRatio: '16/9', background: '#111' }}>
                               {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={item.thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                              <img loading="lazy" decoding="async" src={item.thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                               {item.duration && (
                                 <span style={{ position: 'absolute', bottom: '6px', right: '6px', padding: '2px 6px', borderRadius: '5px', background: 'rgba(0,0,0,0.78)', fontSize: '10.5px', fontWeight: 600 }}>
                                   {item.duration}
@@ -764,119 +766,6 @@ export default function QueueRoomPage() {
                 <LoadMore onMore={moreFeed} />
               </div>
             )}
-          </div>
-        )}
-
-        {/* TAB 2: NOW PLAYING + VOTE SKIP + EMOJI REACTIONS */}
-        {activeTab === 'now' && (
-          <div className="animate-spring-up" style={{ maxWidth: '680px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {currentTrack ? (
-              <div className="card" style={{ overflow: 'hidden', borderRadius: '16px' }}>
-                <div style={{ position: 'relative', aspectRatio: '16/9', background: '#000' }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={currentTrack.thumbnail} alt={currentTrack.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.9), transparent 55%)' }} />
-                  <div style={{ position: 'absolute', bottom: '14px', left: '16px', right: '16px' }}>
-                    <div style={{ display: 'flex', gap: '6px', marginBottom: '6px', flexWrap: 'wrap' }}>
-                      <span className="pill-badge pill-green">กำลังเล่น</span>
-                      <span className="pill-badge pill-red">ขอโดย: {currentTrack.addedBy}</span>
-                    </div>
-                    <h2 style={{ fontSize: '19px', fontWeight: 700, lineHeight: 1.3 }}>{currentTrack.title}</h2>
-                  </div>
-                </div>
-
-                <div style={{ padding: '14px 16px', display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  {canControl && (
-                    <>
-                      <button type="button" className="btn btn-white btn-sm" onClick={() => getSocket().emit('play-pause', { roomId, hostSecret, isPlaying: !room?.isPlaying })}>
-                        {room?.isPlaying ? <Pause size={15} /> : <Play size={15} />}
-                        {room?.isPlaying ? 'พักเล่น' : 'เล่นต่อ'}
-                      </button>
-                      <button type="button" className="btn btn-red btn-sm" onClick={() => getSocket().emit('skip-track', { roomId, hostSecret })}>
-                        <SkipForward size={15} /> ข้ามทันที
-                      </button>
-                    </>
-                  )}
-                  <button type="button" className={`btn btn-sm ${hasVoted ? 'btn-red' : 'btn-secondary'}`} onClick={() => getSocket().emit('vote-skip', { roomId, voter: nickname })}>
-                    <Vote size={15} /> โหวตข้าม ({skipVotes.length}/{skipThreshold})
-                  </button>
-                  {canControl && (
-                    <Link href={`/room/${roomId}/car`} className="btn btn-outline btn-sm" style={{ marginLeft: 'auto' }}>
-                      <Monitor size={14} /> เปิดจอภาพ
-                    </Link>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="card" style={{ padding: '44px 20px', textAlign: 'center' }}>
-                <p style={{ fontSize: '16px', fontWeight: 700, marginBottom: '8px' }}>ยังไม่มีเพลงในคิว</p>
-                <button type="button" className="btn btn-white" onClick={() => goTab(() => setActiveTab('feed'))}>ไปเลือกเพลงจากฟีด</button>
-              </div>
-            )}
-
-            {/* Emoji Reaction Bar */}
-            <div className="card" style={{ padding: '14px 16px' }}>
-              <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '10px' }}>ส่งหัวใจ / อิโมจิลอยขึ้นหน้าจอ</div>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {REACTION_EMOJIS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => sendReaction(emoji)}
-                    className="btn btn-secondary"
-                    style={{ width: '46px', height: '46px', padding: 0, fontSize: '21px', borderRadius: '12px' }}
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Unified Queue & Wait Time ETA Hub right inside Now Playing! */}
-            <div className="glass" style={{ padding: '16px 18px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
-                <div style={{ fontSize: '15px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '7px' }}>
-                  <ListMusic size={17} /> คิวเพลงทั้งหมด ({room?.queue.length || 0})
-                </div>
-                {room && room.queue.length > 0 && (
-                  <span className="pill-badge pill-cyan">
-                    เวลารวมในคิว {formatWaitTime(room.queue.slice(Math.max(0, room.currentIndex)).reduce((acc, q) => acc + parseDurationSec(q.duration), 0))}
-                  </span>
-                )}
-              </div>
-              {!room?.queue.length ? (
-                <div style={{ fontSize: '13px', color: 'var(--text-secondary)', textAlign: 'center', padding: '14px 0' }}>ยังไม่มีเพลงในคิว</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '7px', maxHeight: '340px', overflowY: 'auto' }}>
-                  {room.queue.map((item, idx) => {
-                    const isCurrent = idx === room.currentIndex;
-                    const waitSec = idx > room.currentIndex
-                      ? room.queue.slice(Math.max(0, room.currentIndex), idx).reduce((acc, q) => acc + parseDurationSec(q.duration), 0)
-                      : 0;
-                    return (
-                      <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 10px', borderRadius: '12px', background: isCurrent ? 'rgba(255,45,85,0.16)' : 'rgba(255,255,255,0.04)', border: isCurrent ? '1px solid rgba(255,45,85,0.45)' : '1px solid transparent' }}>
-                        <span style={{ width: '20px', textAlign: 'center', fontSize: '12px', fontWeight: 700, color: isCurrent ? '#ffb3c1' : 'var(--text-muted)' }}>
-                          {isCurrent ? '▶' : idx + 1}
-                        </span>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={item.thumbnail} alt="" style={{ width: '54px', height: '34px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }} />
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
-                          <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                            ขอโดย {item.addedBy} {idx > room.currentIndex ? `· รอ ${formatWaitTime(waitSec)}` : isCurrent ? '· กำลังเล่น' : '· เล่นแล้ว'}
-                          </div>
-                        </div>
-                        {canControl && !isCurrent && (
-                          <button type="button" className="btn-icon" style={{ width: '32px', height: '32px' }} title="เล่นทันที" onClick={() => getSocket().emit('jump-to-track', { roomId, hostSecret, index: idx })}>
-                            <Play size={14} />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
           </div>
         )}
 
@@ -917,7 +806,7 @@ export default function QueueRoomPage() {
                       {isCurrent ? '▶' : idx + 1}
                     </span>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={item.thumbnail} alt="" style={{ width: '68px', height: '42px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }} />
+                    <img loading="lazy" decoding="async" src={item.thumbnail} alt="" style={{ width: '68px', height: '42px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: '13.5px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
                       <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>ขอโดย {item.addedBy} {item.duration ? `· ${item.duration}` : ''}</div>
@@ -943,7 +832,8 @@ export default function QueueRoomPage() {
 
         {/* TAB 4: PER-USER GOOGLE YOUTUBE PLAYLIST SYNC */}
         {activeTab === 'playlist' && (
-          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+            {canControl && <button type="button" className={`vote-switch ${room?.voteEnabled === false ? '' : 'on'}`} aria-pressed={room?.voteEnabled !== false} onClick={() => getSocket().emit('toggle-vote', { roomId, hostSecret, enabled: room?.voteEnabled === false })}><i />โหวตข้าม: {room?.voteEnabled === false ? 'ปิด' : 'เปิด'}</button>}
             <button type="button" className="btn btn-secondary" onClick={() => setActiveTab('queue')}><ListMusic size={16} /> คิว ({room?.queue.length || 0})</button>
             <button type="button" className="btn btn-secondary" onClick={() => setActiveTab('admin')}><Shield size={16} /> {isHost ? 'แอดมิน' : 'สมาชิก'}</button>
           </div>
@@ -995,7 +885,7 @@ export default function QueueRoomPage() {
                     >
                       {pl.thumbnail ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={pl.thumbnail} alt="" style={{ width: '52px', height: '52px', borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }} />
+                        <img loading="lazy" decoding="async" src={pl.thumbnail} alt="" style={{ width: '52px', height: '52px', borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }} />
                       ) : (
                         <div style={{ width: '52px', height: '52px', borderRadius: '8px', background: 'rgba(255,255,255,0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                           <ListMusic size={20} />
@@ -1051,7 +941,7 @@ export default function QueueRoomPage() {
                       hidden={!`${item.title} ${item.channelTitle}`.toLowerCase().includes(filter.toLowerCase())}
                       className={`pick ${picked.has(idx) ? 'on' : ''}`} style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '6px 8px', borderRadius: '10px', background: 'rgba(255,255,255,0.05)' }}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={item.thumbnail} alt="" style={{ width: '56px', height: '34px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }} />
+                      <img loading="lazy" decoding="async" src={item.thumbnail} alt="" style={{ width: '56px', height: '34px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }} />
                       <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontSize: '13px', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
                         <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>{item.channelTitle}</div>
@@ -1069,6 +959,7 @@ export default function QueueRoomPage() {
           <QueueTools roomId={roomId} hostSecret={hostSecret} canManage={isHost} locked={(room as { locked?: boolean } | null)?.locked}
             queue={room?.queue || []} currentIndex={room?.currentIndex ?? -1} onAdd={addToQueue} />
         )}
+        {activeTab === 'admin' && canControl && <AdminBreak roomId={roomId} hostSecret={hostSecret} />}
         {activeTab === 'admin' && (
           <div className="animate-spring-up" style={{ maxWidth: '860px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
             <div className="card" style={{ padding: '20px', display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
@@ -1214,7 +1105,7 @@ export default function QueueRoomPage() {
           onClick={() => goTab(() => setActiveTab('now'))}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={currentTrack.thumbnail} alt="" style={{ width: '40px', height: '40px', borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }} />
+          <img loading="lazy" decoding="async" src={currentTrack.thumbnail} alt="" style={{ width: '40px', height: '40px', borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentTrack.title}</div>
             <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>ขอโดย {currentTrack.addedBy}</div>
@@ -1269,8 +1160,16 @@ export default function QueueRoomPage() {
           onClose={() => setActiveTab('feed')}
           onToggle={canControl ? () => getSocket().emit('play-pause', { roomId, hostSecret, isPlaying: !room?.isPlaying }) : undefined}
           onMenu={(m) => { if (m === 'search') { setActiveTab('feed'); setSearchOpen(true); } else setActiveTab(m); }}
+          roomName={`${room?.name || ''} (${roomId})`}
           onSkip={() => { if (canControl) getSocket().emit('skip-track', { roomId, hostSecret }); else getSocket().emit('vote-skip', { roomId, voter: nickname }); }}
         />
+      )}
+      {canControl && skipVotes.length > 0 && (
+        <div className="ask" role="alertdialog">
+          <span><b>ขอข้ามเพลง</b>{skipVotes.join(', ')}</span>
+          <button type="button" onClick={() => getSocket().emit('skip-track', { roomId, hostSecret })}>อนุมัติ</button>
+          <button type="button" onClick={() => getSocket().emit('clear-votes', { roomId, hostSecret })}>ปฏิเสธ</button>
+        </div>
       )}
       {searchOpen && <SearchOverlay<VideoItem> onClose={() => setSearchOpen(false)} onAdd={addToQueue} added={addedIds} />}
 

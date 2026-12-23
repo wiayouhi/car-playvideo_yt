@@ -7,13 +7,20 @@ import { addRecentSearch, getRecentSearches } from '@/lib/cookies';
 type Item = { videoId: string; title: string; thumbnail: string; channelTitle: string; duration?: string };
 const GENRES = ['เพลงไทยป๊อป', 'ลูกทุ่ง', 'เพลงร็อกไทย', 'ฮิปฮอปไทย', 'T-Pop', 'K-Pop', 'อินดี้ไทย', 'Lo-fi', 'EDM', 'เพลงสากลฮิต'];
 const covers: Record<string, string> = {};
+let queue: Promise<unknown> = Promise.resolve();
 const search = async (q: string, limit: number, page = 1) =>
   (await (await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}&limit=${limit}&page=${page}`)).json()).results || [];
 
 function Genre({ name, onPick }: { name: string; onPick: (s: string) => void }) {
-  const [img, setImg] = useState(covers[name]);
+  const [img, setImg] = useState(() => covers[name] || (typeof window === 'undefined' ? '' : localStorage.getItem('cover:' + name) || ''));
   useEffect(() => {
-    if (!img) search(name, 1).then((r) => r[0] && setImg((covers[name] = r[0].thumbnail))).catch(() => {});
+    let live = true;
+    if (!img) queue = queue.then(async () => {
+      if (!live) return;
+      const r = await search(name, 1);
+      if (r[0]) { localStorage.setItem('cover:' + name, (covers[name] = r[0].thumbnail)); setImg(r[0].thumbnail); }
+    }).catch(() => {});
+    return () => { live = false; };
   }, [name, img]);
   return (
     <button type="button" className="so-genre" onClick={() => onPick(name)} style={img ? { backgroundImage: `linear-gradient(transparent 30%,#000c),url(${img})` } : undefined}>{name}</button>
@@ -72,7 +79,7 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, added }:
     <div className={`so ${closing ? 'bye' : ''}`}>
       <form className="so-bar" onSubmit={(e) => { e.preventDefault(); run(q); }}>
         <button type="button" onClick={close} aria-label="กลับ"><ArrowLeft size={22} /></button>
-        <input type="search" ref={input} autoFocus value={q} onChange={(e) => reset(e.target.value)} placeholder="ค้นหาเพลง ศิลปิน หรือลิงก์ YouTube" enterKeyHint="search" />
+        <input type="search" ref={input} autoFocus value={q} onChange={(e) => reset(e.target.value)} placeholder="ค้นหาเพลง วิดีโอ หรือลิงก์ YouTube" enterKeyHint="search" />
         {q && <button type="button" onClick={() => { reset(''); input.current?.focus(); }} aria-label="ล้าง"><X size={20} /></button>}
       </form>
       {loading ? (
@@ -81,7 +88,7 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, added }:
         results.length ? <>{results.map((t) => (
           <button type="button" key={t.videoId} className="so-row" onClick={() => onAdd(t)}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={t.thumbnail} alt="" />
+            <img loading="lazy" decoding="async" src={t.thumbnail} alt="" />
             <span><b>{t.title}</b><small>{t.channelTitle} {t.duration}</small></span>
             {added[t.videoId] ? <Check size={22} color="#30d158" /> : <Plus size={22} />}
           </button>

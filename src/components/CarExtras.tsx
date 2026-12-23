@@ -1,7 +1,9 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { getSocket } from '@/lib/socket';
 
-type Track = { videoId: string; title: string; thumbnail: string };
+type Track = { videoId: string; title: string; thumbnail: string; addedBy?: string };
+type Content = { mode: string; photo: string; messages: string[] };
 type Note = { title: string; subtitle?: string; thumbnail?: string };
 
 /* eslint-disable @next/next/no-img-element */
@@ -23,8 +25,25 @@ export function Island({ note: v, leaving }: { note: Note | null; leaving: boole
   );
 }
 
-export function BreakScreen({ on, clock, message, queue }: { on: boolean; clock: string; message: string; queue: Track[] }) {
+export function BreakScreen({ roomId, on, clock, message, queue }: { roomId: string; on: boolean; clock: string; message: string; queue: Track[] }) {
   const [bg, setBg] = useState('');
+  const [content, setContent] = useState<Content>({ mode: 'auto', photo: '', messages: [] });
+  const [tick, setTick] = useState(0);
+  const [bursts, setBursts] = useState<{ id: number; x: number; y: number }[]>([]);
+  useEffect(() => {
+    const socket = getSocket();
+    socket.on('break-content', setContent);
+    socket.emit('get-break', { roomId });
+    return () => { socket.off('break-content', setContent); };
+  }, [roomId, on]);
+  useEffect(() => {
+    if (!on) return;
+    const t = setInterval(() => setTick((n) => n + 1), 7000);
+    return () => clearInterval(t);
+  }, [on]);
+  const texts = content.messages.length ? content.messages : [message, 'แตะจอเพื่อปล่อยประกายดาว', 'เพิ่มเพลงรอไว้ได้เลย'];
+  const view = content.mode === 'auto' ? ['message', 'queue', content.photo ? 'photo' : 'message'][tick % 3] : content.mode;
+  const photo = content.photo || bg;
   useEffect(() => setBg(localStorage.getItem('brk-bg') || ''), []);
   const pick = (file?: File) => {
     if (!file) return;
@@ -42,16 +61,25 @@ export function BreakScreen({ on, clock, message, queue }: { on: boolean; clock:
     img.src = URL.createObjectURL(file);
   };
   return (
-    <div className={`brk ${on ? 'on' : ''}`} aria-hidden={!on}>
-      {bg && <img className="brk-bg" src={bg} alt="" />}
+    <div className={`brk v-${view} ${on ? 'on' : ''}`} aria-hidden={!on}
+      onPointerDown={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        setBursts((b) => [...b.slice(-5), { id: Date.now(), x: e.clientX - r.left, y: e.clientY - r.top }]);
+      }}>
+      {bursts.map((b) => (
+        <svg key={b.id} className="burst" style={{ left: b.x, top: b.y }} viewBox="-50 -50 100 100">
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => <path key={a} transform={`rotate(${a})`} d="M0-22l4-10-4-10-4 10z" fill={a % 90 ? '#8ea2ff' : '#ffd36e'} />)}
+        </svg>))}
+      {photo && <img className="brk-bg" src={photo} alt="" />}
       <div className="brk-tools">
         <label>ใส่รูปพื้นหลัง<input type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} /></label>
         {bg && <button type="button" onClick={() => { setBg(''); localStorage.removeItem('brk-bg'); }}>เอารูปออก</button>}
       </div>
-      <div className="brk-main"><strong>{clock}</strong><h2>{message}</h2></div>
+      <div className="brk-main"><strong>{clock}</strong><h2 key={tick} className={`fx${tick % 3}`}>{texts[tick % texts.length]}</h2></div>
       <div className="brk-side">
-        {queue.slice(0, 5).map((t, i) => (
-          <div className="q-card" key={t.videoId + i} style={{ animationDelay: `${i * 0.12}s` }}><img src={t.thumbnail} alt="" /><span><b>{t.title}</b></span></div>
+        <h3>คิวถัดไป {queue.length} เพลง</h3>
+        {queue.slice(0, 6).map((t, i) => (
+          <div className="q-card" key={t.videoId + i} style={{ animationDelay: `${i * 0.12}s` }}><em>{i + 1}</em><img src={t.thumbnail} alt="" /><span><b>{t.title}</b><small>{t.addedBy}</small></span></div>
         ))}
       </div>
       <svg className="brk-wave" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true">

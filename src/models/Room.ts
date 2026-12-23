@@ -39,6 +39,7 @@ export interface IRoom extends Document {
   skipVotes: string[];
   currentIndex: number;
   isPlaying: boolean;
+  voteEnabled?: boolean;
   autoPlay: boolean;
   locked?: boolean;
   isPublic: boolean;
@@ -89,6 +90,7 @@ const RoomSchema = new Schema<IRoom>(
     skipVotes: { type: [String], default: [] },
     currentIndex: { type: Number, default: -1 },
     isPlaying: { type: Boolean, default: false },
+    voteEnabled: { type: Boolean, default: true },
     locked: { type: Boolean, default: false },
     autoPlay: { type: Boolean, default: false },
     isPublic: { type: Boolean, default: true },
