@@ -1,12 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Heart, ListStart, Lock, LockOpen, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Heart, ListStart, Lock, LockOpen, Plus, SkipForward } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
 
 type Song = { id?: string; videoId: string; title: string; thumbnail: string; channelTitle: string; duration: string };
-type Props = { roomId: string; hostSecret: string; canManage: boolean; locked?: boolean; queue: Song[]; currentIndex: number; onAdd: (s: Song) => void };
+type Props = { roomId: string; hostSecret: string; canManage: boolean; locked?: boolean; queue: Song[]; currentIndex: number; onAdd: (s: Song) => void; onRequestNext?: (s: Song) => void };
 
-export default function QueueTools({ roomId, hostSecret, canManage, locked, queue, currentIndex, onAdd }: Props) {
+export default function QueueTools({ roomId, hostSecret, canManage, locked, queue, currentIndex, onAdd, onRequestNext }: Props) {
   const [favs, setFavs] = useState<Song[]>([]);
   useEffect(() => { try { setFavs(JSON.parse(localStorage.getItem('favorites') || '[]')); } catch { /* empty */ } }, []);
   const toggle = (s: Song) => {
@@ -32,6 +32,7 @@ export default function QueueTools({ roomId, hostSecret, canManage, locked, queu
           </> : <>
             {icon('เพลงโปรด', () => toggle(s), <Heart size={16} fill={favs.some((f) => f.videoId === s.videoId) ? '#ff2d55' : 'none'} />)}
             {icon('เพิ่มเข้าคิว', () => onAdd(s), <Plus size={16} />)}
+            {onRequestNext && icon('ขอเล่นถัดไป', () => onRequestNext(s), <SkipForward size={16} />)}
           </>}
         </div>
       ))}

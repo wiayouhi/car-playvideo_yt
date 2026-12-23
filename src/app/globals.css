@@ -630,6 +630,9 @@ html:not([data-seen]) .page-in{animation-delay:2.2s}
 .so-bar input{flex:1;min-width:0;height:48px;border:0;border-radius:14px;padding:0 14px;background:#ffffff17;color:#fff;font-size:16px}
 .so-bar button{min-width:40px;height:44px}
 .so .so-row{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:8px 0;text-align:left}
+.so-result{display:flex;align-items:center;gap:8px}
+.so-result .so-row{flex:1;min-width:0}
+.so-result .so-next{flex-shrink:0}
 .so-row img{width:56px;height:56px;border-radius:8px;object-fit:cover}
 .so-row span{flex:1;min-width:0}.so-row b,.so-row small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.so-row small{opacity:.6}
 .so-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}

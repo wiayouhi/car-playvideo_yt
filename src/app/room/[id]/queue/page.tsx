@@ -429,11 +429,11 @@ export default function QueueRoomPage() {
   }, [roomId, router, fetchFeed, showToast]);
 
   const addToQueue = useCallback(
-    (item: VideoItem) => {
+    (item: VideoItem, position: 'end' | 'next' = 'end') => {
       recordPlayed(item);
-      getSocket().emit('add-to-queue', { roomId, item: { ...item, addedBy: nickname } });
+      getSocket().emit('add-to-queue', { roomId, hostSecret, position, item: { ...item, addedBy: nickname } });
       setAddedIds((prev) => ({ ...prev, [item.videoId]: true }));
-      showToast(`เพิ่ม "${item.title.slice(0, 28)}..." เข้าคิวแล้ว`, 'success');
+      showToast(position === 'next' ? 'ส่งคำขอเล่นถัดไปแล้ว' : `ส่งคำขอ "${item.title.slice(0, 28)}..." เข้าคิวแล้ว`, 'info');
       setTimeout(() => {
         setAddedIds((prev) => {
           const next = { ...prev };
@@ -442,7 +442,7 @@ export default function QueueRoomPage() {
         });
       }, 1500);
     },
-    [roomId, nickname, showToast]
+    [roomId, hostSecret, nickname, showToast]
   );
 
   const sendReaction = useCallback(
@@ -702,10 +702,13 @@ export default function QueueRoomPage() {
                       <span className="pill-badge pill-red" style={{ alignSelf: 'flex-start' }}>แนะนำเด่น</span>
                       <div style={{ fontSize: '18px', fontWeight: 700, lineHeight: 1.3 }}>{displayedGrid[0].title}</div>
                       <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>{displayedGrid[0].channelTitle}</div>
-                      <div style={{ marginTop: '6px' }}>
+                      <div style={{ marginTop: '6px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                         <button type="button" className="btn btn-white btn-sm" onClick={() => addToQueue(displayedGrid[0])}>
                           {addedIds[displayedGrid[0].videoId] ? <Check size={15} /> : <Plus size={15} />}
                           {addedIds[displayedGrid[0].videoId] ? 'เพิ่มเข้าคิวแล้ว' : 'เพิ่มเข้าคิวทันที'}
+                        </button>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => addToQueue(displayedGrid[0], 'next')}>
+                          <SkipForward size={15} /> ขอเล่นถัดไป
                         </button>
                       </div>
                     </div>
@@ -769,6 +772,9 @@ export default function QueueRoomPage() {
                                 {added ? <Check size={14} /> : <Plus size={14} />}
                                 {added ? 'เพิ่มแล้ว' : 'เพิ่มเข้าคิว'}
                               </button>
+                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => addToQueue(item, 'next')}>
+                                <SkipForward size={14} /> ขอเล่นถัดไป
+                              </button>
                             </div>
                           </div>
                         );
@@ -827,7 +833,7 @@ export default function QueueRoomPage() {
                     {canControl && (
                       <div style={{ display: 'flex', gap: '4px' }}>
                         {!isCurrent && (
-                          <button type="button" className="btn-icon" title="เล่นเพลงนี้ทันที" onClick={() => getSocket().emit('jump-to-track', { roomId, hostSecret, index: idx })}>
+                          <button type="button" className="btn-icon" title="เล่นเพลงนี้ทันทีและเก็บคิวเดิม" onClick={() => getSocket().emit('jump-to-track', { roomId, hostSecret, itemId: item.id, index: idx })}>
                             <Play size={16} />
                           </button>
                         )}
@@ -970,7 +976,7 @@ export default function QueueRoomPage() {
         {/* TAB 5: ADMIN PANEL, DISPLAYS & MEMBERS */}
         {activeTab === 'queue' && (
           <QueueTools roomId={roomId} hostSecret={hostSecret} canManage={isHost} locked={(room as { locked?: boolean } | null)?.locked}
-            queue={room?.queue || []} currentIndex={room?.currentIndex ?? -1} onAdd={addToQueue} />
+            queue={room?.queue || []} currentIndex={room?.currentIndex ?? -1} onAdd={addToQueue} onRequestNext={(item) => addToQueue(item, 'next')} />
         )}
         {activeTab === 'admin' && canControl && <AdminBreak roomId={roomId} hostSecret={hostSecret} />}
         {activeTab === 'admin' && (
@@ -1184,7 +1190,7 @@ export default function QueueRoomPage() {
           <button type="button" onClick={() => getSocket().emit('clear-votes', { roomId, hostSecret })}>ปฏิเสธ</button>
         </div>
       )}
-      {searchOpen && <SearchOverlay<VideoItem> onClose={() => setSearchOpen(false)} onAdd={addToQueue} added={addedIds} />}
+      {searchOpen && <SearchOverlay<VideoItem> onClose={() => setSearchOpen(false)} onAdd={addToQueue} onRequestNext={(item) => addToQueue(item, 'next')} added={addedIds} />}
 
       <VoteBurst count={skipVotes.length} need={skipThreshold} />
       <ShareSheet

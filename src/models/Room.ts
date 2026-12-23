@@ -9,6 +9,7 @@ export interface IQueueItem {
   channelTitle: string;
   addedBy: string;
   addedAt: Date;
+  requestedNext?: boolean;
 }
 
 export interface IMember {
@@ -59,6 +60,7 @@ const QueueItemSchema = new Schema<IQueueItem>({
   channelTitle: { type: String, default: '' },
   addedBy: { type: String, required: true },
   addedAt: { type: Date, default: Date.now },
+  requestedNext: { type: Boolean, default: false },
 });
 
 const MemberSchema = new Schema<IMember>({
