@@ -305,3 +305,58 @@ export function splitTextByTitle(text: string, songTitle: string): { text: strin
   if (cursor < text.length) out.push({ text: text.slice(cursor), isTitle: false });
   return out;
 }
+
+export function lineSungEnd(line: LyricLine): number {
+  const mainEnd = line.mainParts.length ? Math.max(...line.mainParts.map((p) => p.end)) : 0;
+  const backEnd = line.backParts.length ? Math.max(...line.backParts.map((p) => p.end)) : 0;
+  const timed = Math.max(mainEnd, backEnd);
+  return timed > line.at ? Math.min(line.end, timed) : line.end;
+}
+
+/**
+ * Determine which row should sit in the reading position.
+ * During short pauses, completed lines, or right before a break finishes,
+ * advance the target to the upcoming vocal line so it slides into place early.
+ */
+export function computeLyricFocusIndex(lines: LyricLine[], currentIndex: number, time: number): number {
+  if (!lines.length) return -1;
+
+  const nextVocalAfter = (from: number) => {
+    for (let i = from + 1; i < lines.length; i++) {
+      if (lines[i].main || lines[i].back) return i;
+    }
+    return -1;
+  };
+
+  if (currentIndex < 0) {
+    const firstVocal = nextVocalAfter(-1);
+    if (firstVocal >= 0 && lines[firstVocal].at - time <= 1.1) return firstVocal;
+    return -1;
+  }
+
+  const cur = lines[currentIndex];
+  const isGap = !cur.main && !cur.back;
+  const nextVocal = nextVocalAfter(currentIndex);
+  if (nextVocal < 0) return currentIndex;
+
+  if (isGap) {
+    const gapDuration = cur.end - cur.at;
+    const leadIn = cur.end - time;
+    if (gapDuration < 2.5 || leadIn <= 0.85) return nextVocal;
+    return currentIndex;
+  }
+
+  const sungEnd = lineSungEnd(cur);
+  const gapToNext = lines[nextVocal].at - sungEnd;
+  const timeToNext = lines[nextVocal].at - time;
+
+  // When a line has finished singing during a brief breath/pause, move the next line up to wait.
+  if (time >= sungEnd - 0.08 && gapToNext > 0.12 && gapToNext <= 4.5 && timeToNext <= 3.6) {
+    return nextVocal;
+  }
+  // Right before the next line begins (even if a line held nearly to the boundary), glide early.
+  if (time >= sungEnd - 0.08 && timeToNext > 0 && timeToNext <= 1.0) {
+    return nextVocal;
+  }
+  return currentIndex;
+}

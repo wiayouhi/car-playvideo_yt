@@ -1,5 +1,21 @@
 export type CanvasAspect = 'square' | 'portrait' | 'landscape';
+export type CanvasMediaType = 'video' | 'image';
 export type RgbColor = [number, number, number];
+
+export type CanvasApiResponse = {
+  artworkUrl: string;
+  aspect: CanvasAspect;
+  canvasUrl?: string;
+  canvasType?: CanvasMediaType;
+  canvasAspect?: CanvasAspect;
+  squareVideoUrl?: string;
+  portraitVideoUrl?: string;
+  hlsUrl?: string;
+  hlsAspect?: CanvasAspect;
+  source?: 'artwork.boidu.dev' | 'apple-music' | 'itunes' | 'none';
+  trackName?: string;
+  artistName?: string;
+};
 
 export const DEFAULT_CANVAS_PALETTE: RgbColor[] = [
   [38, 46, 82],
@@ -23,9 +39,119 @@ export function toHighResArtworkUrl(url: string, size = 1000): string {
   return url.replace(/\/\d+x\d+bb(\.[a-z0-9]+)(\?.*)?$/i, `/${size}x${size}bb$1$2`);
 }
 
+export function isHlsUrl(url: string): boolean {
+  if (!url) return false;
+  return /\.m3u8(?:[?#].*)?$/i.test(url);
+}
+
 export function isVideoUrl(url: string): boolean {
   if (!url) return false;
-  return /\.(?:mp4|webm|mov|m4v|ogv)(?:[?#].*)?$/i.test(url);
+  return /\.(?:mp4|webm|mov|m4v|ogv|m3u8)(?:[?#].*)?$/i.test(url);
+}
+
+function isSafeHttpsUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function walkForEditorialVideo(node: unknown, out: { tall: string[]; square: string[] }, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 22) return;
+  if (Array.isArray(node)) {
+    for (const item of node) walkForEditorialVideo(item, out, depth + 1);
+    return;
+  }
+  const record = node as Record<string, unknown>;
+  for (const [key, value] of Object.entries(record)) {
+    if (/motion.*tall|tall.*motion|3x4/i.test(key) && value && typeof value === 'object') {
+      const video = (value as Record<string, unknown>).video;
+      if (isSafeHttpsUrl(video)) out.tall.push(video);
+    } else if (/motion.*square|square.*motion|1x1/i.test(key) && value && typeof value === 'object') {
+      const video = (value as Record<string, unknown>).video;
+      if (isSafeHttpsUrl(video)) out.square.push(video);
+    }
+    if (value && typeof value === 'object') {
+      walkForEditorialVideo(value, out, depth + 1);
+    }
+  }
+}
+
+/**
+ * Extract public Apple Music editorialVideo HLS URLs from an album page HTML.
+ */
+export function extractEditorialVideosFromHtml(html: string): { tall: string; square: string } {
+  const found = { tall: [] as string[], square: [] as string[] };
+  if (!html) return { tall: '', square: '' };
+
+  const scriptMatch = html.match(/<script[^>]*id=["']serialized-server-data["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (scriptMatch?.[1]) {
+    try {
+      const parsed: unknown = JSON.parse(scriptMatch[1]);
+      walkForEditorialVideo(parsed, found);
+    } catch {
+      // Fall back to direct URL scan below.
+    }
+  }
+
+  if (!found.tall.length) {
+    const tallMatch = html.match(/"motionDetailTall"\s*:\s*\{[^{}]*?"video"\s*:\s*"(https:[^"]+\.m3u8[^"]*)"/i)
+      || html.match(/"(?:tallVideo|motionTallVideo3x4)"\s*:\s*\{[^{}]*?"video"\s*:\s*"(https:[^"]+\.m3u8[^"]*)"/i);
+    if (tallMatch?.[1]) found.tall.push(tallMatch[1].replace(/\\\//g, '/'));
+  }
+
+  if (!found.square.length) {
+    const sqMatch = html.match(/"motionDetailSquare"\s*:\s*\{[^{}]*?"video"\s*:\s*"(https:[^"]+\.m3u8[^"]*)"/i)
+      || html.match(/"motionSquareVideo1x1"\s*:\s*\{[^{}]*?"video"\s*:\s*"(https:[^"]+\.m3u8[^"]*)"/i);
+    if (sqMatch?.[1]) found.square.push(sqMatch[1].replace(/\\\//g, '/'));
+  }
+
+  return {
+    tall: found.tall.find((u) => isSafeHttpsUrl(u)) || '',
+    square: found.square.find((u) => isSafeHttpsUrl(u)) || '',
+  };
+}
+
+/**
+ * Pick the highest-bandwidth direct MP4 variant listed inside an HLS playlist, if present.
+ */
+export function extractMp4FromM3u8(playlistText: string, baseUrl: string): string {
+  if (!playlistText) return '';
+  const lines = playlistText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  let bestBandwidth = -1;
+  let pendingBandwidth = 0;
+  let bestUrl = '';
+
+  const resolve = (raw: string) => {
+    try {
+      const full = new URL(raw, baseUrl).toString();
+      return isSafeHttpsUrl(full) ? full : '';
+    } catch {
+      return '';
+    }
+  };
+
+  for (const line of lines) {
+    if (line.startsWith('#EXT-X-STREAM-INF:')) {
+      const bw = line.match(/BANDWIDTH=(\d+)/i);
+      pendingBandwidth = bw ? Number(bw[1]) : 0;
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+    if (/\.mp4(?:[?#].*)?$/i.test(line)) {
+      const full = resolve(line);
+      if (full && pendingBandwidth >= bestBandwidth) {
+        bestBandwidth = pendingBandwidth;
+        bestUrl = full;
+      }
+    }
+    pendingBandwidth = 0;
+  }
+
+  return bestUrl;
 }
 
 function clampByte(value: number): number {

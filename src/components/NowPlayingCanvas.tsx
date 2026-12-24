@@ -6,12 +6,19 @@ import {
   classifyCanvasAspect,
   extractPaletteFromPixels,
   fallbackPaletteFromKey,
+  isHlsUrl,
   isVideoUrl,
   lerpColor,
   rgbToCss,
   type CanvasAspect,
   type RgbColor,
 } from '@/lib/canvas';
+
+export function canPlayNativeHls(): boolean {
+  if (typeof document === 'undefined') return false;
+  const video = document.createElement('video');
+  return Boolean(video.canPlayType('application/vnd.apple.mpegurl') || video.canPlayType('application/x-mpegURL'));
+}
 
 export function AmbientCanvas({ src, trackKey }: { src: string; trackKey: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -126,6 +133,7 @@ export function CrossfadeMedia({
   mediaClassName = '',
   fadeMs = 950,
   onAspectDetected,
+  onMediaError,
 }: {
   src: string;
   kind?: 'image' | 'video';
@@ -133,19 +141,24 @@ export function CrossfadeMedia({
   mediaClassName?: string;
   fadeMs?: number;
   onAspectDetected?: (src: string, aspect: CanvasAspect) => void;
+  onMediaError?: (src: string) => void;
 }) {
-  const resolvedKind: 'image' | 'video' = kind ?? (isVideoUrl(src) ? 'video' : 'image');
+  const isUnplayableHls = Boolean(src) && isHlsUrl(src) && !canPlayNativeHls();
+  const effectiveSrc = isUnplayableHls ? '' : src;
+  const resolvedKind: 'image' | 'video' = kind ?? (isVideoUrl(effectiveSrc) ? 'video' : 'image');
   const nextIdRef = useRef(1);
-  const currentSrcRef = useRef(src);
-  const revealedIdRef = useRef(src ? 0 : -1);
+  const currentSrcRef = useRef(effectiveSrc);
+  const revealedIdRef = useRef(effectiveSrc ? 0 : -1);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const rafRef = useRef(0);
   const onAspectRef = useRef(onAspectDetected);
+  const onErrorRef = useRef(onMediaError);
   const [layers, setLayers] = useState<CrossfadeLayer[]>(() =>
-    src ? [{ id: 0, src, kind: resolvedKind, shown: true }] : []
+    effectiveSrc ? [{ id: 0, src: effectiveSrc, kind: resolvedKind, shown: resolvedKind === 'image' }] : []
   );
 
   useEffect(() => { onAspectRef.current = onAspectDetected; }, [onAspectDetected]);
+  useEffect(() => { onErrorRef.current = onMediaError; }, [onMediaError]);
 
   useEffect(() => () => {
     cancelAnimationFrame(rafRef.current);
@@ -172,7 +185,7 @@ export function CrossfadeMedia({
   };
 
   useEffect(() => {
-    if (!src) {
+    if (!effectiveSrc) {
       if (!currentSrcRef.current) return;
       currentSrcRef.current = '';
       revealedIdRef.current = -1;
@@ -185,8 +198,8 @@ export function CrossfadeMedia({
       timersRef.current.push(timer);
       return () => cancelAnimationFrame(frame);
     }
-    if (src === currentSrcRef.current) return;
-    currentSrcRef.current = src;
+    if (effectiveSrc === currentSrcRef.current) return;
+    currentSrcRef.current = effectiveSrc;
 
     let cancelled = false;
 
@@ -194,7 +207,7 @@ export function CrossfadeMedia({
       const id = nextIdRef.current++;
       const frame = requestAnimationFrame(() => {
         if (cancelled) return;
-        setLayers((prev) => [...prev.slice(-1), { id, src, kind: 'video', shown: false }]);
+        setLayers((prev) => [...prev.slice(-1), { id, src: effectiveSrc, kind: 'video', shown: false }]);
       });
       return () => {
         cancelled = true;
@@ -204,24 +217,25 @@ export function CrossfadeMedia({
 
     const probe = new Image();
     probe.onload = () => {
-      if (cancelled || currentSrcRef.current !== src) return;
+      if (cancelled || currentSrcRef.current !== effectiveSrc) return;
       if (probe.naturalWidth && probe.naturalHeight) {
-        onAspectRef.current?.(src, classifyCanvasAspect(probe.naturalWidth, probe.naturalHeight));
+        onAspectRef.current?.(effectiveSrc, classifyCanvasAspect(probe.naturalWidth, probe.naturalHeight));
       }
       const id = nextIdRef.current++;
-      setLayers((prev) => [...prev.slice(-1), { id, src, kind: 'image', shown: false }]);
-      revealLayer(id, src);
+      setLayers((prev) => [...prev.slice(-1), { id, src: effectiveSrc, kind: 'image', shown: false }]);
+      revealLayer(id, effectiveSrc);
     };
     probe.onerror = () => {
-      if (cancelled || currentSrcRef.current !== src) return;
+      if (cancelled || currentSrcRef.current !== effectiveSrc) return;
+      onErrorRef.current?.(effectiveSrc);
       const id = nextIdRef.current++;
-      setLayers((prev) => (prev.length ? prev : [{ id, src, kind: 'image', shown: true }]));
+      setLayers((prev) => (prev.length ? prev : [{ id, src: effectiveSrc, kind: 'image', shown: true }]));
     };
-    probe.src = src;
+    probe.src = effectiveSrc;
 
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src, resolvedKind, fadeMs]);
+  }, [effectiveSrc, resolvedKind, fadeMs]);
 
   return (
     <div className={className} style={{ ['--np-fade-ms' as string]: `${fadeMs}ms` }}>
@@ -241,8 +255,16 @@ export function CrossfadeMedia({
                 onAspectRef.current?.(layer.src, classifyCanvasAspect(v.videoWidth, v.videoHeight));
               }
             }}
-            onLoadedData={() => revealLayer(layer.id, layer.src)}
+            onLoadedData={(e) => {
+              e.currentTarget.play().catch(() => {});
+              revealLayer(layer.id, layer.src);
+            }}
+            onCanPlay={(e) => {
+              e.currentTarget.play().catch(() => {});
+              revealLayer(layer.id, layer.src);
+            }}
             onError={() => {
+              onErrorRef.current?.(layer.src);
               setLayers((prev) => prev.filter((item) => item.id !== layer.id));
             }}
             className={['np-canvas-media', mediaClassName, layer.shown ? 'is-shown' : ''].filter(Boolean).join(' ')}

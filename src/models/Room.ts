@@ -50,6 +50,9 @@ export interface IRoom extends Document {
   currentIndex: number;
   isPlaying: boolean;
   voteEnabled?: boolean;
+  voteMode?: 'auto' | 'admin';
+  votePercent?: number;
+  breakAllowMemberPosts?: boolean;
   autoPlay: boolean;
   locked?: boolean;
   isPublic: boolean;
@@ -113,6 +116,9 @@ const RoomSchema = new Schema<IRoom>(
     currentIndex: { type: Number, default: -1 },
     isPlaying: { type: Boolean, default: false },
     voteEnabled: { type: Boolean, default: true },
+    voteMode: { type: String, enum: ['auto', 'admin'], default: 'auto' },
+    votePercent: { type: Number, min: 10, max: 100, default: 50 },
+    breakAllowMemberPosts: { type: Boolean, default: true },
     locked: { type: Boolean, default: false },
     autoPlay: { type: Boolean, default: false },
     isPublic: { type: Boolean, default: true },

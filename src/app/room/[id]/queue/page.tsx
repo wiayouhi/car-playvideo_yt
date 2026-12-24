@@ -6,11 +6,14 @@ import { MY_CATEGORIES, isFrequent, myFeed, recordPlayed, tasteSeeds } from '@/l
 import GoogleShelves from '@/components/GoogleShelves';
 import { LoadMore, PullRefresh } from '@/components/Scroll';
 import AdminBreak from '@/components/AdminBreak';
+import BreakComposer from '@/components/BreakComposer';
 import NowPlaying from '@/components/NowPlaying';
 import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
+import VoteSettingsCard from '@/components/VoteSettingsCard';
 import QueueTools from '@/components/QueueTools';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from '@/components/SongRequests';
+import { clampVotePercent, getVoteThreshold, normalizeVoteMode, type VoteMode } from '@/lib/roomVote';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { signIn, useSession } from 'next-auth/react';
@@ -86,6 +89,9 @@ interface RoomData {
   currentIndex: number;
   isPlaying: boolean;
   voteEnabled?: boolean;
+  voteMode?: VoteMode;
+  votePercent?: number;
+  breakAllowMemberPosts?: boolean;
   autoPlay: boolean;
   lockQueue?: boolean;
   standbyMode?: boolean;
@@ -551,23 +557,34 @@ export default function QueueRoomPage() {
   };
 
   const canControl = isHost || isMod;
+  const isStandby = Boolean(room?.standbyMode);
+  const memberLockedByBreak = isStandby && !canControl;
   const currentTrack = room && room.currentIndex >= 0 ? room.queue[room.currentIndex] : undefined;
-  const requestTrackNext = (itemId: string) => getSocket().emit('request-queue-next', { roomId, hostSecret, itemId });
-  const requestTrackJump = (itemId: string) => getSocket().emit('request-track-jump', { roomId, hostSecret, itemId });
+  const requestTrackNext = (itemId: string) => {
+    if (memberLockedByBreak) { showToast('ตอนพักหน้าจอ สามารถเพิ่มเพลงรอไว้ได้อย่างเดียว', 'info'); return; }
+    getSocket().emit('request-queue-next', { roomId, hostSecret, itemId });
+  };
+  const requestTrackJump = (itemId: string) => {
+    if (memberLockedByBreak) { showToast('ตอนพักหน้าจอ สามารถเพิ่มเพลงรอไว้ได้อย่างเดียว', 'info'); return; }
+    getSocket().emit('request-track-jump', { roomId, hostSecret, itemId });
+  };
   const decideRequest = (requestId: string, approved: boolean) => getSocket().emit('decide-song-request', { roomId, hostSecret, requestId, approved });
   const skipCurrent = () => {
+    if (memberLockedByBreak) { showToast('ตอนพักหน้าจอ สามารถเพิ่มเพลงรอไว้ได้อย่างเดียว', 'info'); return; }
     if (canControl) getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id });
     else getSocket().emit('vote-skip', { roomId, voter: nickname, itemId: currentTrack?.id });
   };
+  const voteMode = normalizeVoteMode(room?.voteMode);
+  const votePercent = clampVotePercent(room?.votePercent, 50);
   const skipVotes = room?.skipVotes || [];
-  const skipThreshold = (room?.members?.length || 1) <= 1 ? 1 : Math.max(2, Math.ceil((room?.members?.length || 1) / 2));
+  const skipThreshold = getVoteThreshold(room?.members?.length || 1, votePercent);
   const hasVoted = skipVotes.includes(nickname);
   const skipVoteCount = skipVotes.filter((name) => room?.members.some((member) => member.nickname === name)).length;
   const requestVoting: RequestVoting = {
     voterId: mySocketId,
     memberIds: (room?.members || []).map((member) => member.socketId),
     threshold: skipThreshold,
-    enabled: room?.voteEnabled !== false,
+    enabled: room?.voteEnabled !== false && !memberLockedByBreak,
     onVote: (requestId) => { getSocket().emit('vote-song-request', { roomId, requestId }); },
   };
   const displayedGrid = searchQuery.trim() ? searchResults : feedItems;
@@ -660,6 +677,25 @@ export default function QueueRoomPage() {
         {/* Spacer for clean top breathing room (navigation is now a fixed floating capsule!) */}
 
         <PullRefresh onRefresh={refreshFeed} />
+        {isStandby && (
+          <div className="standby-banner-wrap">
+            <div className="standby-banner">
+              <span className="brk-live-dot" />
+              <div>
+                <b>ห้องกำลังพักหน้าจอชั่วคราว</b>
+                <small>{canControl ? 'แอดมินควบคุมได้ปกติ และส่งข้อความ/รูปขึ้นจอได้' : 'ระหว่างพัก สามารถเพิ่มเพลงเข้าคิวรอไว้ได้'}</small>
+              </div>
+            </div>
+            <BreakComposer
+              roomId={roomId}
+              hostSecret={hostSecret}
+              nickname={nickname}
+              allowed={room?.breakAllowMemberPosts !== false}
+              isAdmin={canControl}
+              standbyMode={isStandby}
+            />
+          </div>
+        )}
         {/* TAB 1: FEED + BUILT-IN SEARCH (exact YT Music style!) */}
         {(activeTab === 'feed' || activeTab === 'now') && (
           <div className="animate-spring-up">
@@ -732,9 +768,11 @@ export default function QueueRoomPage() {
                           {addedIds[displayedGrid[0].videoId] ? <Check size={15} /> : <Plus size={15} />}
                           {addedIds[displayedGrid[0].videoId] ? 'เพิ่มเข้าคิวแล้ว' : 'เพิ่มเข้าคิวทันที'}
                         </button>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => addToQueue(displayedGrid[0], 'next')}>
-                          <SkipForward size={15} /> ขอเล่นถัดไป
-                        </button>
+                        {!memberLockedByBreak && (
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => addToQueue(displayedGrid[0], 'next')}>
+                            <SkipForward size={15} /> ขอเล่นถัดไป
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -797,9 +835,11 @@ export default function QueueRoomPage() {
                                 {added ? <Check size={14} /> : <Plus size={14} />}
                                 {added ? 'เพิ่มแล้ว' : 'เพิ่มเข้าคิว'}
                               </button>
-                              <button type="button" className="btn btn-secondary btn-sm" onClick={() => addToQueue(item, 'next')}>
-                                <SkipForward size={14} /> ขอเล่นถัดไป
-                              </button>
+                              {!memberLockedByBreak && (
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => addToQueue(item, 'next')}>
+                                  <SkipForward size={14} /> ขอเล่นถัดไป
+                                </button>
+                              )}
                             </div>
                           </div>
                         );
@@ -862,11 +902,11 @@ export default function QueueRoomPage() {
                       <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>ขอโดย {item.addedBy} {item.duration ? `· ${item.duration}` : ''}</div>
                     </div>
                     <div className="queue-track-actions">
-                      {isCurrent && <button type="button" className="btn btn-secondary btn-sm" aria-pressed={!canControl && hasVoted} onClick={skipCurrent}>
+                      {isCurrent && !memberLockedByBreak && <button type="button" className="btn btn-secondary btn-sm" aria-pressed={!canControl && hasVoted} onClick={skipCurrent}>
                         <SkipForward size={15} /> {canControl ? 'ข้ามเพลง' : hasVoted ? (room.voteEnabled === false ? 'ยกเลิกคำขอข้าม' : 'ยกเลิกโหวตข้าม') : 'ขอข้ามเพลง'}
                         {room.voteEnabled !== false && skipVoteCount > 0 && <small>{skipVoteCount}/{skipThreshold}</small>}
                       </button>}
-                      {upcoming && <>
+                      {upcoming && !memberLockedByBreak && <>
                         {idx > room.currentIndex + 1 && <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestTrackNext(item.id)}>
                           <ListPlus size={15} /> {canControl ? 'แซงคิว' : 'ขอแซงคิว'}
                         </button>}
@@ -1018,9 +1058,23 @@ export default function QueueRoomPage() {
         {/* TAB 5: ADMIN PANEL, DISPLAYS & MEMBERS */}
         {activeTab === 'queue' && (
           <QueueTools roomId={roomId} hostSecret={hostSecret} canManage={isHost} hidden={(room as { isPublic?: boolean } | null)?.isPublic === false} locked={(room as { locked?: boolean } | null)?.locked}
-            queue={room?.queue || []} currentIndex={room?.currentIndex ?? -1} onAdd={addToQueue} onRequestNext={(item) => addToQueue(item, 'next')} />
+            queue={room?.queue || []} currentIndex={room?.currentIndex ?? -1} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} />
         )}
-        {activeTab === 'admin' && canControl && <AdminBreak roomId={roomId} hostSecret={hostSecret} />}
+        {activeTab === 'admin' && canControl && (
+          <AdminBreak roomId={roomId} hostSecret={hostSecret} allowMemberPosts={room?.breakAllowMemberPosts !== false} />
+        )}
+        {activeTab === 'admin' && (
+          <VoteSettingsCard
+            roomId={roomId}
+            hostSecret={hostSecret}
+            canControl={canControl}
+            voteEnabled={room?.voteEnabled !== false}
+            voteMode={voteMode}
+            votePercent={votePercent}
+            memberCount={room?.members?.length || 1}
+            skipVoteCount={skipVoteCount}
+          />
+        )}
         {activeTab === 'admin' && (
           <div className="animate-spring-up" style={{ maxWidth: '860px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
             <div className="card" style={{ padding: '20px', display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
@@ -1173,9 +1227,11 @@ export default function QueueRoomPage() {
           </div>
           <button type="button" className="btn-icon" aria-label="คิวเพลง" style={{ width: '34px', height: '34px' }} onClick={(e) => { e.stopPropagation(); setActiveTab('queue'); }}><ListMusic size={17} /></button>
           <button type="button" className="btn-icon" style={{ width: '34px', height: '34px', fontSize: '16px' }} onClick={(e) => { e.stopPropagation(); sendReaction('❤️'); }}>❤️</button>
-          <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={(e) => { e.stopPropagation(); if (canControl) getSocket().emit('skip-track', { roomId, hostSecret }); else getSocket().emit('vote-skip', { roomId, voter: nickname }); }}>
-            <SkipForward size={17} />
-          </button>
+          {!memberLockedByBreak && (
+            <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={(e) => { e.stopPropagation(); skipCurrent(); }}>
+              <SkipForward size={17} />
+            </button>
+          )}
         </div>
       )}
 
@@ -1231,18 +1287,24 @@ export default function QueueRoomPage() {
           requestVoting={requestVoting}
           hasVotedSkip={hasVoted}
           skipVoteCount={skipVoteCount}
+          standbyLocked={memberLockedByBreak}
+          voteMode={voteMode}
+          votePercent={votePercent}
         />
       )}
       {canControl && skipVotes.length > 0 && (
-        <div className="ask" role="alertdialog">
-          <span><b>ขอข้ามเพลง</b>{skipVotes.join(', ')}</span>
+        <div className={`ask ${skipVoteCount >= skipThreshold ? 'is-ready' : ''}`} role="alertdialog">
+          <span>
+            <b>ขอข้ามเพลง · {skipVoteCount}/{skipThreshold} ({votePercent}%)</b>
+            <small>{skipVotes.join(', ')}{voteMode === 'admin' ? ' · รอแอดมินยืนยัน' : ''}</small>
+          </span>
           <button type="button" onClick={() => getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id })}>อนุมัติ</button>
           <button type="button" onClick={() => getSocket().emit('clear-votes', { roomId, hostSecret })}>ปฏิเสธ</button>
         </div>
       )}
-      {searchOpen && <SearchOverlay<VideoItem> onClose={() => setSearchOpen(false)} onAdd={addToQueue} onRequestNext={(item) => addToQueue(item, 'next')} added={addedIds} />}
+      {searchOpen && <SearchOverlay<VideoItem> onClose={() => setSearchOpen(false)} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
 
-      <VoteBurst count={requestVoting.enabled ? skipVoteCount : 0} need={skipThreshold} />
+      <VoteBurst count={room?.voteEnabled !== false ? skipVoteCount : 0} need={skipThreshold} mode={voteMode} percent={votePercent} />
       <ShareSheet
         open={shareOpen}
         onClose={() => setShareOpen(false)}

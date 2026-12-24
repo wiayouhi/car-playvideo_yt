@@ -3,10 +3,11 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward, SlidersHorizontal, RefreshCw, BookOpen, X } from 'lucide-react';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
-import { AmbientCanvas, CrossfadeMedia } from './NowPlayingCanvas';
+import { AmbientCanvas, CrossfadeMedia, canPlayNativeHls } from './NowPlayingCanvas';
 import { getSocket } from '@/lib/socket';
-import { classifyCanvasAspect, isVideoUrl, type CanvasAspect } from '@/lib/canvas';
+import { classifyCanvasAspect, isHlsUrl, isVideoUrl, type CanvasApiResponse, type CanvasAspect } from '@/lib/canvas';
 import {
+  computeLyricFocusIndex,
   computeTitleWordFlags,
   extractTrackSongName,
   lyricIndexAt,
@@ -49,12 +50,14 @@ type Props = {
   requestVoting: RequestVoting;
   hasVotedSkip: boolean;
   skipVoteCount: number;
+  standbyLocked?: boolean;
+  voteMode?: 'auto' | 'admin';
+  votePercent?: number;
 };
 
 type Progress = { time: number; videoId?: string; playing?: boolean };
 type View = 'art' | 'lyrics' | 'queue';
 type LyricsData = { synced: string; plain: string; lines?: LyricLine[]; total?: number };
-type CanvasPayload = { artworkUrl?: string; aspect?: CanvasAspect };
 
 function readStoredNumber(key: string): number {
   try {
@@ -90,19 +93,22 @@ function Words({ parts, text, songTitle }: { parts: LyricPart[]; text: string; s
       {parts.map((part, i) => {
         const [, before, word, after] = part.text.match(/^(\s*)([\s\S]*?)(\s*)$/)!;
         const isTitle = Boolean(titleFlags[i]);
+        const isLong = part.end - part.start >= 1.15;
+        const wordEl = word ? (
+          <span
+            className={isTitle ? 'np-word is-title' : 'np-word'}
+            data-start={part.start}
+            data-end={part.end}
+            data-title={isTitle ? 'true' : undefined}
+            data-long={isLong ? 'true' : undefined}
+          >
+            {word}
+          </span>
+        ) : null;
         return (
           <Fragment key={i}>
             {before}
-            {word && (
-              <span
-                className={isTitle ? 'np-word is-title' : 'np-word'}
-                data-start={part.start}
-                data-end={part.end}
-                data-title={isTitle ? 'true' : undefined}
-              >
-                {word}
-              </span>
-            )}
+            {wordEl && (isTitle || isLong ? <span className="np-word-fx">{wordEl}</span> : wordEl)}
             {after}
           </Fragment>
         );
@@ -111,10 +117,11 @@ function Words({ parts, text, songTitle }: { parts: LyricPart[]; text: string; s
   );
 }
 
-function LyricRow({ line, index, current, active, synced, translation, songTitle, onPick }: {
+function LyricRow({ line, index, current, focus, active, synced, translation, songTitle, onPick }: {
   line: LyricLine;
   index: number;
   current: number;
+  focus: number;
   active: boolean;
   synced: boolean;
   translation?: string;
@@ -123,6 +130,7 @@ function LyricRow({ line, index, current, active, synced, translation, songTitle
 }) {
   const gap = !line.main && !line.back;
   const backOnly = !line.main && Boolean(line.back);
+  const waiting = synced && !active && index === focus && index > current && !gap;
   return (
     <div
       data-lyric-index={index}
@@ -135,6 +143,7 @@ function LyricRow({ line, index, current, active, synced, translation, songTitle
         gap && line.end - line.at < 2.5 ? 'short' : '',
         backOnly ? 'back-only' : '',
         synced && active ? 'is-active' : '',
+        waiting ? 'is-waiting' : '',
         synced && !active && index <= current ? 'is-past' : '',
       ].filter(Boolean).join(' ')}
     >
@@ -176,6 +185,9 @@ export default function NowPlaying({
   requestVoting,
   hasVotedSkip,
   skipVoteCount,
+  standbyLocked = false,
+  voteMode = 'auto',
+  votePercent = 50,
 }: Props) {
   const [view, setView] = useState<View>('art');
   const [tools, setTools] = useState(false);
@@ -198,18 +210,26 @@ export default function NowPlaying({
   const [trState, setTrState] = useState<{ key: string; map: Record<string, string> }>({ key: '', map: {} });
   const tr = trState.key === trackKey ? trState.map : {};
 
-  const [syncState, setSyncState] = useState<{ key: string; ready: boolean; current: number; activeIndexes: number[] }>({
+  const [syncState, setSyncState] = useState<{ key: string; ready: boolean; current: number; focus: number; activeIndexes: number[] }>({
     key: trackKey,
     ready: false,
     current: -1,
+    focus: -1,
     activeIndexes: [],
   });
   const hasSyncClock = syncState.key === trackKey && syncState.ready;
   const current = syncState.key === trackKey ? syncState.current : -1;
+  const focus = syncState.key === trackKey ? syncState.focus : -1;
   const activeIndexes = syncState.key === trackKey ? syncState.activeIndexes : [];
 
-  const [canvasState, setCanvasState] = useState<{ key: string; artworkUrl: string; aspect: CanvasAspect } | null>(null);
+  const [canvasState, setCanvasState] = useState<{ key: string; data: CanvasApiResponse } | null>(null);
   const [aspectMap, setAspectMap] = useState<Record<string, CanvasAspect>>({});
+  const [failedMedia, setFailedMedia] = useState<Record<string, boolean>>({});
+  const [nativeHls, setNativeHls] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setNativeHls(canPlayNativeHls()));
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   // Smooth metadata crossfade on track change without vertical bounce.
   const [shownMeta, setShownMeta] = useState(() => ({
@@ -222,12 +242,13 @@ export default function NowPlaying({
   const body = useRef<HTMLDivElement>(null);
   const clock = useRef(emptyLyricClock());
   const currentRef = useRef(-1);
+  const focusRef = useRef(-1);
   const activeKeyRef = useRef('');
   const playingRef = useRef(playing);
   const offsetRef = useRef(offset);
   const touch = useRef<[number, number, boolean] | null>(null);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastScrollCurrentRef = useRef(-2);
+  const lastScrollFocusRef = useRef(-2);
   const lastViewRef = useRef<View>(view);
   const lastTrackKeyRef = useRef(trackKey);
   const staggerRafRef = useRef(0);
@@ -283,8 +304,9 @@ export default function NowPlaying({
   useEffect(() => {
     clock.current = emptyLyricClock();
     currentRef.current = -1;
+    focusRef.current = -1;
     activeKeyRef.current = '';
-    lastScrollCurrentRef.current = -2;
+    lastScrollFocusRef.current = -2;
     cancelAnimationFrame(staggerRafRef.current);
     cancelAnimationFrame(scrollRafRef.current);
     if (staggerTimerRef.current) clearTimeout(staggerTimerRef.current);
@@ -315,7 +337,7 @@ export default function NowPlaying({
     return () => controller.abort();
   }, [trackKey, track.title, track.channelTitle, track.duration, skip]);
 
-  // Fetch 1:1 high-res cover artwork via public iTunes Search API.
+  // Fetch free looping video Canvas (Better Lyrics / Apple Music) + high-res 1:1 cover artwork.
   useEffect(() => {
     const controller = new AbortController();
     const query = new URLSearchParams({
@@ -324,19 +346,15 @@ export default function NowPlaying({
       duration: track.duration || '',
     });
     fetch('/api/canvas?' + query.toString(), { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : {}))
-      .then((data: CanvasPayload) => {
+      .then((r) => (r.ok ? r.json() : { artworkUrl: '', aspect: 'landscape' }))
+      .then((data: CanvasApiResponse) => {
         if (!controller.signal.aborted) {
-          setCanvasState({
-            key: trackKey,
-            artworkUrl: typeof data.artworkUrl === 'string' ? data.artworkUrl : '',
-            aspect: data.aspect || 'landscape',
-          });
+          setCanvasState({ key: trackKey, data });
         }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
-          setCanvasState({ key: trackKey, artworkUrl: '', aspect: 'landscape' });
+          setCanvasState({ key: trackKey, data: { artworkUrl: '', aspect: 'landscape', source: 'none' } });
         }
       });
     return () => controller.abort();
@@ -380,6 +398,11 @@ export default function NowPlaying({
     setAspectMap((prev) => (prev[url] === aspect ? prev : { ...prev, [url]: aspect }));
   }, []);
 
+  const handleMediaError = useCallback((url: string) => {
+    if (!url) return;
+    setFailedMedia((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+  }, []);
+
   // Listen to playback clock updates from the car/TV display.
   useEffect(() => {
     const socket = getSocket();
@@ -391,7 +414,7 @@ export default function NowPlaying({
       const isPlaying = typeof packet.playing === 'boolean' ? packet.playing : playingRef.current;
       clock.current = sampleLyricClock(c, packet.time, isPlaying, now);
       if (!c.sampled) {
-        setSyncState({ key: trackKey, ready: true, current: currentRef.current, activeIndexes: [] });
+        setSyncState({ key: trackKey, ready: true, current: currentRef.current, focus: focusRef.current, activeIndexes: [] });
       }
     };
     socket.on('progress', onProgress);
@@ -429,13 +452,14 @@ export default function NowPlaying({
     return ends;
   }, [lines]);
 
-  // High-precision animation loop for word fill, title-word aura, backing cues, and progressive dots.
+  // High-precision animation loop for word fill, aura (title + held notes), backing cues, staggered dots, and look-ahead focus.
   useEffect(() => {
     if (reading || view !== 'lyrics' || !hasSyncClock || !lines.length) return;
     let frame = 0;
     let words: HTMLElement[] = [];
     let backs: HTMLElement[] = [];
     let index = -2;
+    let focusIndex = -2;
     let activeKey = '';
     let gaps: { el: HTMLElement; dots: HTMLElement[]; start: number; end: number }[] = [];
     let shown = -Infinity;
@@ -446,14 +470,16 @@ export default function NowPlaying({
       const time = raw < shown && shown - raw < 0.4 ? shown : raw;
       shown = time;
       const nextIndex = lyricIndexAt(lines, time);
+      const nextFocus = computeLyricFocusIndex(lines, nextIndex, time);
       const singing: number[] = [];
       for (let i = nextIndex; i >= 0 && maxEnds[i] > time; i--) {
         if (lines[i].end > time) singing.push(i);
       }
       singing.reverse();
       const key = singing.join(',');
-      if (nextIndex !== index || key !== activeKey) {
+      if (nextIndex !== index || nextFocus !== focusIndex || key !== activeKey) {
         index = nextIndex;
+        focusIndex = nextFocus;
         activeKey = key;
         const rows = singing.map((i) => ({
           line: lines[i],
@@ -466,18 +492,26 @@ export default function NowPlaying({
             ? [{ el: element, dots: Array.from(element.querySelectorAll<HTMLElement>('.np-dots i')), start: line.at, end: line.end }]
             : []
         );
-        if (currentRef.current !== index || activeKeyRef.current !== key) {
+        if (currentRef.current !== index || focusRef.current !== focusIndex || activeKeyRef.current !== key) {
           currentRef.current = index;
+          focusRef.current = focusIndex;
           activeKeyRef.current = key;
-          setSyncState({ key: trackKey, ready: true, current: index, activeIndexes: singing });
+          setSyncState({ key: trackKey, ready: true, current: index, focus: focusIndex, activeIndexes: singing });
         }
       }
       for (const word of words) {
         const fill = wordProgress(time, Number(word.dataset.start), Number(word.dataset.end));
         word.style.setProperty('--fill', fill.toFixed(1));
         word.classList.toggle('is-sung', fill > 0);
-        // Only main-lyric words matching the song title get the subtle aura.
-        word.classList.toggle('is-glow', word.dataset.title === 'true' && fill > 0);
+        // Directional streak aura only on main lyrics: song title words or genuinely held notes (>= 1.15s).
+        const isMain = !word.closest('.np-back');
+        const shouldGlow = isMain && (
+          (word.dataset.title === 'true' && fill > 0) ||
+          (word.dataset.long === 'true' && fill > 10 && fill < 96)
+        );
+        word.classList.toggle('is-glow', shouldGlow);
+        const fxHost = word.parentElement?.classList.contains('np-word-fx') ? word.parentElement : null;
+        if (fxHost) fxHost.classList.toggle('is-glow', shouldGlow);
       }
       for (const back of backs) {
         back.classList.toggle('is-in', time >= Number(back.dataset.start) && time < Number(back.dataset.end));
@@ -493,7 +527,8 @@ export default function NowPlaying({
           const dp = Math.max(0, Math.min(1, scaled - i));
           if (dots[i]) dots[i].style.setProperty('--dp', dp.toFixed(3));
         }
-        el.classList.toggle('is-out', left <= 0.45);
+        // Start staggered exit early enough so dots 1 -> 2 -> 3 depart sequentially before vocals resume.
+        el.classList.toggle('is-out', left <= 0.62);
       }
       frame = requestAnimationFrame(tick);
     };
@@ -501,7 +536,7 @@ export default function NowPlaying({
     return () => cancelAnimationFrame(frame);
   }, [trackKey, view, hasSyncClock, lines, maxEnds, reading]);
 
-  // Staggered line-by-line cascade scroll (FLIP on GPU transforms, zero jump).
+  // Buttery staggered cascade scroll with look-ahead pre-scrolling on short pauses.
   useLayoutEffect(() => {
     const container = body.current;
     if (reading || view !== 'lyrics' || !hasSyncClock || !container) return;
@@ -520,16 +555,17 @@ export default function NowPlaying({
       }
     };
 
+    const targetIndex = focus >= 0 ? focus : current;
     const isFreshContext =
       lastViewRef.current !== view ||
       lastTrackKeyRef.current !== trackKey ||
-      lastScrollCurrentRef.current === -2;
-    const currentChanged = lastScrollCurrentRef.current !== current;
+      lastScrollFocusRef.current === -2;
+    const targetChanged = lastScrollFocusRef.current !== targetIndex;
     lastViewRef.current = view;
     lastTrackKeyRef.current = trackKey;
-    lastScrollCurrentRef.current = current;
+    lastScrollFocusRef.current = targetIndex;
 
-    const row = container.querySelector<HTMLElement>('[data-lyric-index="' + current + '"]');
+    const row = container.querySelector<HTMLElement>('[data-lyric-index="' + targetIndex + '"]');
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const computeGoal = () => {
       if (!row) return 0;
@@ -547,14 +583,14 @@ export default function NowPlaying({
       container.scrollTop = computeGoal();
       return;
     }
-    if (!currentChanged) return;
+    if (!targetChanged) return;
 
     const cRect = container.getBoundingClientRect();
     const allRows = Array.from(container.querySelectorAll<HTMLElement>('.np-line'));
     const beforeTop = new Map<HTMLElement, number>();
     for (const el of allRows) {
       const r = el.getBoundingClientRect();
-      if (r.bottom >= cRect.top - 180 && r.top <= cRect.bottom + 260) {
+      if (r.bottom >= cRect.top - 200 && r.top <= cRect.bottom + 280) {
         beforeTop.set(el, r.top);
       }
     }
@@ -563,15 +599,15 @@ export default function NowPlaying({
     clearStagger();
     const finalGoal = computeGoal();
     const deltaScroll = finalGoal - prevScroll;
-    if (Math.abs(deltaScroll) < 2) return;
+    if (Math.abs(deltaScroll) < 1.5) return;
 
-    if (Math.abs(deltaScroll) > container.clientHeight * 0.9) {
-      // Large seek: smoothly glide container scroll rather than flying rows from far away.
+    if (Math.abs(deltaScroll) > container.clientHeight * 0.95) {
+      // Large seek: smoothly glide container scroll instead of flinging rows from far away.
       let pos = prevScroll;
       let last = performance.now();
-      const until = last + 900;
+      const until = last + 880;
       const glide = (now: number) => {
-        pos = pos + (finalGoal - pos) * (1 - Math.exp(-Math.max(0, now - last) / 140));
+        pos = pos + (finalGoal - pos) * (1 - Math.exp(-Math.max(0, now - last) / 135));
         last = now;
         container.scrollTop = pos;
         if (now < until && Math.abs(finalGoal - pos) > 0.6) {
@@ -593,11 +629,11 @@ export default function NowPlaying({
 
     container.scrollTop = finalGoal;
 
-    const movingRows: { el: HTMLElement; dy: number }[] = [];
+    const movingRows: HTMLElement[] = [];
     for (const el of allRows) {
       const afterRect = el.getBoundingClientRect();
       const wasVisible = beforeTop.has(el);
-      const isVisible = afterRect.bottom >= cRect.top - 180 && afterRect.top <= cRect.bottom + 260;
+      const isVisible = afterRect.bottom >= cRect.top - 200 && afterRect.top <= cRect.bottom + 280;
       if (!wasVisible && !isVisible) continue;
       const oldTop = beforeTop.get(el) ?? afterRect.top + deltaScroll;
       const dy = oldTop - afterRect.top;
@@ -605,21 +641,23 @@ export default function NowPlaying({
       el.style.willChange = 'transform';
       el.style.transition = 'none';
       el.style.transform = `translate3d(0, ${dy.toFixed(2)}px, 0)`;
-      movingRows.push({ el, dy });
+      movingRows.push(el);
     }
 
     if (deltaScroll < 0) movingRows.reverse();
 
+    // Commit initial offset before the browser paints so there is zero 1-frame jump.
+    void container.offsetHeight;
+
     staggerRafRef.current = requestAnimationFrame(() => {
-      void container.offsetHeight;
-      movingRows.forEach(({ el }, rank) => {
-        const delay = Math.min(rank * 44, 320);
-        el.style.transition = `transform 600ms cubic-bezier(0.22, 1, 0.36, 1) ${delay}ms`;
+      movingRows.forEach((el, rank) => {
+        const delay = Math.min(rank * 36, 260);
+        el.style.transition = `transform 680ms cubic-bezier(0.2, 0.9, 0.25, 1) ${delay}ms`;
         el.style.transform = 'translate3d(0, 0, 0)';
       });
     });
 
-    staggerTimerRef.current = setTimeout(clearStagger, 980);
+    staggerTimerRef.current = setTimeout(clearStagger, 1020);
 
     const stopUser = () => clearStagger();
     container.addEventListener('touchstart', stopUser, { passive: true });
@@ -628,21 +666,42 @@ export default function NowPlaying({
       container.removeEventListener('touchstart', stopUser);
       container.removeEventListener('wheel', stopUser);
     };
-  }, [current, view, hasSyncClock, lines, reading, trackKey]);
+  }, [focus, current, view, hasSyncClock, lines, reading, trackKey]);
 
   const plainText = lyr?.plain || lines.map((l) => [l.main, l.back && `(${l.back})`].filter(Boolean).join(' ')).join('\n');
 
-  const resolvedCanvas = canvasState?.key === trackKey ? canvasState : null;
+  const resolvedCanvas = canvasState?.key === trackKey ? canvasState.data : null;
   const coverArtUrl = resolvedCanvas?.artworkUrl || track.thumbnail;
-  const explicitCanvasUrl = track.canvasUrl || '';
+
+  const isPlayable = (url?: string) => Boolean(url && !failedMedia[url] && (!isHlsUrl(url) || nativeHls));
+  const explicitCanvasUrl = isPlayable(track.canvasUrl) ? (track.canvasUrl || '') : '';
   const explicitKind: 'video' | 'image' = track.canvasType ?? (isVideoUrl(explicitCanvasUrl) ? 'video' : 'image');
   const explicitAspect: CanvasAspect | null = explicitCanvasUrl
     ? (track.canvasAspect || aspectMap[explicitCanvasUrl] || null)
     : null;
-  const isPortraitCanvas = Boolean(explicitCanvasUrl) && explicitAspect === 'portrait';
-  const showExplicitOnCover = Boolean(explicitCanvasUrl) && (explicitAspect === 'square' || explicitAspect === 'landscape');
-  const coverMediaSrc = showExplicitOnCover ? explicitCanvasUrl : coverArtUrl;
-  const coverMediaKind: 'video' | 'image' = showExplicitOnCover ? explicitKind : 'image';
+
+  const apiPortraitUrl = isPlayable(resolvedCanvas?.portraitVideoUrl)
+    ? (resolvedCanvas?.portraitVideoUrl || '')
+    : (resolvedCanvas?.hlsAspect === 'portrait' && isPlayable(resolvedCanvas?.hlsUrl) ? (resolvedCanvas?.hlsUrl || '') : '');
+  const apiSquareUrl = isPlayable(resolvedCanvas?.squareVideoUrl)
+    ? (resolvedCanvas?.squareVideoUrl || '')
+    : (resolvedCanvas?.hlsAspect === 'square' && isPlayable(resolvedCanvas?.hlsUrl) ? (resolvedCanvas?.hlsUrl || '') : '');
+
+  const portraitCanvasSrc = explicitCanvasUrl
+    ? (explicitAspect === 'portrait' ? explicitCanvasUrl : '')
+    : apiPortraitUrl;
+  const portraitCanvasKind: 'video' | 'image' = explicitCanvasUrl && explicitAspect === 'portrait' ? explicitKind : 'video';
+  const isPortraitCanvas = Boolean(portraitCanvasSrc);
+
+  const squareOrCoverCanvasSrc = explicitCanvasUrl
+    ? (explicitAspect === 'square' || explicitAspect === 'landscape' ? explicitCanvasUrl : '')
+    : apiSquareUrl;
+  const squareOrCoverCanvasKind: 'video' | 'image' = explicitCanvasUrl && (explicitAspect === 'square' || explicitAspect === 'landscape')
+    ? explicitKind
+    : 'video';
+
+  const coverMediaSrc = squareOrCoverCanvasSrc || coverArtUrl;
+  const coverMediaKind: 'video' | 'image' = squareOrCoverCanvasSrc ? squareOrCoverCanvasKind : 'image';
 
   return (
     <div
@@ -674,12 +733,13 @@ export default function NowPlaying({
         />
         <AmbientCanvas src={coverArtUrl} trackKey={trackKey} />
         <CrossfadeMedia
-          src={isPortraitCanvas ? explicitCanvasUrl : ''}
-          kind={explicitKind}
+          src={isPortraitCanvas ? portraitCanvasSrc : ''}
+          kind={portraitCanvasKind}
           className="np-canvas-bg"
           mediaClassName="np-canvas-full"
           fadeMs={1150}
           onAspectDetected={handleAspectDetected}
+          onMediaError={handleMediaError}
         />
         <div className="np-canvas-scrim" />
       </div>
@@ -701,6 +761,7 @@ export default function NowPlaying({
             mediaClassName="np-side"
             fadeMs={950}
             onAspectDetected={handleAspectDetected}
+            onMediaError={handleMediaError}
           />
         </div>
       )}
@@ -715,15 +776,19 @@ export default function NowPlaying({
               mediaClassName="np-cover"
               fadeMs={950}
               onAspectDetected={handleAspectDetected}
+              onMediaError={handleMediaError}
             />
           </div>
         ) : view === 'queue' ? (
           <>
             <div className="np-queue-actions">
-              <button type="button" onClick={onSkip} aria-pressed={!canApproveRequests && hasVotedSkip}>
-                <SkipForward size={17} /> {canApproveRequests ? 'ข้ามเพลงปัจจุบัน' : hasVotedSkip ? (requestVoting.enabled ? 'ยกเลิกโหวตข้าม' : 'ยกเลิกคำขอข้าม') : 'ขอข้ามเพลงปัจจุบัน'}
-                {requestVoting.enabled && skipVoteCount > 0 && <small>{skipVoteCount}/{requestVoting.threshold}</small>}
-              </button>
+              {!standbyLocked && (
+                <button type="button" onClick={onSkip} aria-pressed={!canApproveRequests && hasVotedSkip}>
+                  <SkipForward size={17} /> {canApproveRequests ? 'ข้ามเพลงปัจจุบัน' : hasVotedSkip ? (requestVoting.enabled ? 'ยกเลิกโหวตข้าม' : 'ยกเลิกคำขอข้าม') : 'ขอข้ามเพลงปัจจุบัน'}
+                  {requestVoting.enabled && skipVoteCount > 0 && <small>{skipVoteCount}/{requestVoting.threshold} ({votePercent}%)</small>}
+                  {!canApproveRequests && requestVoting.enabled && voteMode === 'admin' && <small>รอแอดมิน</small>}
+                </button>
+              )}
               <button type="button" onClick={() => leave(() => onMenu('search'))}><Plus size={17} /> ค้นหาเพื่อขอเพลง</button>
             </div>
             <SongRequests requests={requests} canApprove={canApproveRequests} onDecision={onRequestDecision} voting={requestVoting} />
@@ -732,7 +797,7 @@ export default function NowPlaying({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={t.thumbnail} alt="" />
                 <span><b>{t.title}</b><small>{i === 0 ? 'เพลงถัดไป · ' : ''}ขอโดย {t.addedBy}</small></span>
-                {t.id && <div className="np-track-actions">
+                {t.id && !standbyLocked && <div className="np-track-actions">
                   {i > 0 && <button type="button" className="queue-request-button" onClick={() => onRequestTrack(t.id!)}><ListPlus size={16} /> {canApproveRequests ? 'แซงคิว' : 'ขอแซงคิว'}</button>}
                   <button type="button" className="queue-request-button" onClick={() => onRequestJump(t.id!)}><Play size={16} /> {canApproveRequests ? 'ข้ามไป' : 'ขอข้ามไป'}</button>
                 </div>}
@@ -750,6 +815,7 @@ export default function NowPlaying({
                 line={line}
                 index={i}
                 current={current}
+                focus={focus}
                 active={activeIndexes.includes(i)}
                 synced={hasSyncClock}
                 translation={tr[line.main]}
@@ -795,7 +861,16 @@ export default function NowPlaying({
       <div className="np-ctl">
         <button type="button" onClick={() => setView(view === 'lyrics' ? 'art' : 'lyrics')} aria-label="เนื้อเพลง" aria-pressed={view === 'lyrics'}><MessageSquareQuote /></button>
         {onToggle && <button type="button" onClick={onToggle} aria-label={playing ? 'พัก' : 'เล่น'}>{playing ? <Pause size={38} /> : <Play size={38} />}</button>}
-        <button type="button" onClick={onSkip} aria-label={canApproveRequests ? 'ข้ามเพลง' : 'ขอข้ามเพลง'} aria-pressed={!canApproveRequests && hasVotedSkip}><SkipForward size={30} /></button>
+        <button
+          type="button"
+          disabled={standbyLocked}
+          onClick={onSkip}
+          aria-label={standbyLocked ? 'พักหน้าจอ เพิ่มเพลงได้อย่างเดียว' : canApproveRequests ? 'ข้ามเพลง' : 'ขอข้ามเพลง'}
+          aria-pressed={!canApproveRequests && hasVotedSkip}
+          style={standbyLocked ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
+        >
+          <SkipForward size={30} />
+        </button>
         <button type="button" className="request-badge" onClick={() => setView(view === 'queue' ? 'art' : 'queue')} aria-label={canApproveRequests && requests.length ? `คิว มีคำขอรออนุมัติ ${requests.length} รายการ` : 'คิว'} aria-pressed={view === 'queue'}>
           <ListMusic />{canApproveRequests && requests.length > 0 && <small>{requests.length}</small>}
         </button>

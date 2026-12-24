@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   classifyCanvasAspect,
+  extractEditorialVideosFromHtml,
+  extractMp4FromM3u8,
   extractPaletteFromPixels,
   fallbackPaletteFromKey,
+  isHlsUrl,
   isVideoUrl,
   lerpColor,
   rgbToCss,
@@ -25,7 +28,37 @@ test('artwork upgrade and video URL detection behave cleanly', () => {
   );
   assert.equal(isVideoUrl('https://cdn.example.com/loop.mp4?token=123'), true);
   assert.equal(isVideoUrl('https://cdn.example.com/loop.webm'), true);
+  assert.equal(isVideoUrl('https://mvod.itunes.apple.com/stream/master.m3u8'), true);
+  assert.equal(isHlsUrl('https://mvod.itunes.apple.com/stream/master.m3u8?a=1'), true);
+  assert.equal(isHlsUrl('https://cdn.example.com/loop.mp4'), false);
   assert.equal(isVideoUrl('https://cdn.example.com/cover.jpg'), false);
+});
+
+test('Apple Music editorialVideo HTML and M3U8 MP4 parsing work cleanly', () => {
+  const html = `<html><head><script id="serialized-server-data" type="application/json">${JSON.stringify({
+    data: {
+      editorialVideo: {
+        motionDetailTall: { video: 'https://mvod.itunes.apple.com/tall/master.m3u8' },
+        motionDetailSquare: { video: 'https://mvod.itunes.apple.com/square/master.m3u8' },
+      },
+    },
+  })}</script></head></html>`;
+  assert.deepEqual(extractEditorialVideosFromHtml(html), {
+    tall: 'https://mvod.itunes.apple.com/tall/master.m3u8',
+    square: 'https://mvod.itunes.apple.com/square/master.m3u8',
+  });
+
+  const m3u8 = [
+    '#EXTM3U',
+    '#EXT-X-STREAM-INF:BANDWIDTH=1200000',
+    'low.mp4',
+    '#EXT-X-STREAM-INF:BANDWIDTH=4500000',
+    'high.mp4',
+  ].join('\n');
+  assert.equal(
+    extractMp4FromM3u8(m3u8, 'https://mvod.itunes.apple.com/video/master.m3u8'),
+    'https://mvod.itunes.apple.com/video/high.mp4'
+  );
 });
 
 test('palette extraction and color interpolation return 4 valid ambient colors', () => {

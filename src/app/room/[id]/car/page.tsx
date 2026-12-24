@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import VoteBurst from '@/components/VoteBurst';
+import { clampVotePercent, getVoteThreshold, normalizeVoteMode, type VoteMode } from '@/lib/roomVote';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { QRCodeSVG } from 'qrcode.react';
@@ -82,6 +83,8 @@ interface RoomData {
   isPlaying: boolean;
   standbyMode?: boolean;
   voteEnabled?: boolean;
+  voteMode?: VoteMode;
+  votePercent?: number;
   standbyMessage?: string;
 }
 
@@ -508,8 +511,11 @@ export default function MonitorDisplayPage() {
   const currentTrack = room && room.currentIndex >= 0 ? room.queue[room.currentIndex] : undefined;
   const nextTrack = room && room.currentIndex >= 0 && room.currentIndex < room.queue.length - 1 ? room.queue[room.currentIndex + 1] : undefined;
   const upcomingTracks = room && room.currentIndex >= 0 ? room.queue.slice(room.currentIndex + 1) : [];
+  const voteMode = normalizeVoteMode(room?.voteMode);
+  const votePercent = clampVotePercent(room?.votePercent, 50);
   const skipVotes = room?.skipVotes || [];
-  const skipThreshold = (room?.members?.length || 1) <= 1 ? 1 : Math.max(2, Math.ceil((room?.members?.length || 1) / 2));
+  const skipThreshold = getVoteThreshold(room?.members?.length || 1, votePercent);
+  const skipVoteProgress = Math.min(100, Math.round((skipVotes.length / Math.max(1, skipThreshold)) * 100));
 
   return (
     <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#000', display: 'flex', flexDirection: 'column' }}>
@@ -620,9 +626,20 @@ export default function MonitorDisplayPage() {
 
           {/* Vote-Skip Badge */}
           {skipVotes.length > 0 && currentTrack && hiddenVotes !== skipVotes.join() && (
-            <div style={{ position: 'absolute', top: '72px', right: '18px', zIndex: 50, display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 18px', borderRadius: '999px', background: 'rgba(255,214,10,0.22)', border: '1px solid rgba(255,214,10,0.55)', backdropFilter: 'blur(18px)', color: '#fff3b0', fontSize: '15px', fontWeight: 700 }}>
-              <button type="button" aria-label="ปิด" onClick={() => setHiddenVotes(skipVotes.join())} style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', fontSize: 20 }}>×</button>
-              <Vote size={18} /> โหวตข้าม {skipVotes.length}/{skipThreshold}
+            <div className={`car-vote-badge ${skipVotes.length >= skipThreshold ? 'is-ready' : ''}`}>
+              <button type="button" aria-label="ปิด" onClick={() => setHiddenVotes(skipVotes.join())}>×</button>
+              <div className="car-vote-info">
+                <div className="car-vote-title">
+                  <Vote size={17} />
+                  <span>
+                    โหวตข้าม {skipVotes.length}/{skipThreshold} ({votePercent}%)
+                    {voteMode === 'admin' ? ' · รอแอดมิน' : ' · ข้ามอัตโนมัติ'}
+                  </span>
+                </div>
+                <div className="car-vote-bar">
+                  <span style={{ width: `${skipVoteProgress}%` }} />
+                </div>
+              </div>
             </div>
           )}
 
@@ -637,7 +654,7 @@ export default function MonitorDisplayPage() {
           </div>
 
           
-          <VoteBurst count={room?.skipVotes?.length || 0} />
+          <VoteBurst count={room?.voteEnabled !== false ? (room?.skipVotes?.length || 0) : 0} need={skipThreshold} mode={voteMode} percent={votePercent} />
           <Island note={notif} leaving={notifLeaving} />
 
           {/* Up Next Widget */}

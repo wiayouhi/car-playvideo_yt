@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { load, JSON_SCHEMA } from 'js-yaml';
 import {
   cleanSongTitle,
+  computeLyricFocusIndex,
   computeTitleWordFlags,
   extractTrackSongName,
   lyricIndexAt,
@@ -90,4 +91,19 @@ test('title matching marks only exact song title spans and ignores partial Latin
   assert.deepEqual(splitTextByTitle('Beloved forever', 'Love'), [
     { text: 'Beloved forever', isTitle: false },
   ]);
+});
+
+test('look-ahead lyric focus advances during brief pauses and before breaks end', () => {
+  const lines = parseLyrics('[00:01.00]<00:01.00>Hi <00:01.80>there<00:02.40>\n[00:04.20]Next line\n[00:12.00]After break');
+  assert.equal(computeLyricFocusIndex(lines, -1, 0.2), 0);
+  assert.equal(computeLyricFocusIndex(lines, 0, 1.5), 0);
+  // Line finishes at 2.4s with 1.8s pause before 4.2s -> scroll next line into place early.
+  assert.equal(computeLyricFocusIndex(lines, 0, 2.5), 1);
+  // Longer gap row pre-scrolls just before the break ends.
+  const withGap = [
+    { ...lines[0], at: 0, end: 5, main: '', back: '', mainParts: [], backParts: [], backGroups: [], side: '' },
+    { ...lines[1], at: 5, end: 9 },
+  ];
+  assert.equal(computeLyricFocusIndex(withGap, 0, 3.0), 0);
+  assert.equal(computeLyricFocusIndex(withGap, 0, 4.3), 1);
 });

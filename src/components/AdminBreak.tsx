@@ -1,43 +1,166 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Check, ImagePlus, MessageSquare, Sparkles, Trash2, Users } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
+import { defaultBreakContent, type BreakContent, type BreakMode } from '@/lib/roomVote';
 
-const MODES = [['auto', 'สลับเอง'], ['message', 'ข้อความ'], ['queue', 'ตารางคิว'], ['photo', 'รูป']];
+const MODES: [BreakMode, string][] = [
+  ['auto', 'สลับเอง'],
+  ['message', 'ข้อความ'],
+  ['queue', 'ตารางคิว'],
+  ['photo', 'รูป'],
+];
 
-export default function AdminBreak({ roomId, hostSecret }: { roomId: string; hostSecret: string }) {
+export default function AdminBreak({
+  roomId,
+  hostSecret,
+  allowMemberPosts = true,
+}: {
+  roomId: string;
+  hostSecret: string;
+  allowMemberPosts?: boolean;
+}) {
   const [text, setText] = useState('');
-  const [mode, setMode] = useState('auto');
+  const [mode, setMode] = useState<BreakMode>('auto');
   const [photo, setPhoto] = useState('');
   const [sent, setSent] = useState(false);
+  const [content, setContent] = useState<BreakContent>(() => defaultBreakContent(allowMemberPosts));
+
+  useEffect(() => {
+    const socket = getSocket();
+    const onBreak = (next: Partial<BreakContent>) => {
+      if (!next) return;
+      setContent({
+        mode: next.mode || 'auto',
+        photo: next.photo || '',
+        messages: Array.isArray(next.messages) ? next.messages : [],
+        allowMemberPosts: next.allowMemberPosts !== false,
+        posts: Array.isArray(next.posts) ? next.posts : [],
+      });
+    };
+    socket.on('break-content', onBreak);
+    socket.emit('get-break', { roomId });
+    return () => { socket.off('break-content', onBreak); };
+  }, [roomId]);
+
+  const effectiveAllow = typeof allowMemberPosts === 'boolean' ? allowMemberPosts : content.allowMemberPosts;
+
   const pick = (file?: File) => {
     if (!file) return;
     const img = new Image();
     img.onload = () => {
       const k = Math.min(1, 1280 / Math.max(img.width, img.height));
       const c = document.createElement('canvas');
-      c.width = img.width * k; c.height = img.height * k;
-      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-      setPhoto(c.toDataURL('image/jpeg', 0.7));
+      c.width = Math.max(1, Math.round(img.width * k));
+      c.height = Math.max(1, Math.round(img.height * k));
+      c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
+      setPhoto(c.toDataURL('image/jpeg', 0.72));
       URL.revokeObjectURL(img.src);
     };
     img.src = URL.createObjectURL(file);
   };
+
   const send = () => {
-    getSocket().emit('set-break', { roomId, hostSecret, mode, photo, messages: text.split('\n') });
+    getSocket().emit('set-break', {
+      roomId,
+      hostSecret,
+      mode,
+      photo,
+      messages: text.split('\n'),
+      allowMemberPosts: effectiveAllow,
+    });
     setSent(true);
     setTimeout(() => setSent(false), 1800);
   };
+
+  const toggleInteract = () => {
+    getSocket().emit('toggle-break-interact', {
+      roomId,
+      hostSecret,
+      allowMemberPosts: !effectiveAllow,
+    });
+  };
+
   return (
     <div className="ab">
-      <h3>หน้าจอตอนพัก</h3>
-      <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="ข้อความ บรรทัดละหนึ่งข้อความ จะสลับกันบนจอ" />
-      <div>{MODES.map(([id, label]) => <button type="button" key={id} aria-pressed={mode === id} onClick={() => setMode(id)}>{label}</button>)}</div>
-      <div>
-        <label>{photo ? 'เปลี่ยนรูป' : 'เลือกรูป'}<input type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} /></label>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {photo && <><img src={photo} alt="" /><button type="button" onClick={() => setPhoto('')}>เอารูปออก</button></>}
+      <div className="ab-head">
+        <h3><Sparkles size={17} /> หน้าจอตอนพัก</h3>
+        <button
+          type="button"
+          className={`vote-switch ${effectiveAllow ? 'on' : ''}`}
+          aria-pressed={effectiveAllow}
+          onClick={toggleInteract}
+        >
+          <i />
+          <span><Users size={13} /> ส่งข้อความ/รูป{effectiveAllow ? 'เปิด' : 'ปิด'}</span>
+        </button>
       </div>
-      <button type="button" className="ab-send" onClick={send}>{sent ? 'ส่งแล้ว' : 'ส่งขึ้นจอ'}</button>
+
+      <textarea
+        rows={3}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="ข้อความหลักของแอดมิน (บรรทัดละหนึ่งข้อความ จะสลับกันบนจอ)"
+      />
+
+      <div className="ab-modes">
+        {MODES.map(([id, label]) => (
+          <button type="button" key={id} aria-pressed={mode === id} onClick={() => setMode(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="ab-photo-row">
+        <label>
+          <ImagePlus size={15} /> {photo ? 'เปลี่ยนรูปพื้นหลัง' : 'เลือกรูปพื้นหลัง'}
+          <input type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
+        </label>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {photo && (
+          <>
+            <img src={photo} alt="" />
+            <button type="button" onClick={() => setPhoto('')}>เอารูปออก</button>
+          </>
+        )}
+      </div>
+
+      <button type="button" className="ab-send" onClick={send}>
+        {sent ? <><Check size={16} /> ส่งขึ้นจอแล้ว</> : 'อัปเดตหน้าจอพัก'}
+      </button>
+
+      {content.posts.length > 0 && (
+        <div className="ab-posts">
+          <div className="ab-posts-head">
+            <span><MessageSquare size={14} /> ข้อความ/รูปจากสมาชิก ({content.posts.length})</span>
+            <button
+              type="button"
+              onClick={() => getSocket().emit('delete-break-post', { roomId, hostSecret, clearAll: true })}
+            >
+              ล้างทั้งหมด
+            </button>
+          </div>
+          <div className="ab-posts-list">
+            {[...content.posts].reverse().slice(0, 8).map((p) => (
+              <div key={p.id} className="ab-post-row">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {p.photo && <img src={p.photo} alt="" />}
+                <span>
+                  <b>{p.text || '(รูปภาพ)'}</b>
+                  <small>{p.author}</small>
+                </span>
+                <button
+                  type="button"
+                  aria-label="ลบโพสต์"
+                  onClick={() => getSocket().emit('delete-break-post', { roomId, hostSecret, postId: p.id })}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
