@@ -36,7 +36,48 @@ function normalize(value: string) {
   return value.normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
 }
 
+function scriptOf(text: string) {
+  const s = text.replace(/\[[^\]]*\]|<[^>]*>/g, '');
+  const total = s.match(/\p{L}/gu)?.length || 1;
+  const share = (re: RegExp) => (s.match(re)?.length || 0) / total;
+  return share(/\p{Script=Thai}/gu) > 0.2 ? 'th' : share(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu) > 0.1 ? 'ja'
+    : share(/\p{Script=Hangul}/gu) > 0.15 ? 'ko' : share(/\p{Script=Han}/gu) > 0.3 ? 'zh' : 'latin';
+}
+
+// แปลทีละก้อน (endpoint ฟรีแบบไม่เป็นทางการของ Google)
+async function translate(texts: string[]) {
+  const target = scriptOf(texts.join('\n')) === 'th' ? 'en' : 'th';
+  const chunks: string[][] = [[]];
+  let size = 0;
+  for (const text of texts) {
+    if (size + text.length > 1500) { chunks.push([]); size = 0; }
+    chunks[chunks.length - 1].push(text);
+    size += text.length;
+  }
+  const tr: Record<string, string> = {};
+  await Promise.all(chunks.map(async (chunk) => {
+    try {
+      const response = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&dt=t&tl=' + target, {
+        method: 'POST', body: new URLSearchParams({ q: chunk.join('\n') }), signal: AbortSignal.timeout(7000),
+      });
+      const data = await response.json() as [[string][]];
+      const out = data[0].map((part) => part[0]).join('').split('\n');
+      if (out.length === chunk.length) chunk.forEach((text, i) => {
+        if (normalize(out[i]) !== normalize(text)) tr[text] = out[i].trim();
+      });
+    } catch {
+      // แปลไม่ได้ก็ยังแสดงเนื้อต้นฉบับ
+    }
+  }));
+  return tr;
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method === 'POST') {
+    const texts = Array.isArray(req.body?.texts)
+      ? (req.body.texts as unknown[]).filter((t): t is string => typeof t === 'string' && t.length <= 300).slice(0, 200) : [];
+    return res.status(200).json({ tr: texts.length ? await translate(texts) : {} });
+  }
   const title = cleanTitle(String(req.query.title || ''));
   const channel = String(req.query.artist || '').replace(/- Topic|official|VEVO/gi, '').trim();
   if (!title) return res.status(400).json({ synced: '', plain: '' });
@@ -53,33 +94,45 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ? durationText.split(':').reduce((total, part) => total * 60 + Number(part), 0) : 0;
 
   const search = async (name: string) => {
-    const data = await getJson('https://lrclib.net/api/search?track_name=' + encodeURIComponent(name));
-    return Array.isArray(data) ? data as RecordFromLibrary[] : [];
+    const url = 'https://lrclib.net/api/search?track_name=' + encodeURIComponent(name);
+    const data = await Promise.all([url, ...(artist ? [url + '&artist_name=' + encodeURIComponent(artist)] : [])].map(getJson));
+    return data.flatMap((d) => Array.isArray(d) ? d as RecordFromLibrary[] : []);
   };
-  const choose = (records: RecordFromLibrary[]) => {
-    const ranked = records
-      .filter((r) => r && typeof r.trackName === 'string' && (r.syncedLyrics || r.plainLyrics || r.lyricsfile))
+  const content = (r: RecordFromLibrary) => r.syncedLyrics || r.plainLyrics || r.lyricsfile || '';
+  const rank = (records: RecordFromLibrary[]) => {
+    const found = records
+      .filter((r) => r && typeof r.trackName === 'string' && content(r) && titles.includes(normalize(r.trackName)))
       .map((r) => {
-        const titleIndex = titles.indexOf(normalize(r.trackName || ''));
         const artistName = normalize(r.artistName || '');
-        const artistMatch = artists.some((a) => a === artistName || (a.length > 3 && artistName.includes(a)));
-        const durationBonus = duration && typeof r.duration === 'number'
-          ? Math.max(0, 8 - Math.abs(duration - r.duration) / 2) : 0;
-        const score = titleIndex < 0 ? -1 : 100 - titleIndex * 10 + (artistMatch ? 25 : 0) +
-          durationBonus + (r.hasWordSync ? 3 : r.syncedLyrics ? 2 : 0);
-        return { record: r, score };
-      })
-      .filter((r) => r.score >= 0)
-      .sort((a, b) => b.score - a.score);
-    return ranked[0]?.record;
+        return { r, script: scriptOf(content(r)), mine: artists.some((a) => a === artistName || (a.length > 3 && artistName.includes(a))) };
+      });
+    // ภาษาต้นฉบับ: ดูจากชื่อเพลง/ช่องก่อน ไม่งั้นใช้ภาษาที่พบมากสุดของศิลปินนี้
+    const name = title + channel;
+    const pool = found.some((f) => f.mine) ? found.filter((f) => f.mine) : found;
+    const count = (s: string) => pool.filter((f) => f.script === s).length;
+    const original = /\p{Script=Thai}/u.test(name) ? 'th' : /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(name) ? 'ja'
+      : /\p{Script=Hangul}/u.test(name) ? 'ko' : count('th') ? 'th'
+        : pool.map((f) => f.script).sort((a, b) => count(b) - count(a))[0];
+    const seen = new Set<string>();
+    return found
+      .map(({ r, script, mine }) => ({
+        r,
+        score: 100 - titles.indexOf(normalize(r.trackName || '')) * 10 + (mine ? 25 : 0) + (script === original ? 20 : 0) +
+          (duration && typeof r.duration === 'number' ? Math.max(0, 8 - Math.abs(duration - r.duration) / 2) : 0) +
+          (r.hasWordSync ? 14 : r.syncedLyrics ? 12 : 0),
+      }))
+      .sort((a, b) => b.score - a.score)
+      .map((f) => f.r)
+      .filter((r) => !seen.has(content(r)) && !!seen.add(content(r)));
   };
 
-  let hit = choose(await search(song));
-  if (!hit && pieces.length === 2) {
+  let ranked = rank(await search(song));
+  if (!ranked.length && pieces.length === 2) {
     const other = reversed ? pieces[1] : pieces[0];
-    if (other !== song) hit = choose(await search(other));
+    if (other !== song) ranked = rank(await search(other));
   }
-  if (!hit && song !== title) hit = choose(await search(title));
+  if (!ranked.length && song !== title) ranked = rank(await search(title));
+  const hit = ranked[(Math.max(0, Math.trunc(Number(req.query.skip))) || 0) % (ranked.length || 1)];
 
   let lines: ReturnType<typeof parseLyricsFile> = [];
   if (hit?.lyricsfile) {
@@ -97,5 +150,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       plain = fallback.lyrics;
     }
   }
-  return res.status(200).json({ synced: hit?.syncedLyrics || '', plain, lines });
+  return res.status(200).json({ synced: hit?.syncedLyrics || '', plain, lines, total: ranked.length });
 }

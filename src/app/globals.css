@@ -886,3 +886,49 @@ html:not([data-seen]) .page-in{animation-delay:2.2s}
   .np .np-line { font-size: clamp(30px, 2.8vw, 46px); }
 }
 @media (prefers-reduced-motion: reduce) { .np>.np-bg, .np>.np-side, .np .q-card { animation: none; } }
+
+/* เนื้อเพลง: ออร่าที่ตัวอักษร คำแปล สามจุด และแผงปรับ */
+.np>.np-aura{display:none}
+.np .np-line{font-size:clamp(26px,7vw,38px);line-height:1.4;padding:11px 0;transition:color .4s}
+.np-line.is-active .np-main{text-shadow:0 0 2px #fff8,0 0 10px #fff6}
+.np-line.is-active .np-main:has(.np-word){text-shadow:none}
+.np-word.is-sung{top:0}
+.np-line.is-active .np-word.is-sung{filter:drop-shadow(0 0 2px #fffc) drop-shadow(0 0 6px #fff6)}
+.np-tr{display:block;margin-top:3px;font-size:max(14px,.46em);font-weight:500;line-height:1.5;opacity:.65;text-shadow:none;animation:trIn .6s backwards}
+@keyframes trIn{from{opacity:0;translate:0 6px}}
+.np-back{grid-template-rows:1fr;transform:none;opacity:.4}
+
+.np .np-line.gap{display:grid;grid-template-rows:0fr;min-height:0;padding:0;transition:grid-template-rows .6s cubic-bezier(.3,.8,.2,1),padding .6s}
+.np .np-line.gap.is-active{grid-template-rows:1fr;padding:18px 0}
+.np .np-line.gap.short{grid-template-rows:0fr;padding:0}
+.np .np-line.gap.short i{display:none}
+.np-dots,.np-line.is-active .np-dots{display:flex;align-items:center;gap:14px;min-height:0;padding-left:4px;opacity:1;transform-origin:left}
+.np-line.is-active .np-dots{animation:breathe 2.4s ease-in-out .9s infinite}
+.np .np-line.right .np-dots{justify-content:flex-end}
+.np-dots i{width:14px;height:14px;margin:0;border-radius:50%;background:#ffffff38;opacity:0;transform:scale(0);animation:none;transition:transform .5s cubic-bezier(.3,1.8,.5,1),opacity .35s,background .4s,box-shadow .4s}
+.np-line.is-active .np-dots i{opacity:1;transform:none;animation:dotIn .7s cubic-bezier(.3,1.7,.5,1) backwards}
+.np-dots i:nth-child(2){animation-delay:.18s!important;transition-delay:.1s,.1s,0s,0s}
+.np-dots i:nth-child(3){animation-delay:.36s!important;transition-delay:.2s,.2s,0s,0s}
+.np-line[data-lit="1"] i:first-child,.np-line[data-lit="2"] i:nth-child(-n+2),.np-line[data-lit="3"] i{background:#fff;transform:scale(1.2);box-shadow:0 0 6px #fff,0 0 14px #fff8}
+.np .np-line.gap.is-out .np-dots i{opacity:0;transform:translateY(-18px) scale(1.7)}
+@keyframes dotIn{from{opacity:0;transform:translateY(18px) scale(0)}}
+@keyframes breathe{50%{scale:1.08}}
+
+.np-body{animation:viewIn .65s cubic-bezier(.2,.9,.2,1) backwards;scrollbar-width:none}
+.np-body::-webkit-scrollbar{display:none}
+.np-body:has(.np-lyrics){mask-image:linear-gradient(transparent,#000 9%,#000 86%,transparent)}
+@keyframes viewIn{from{opacity:0;translate:0 56px;filter:blur(12px)}}
+.np>.np-side{box-shadow:0 30px 70px #000b}
+
+.np-sync{flex-direction:column;align-items:center;gap:8px}
+.np .np-sync button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 14px;border-radius:99px;background:linear-gradient(#ffffff2b,#ffffff12);box-shadow:inset 0 1px #ffffff30,0 6px 18px #0005;transition:scale .2s,opacity .35s,translate .45s cubic-bezier(.3,1.6,.5,1)}
+.np .np-sync button:active{scale:.92}
+.np-tools{display:grid;grid-template-rows:0fr;width:100%;visibility:hidden;opacity:0;scale:.94;transition:grid-template-rows .45s cubic-bezier(.3,1,.4,1),opacity .3s,scale .45s,visibility .45s}
+.np-tools.open{grid-template-rows:1fr;visibility:visible;opacity:1;scale:1}
+.np-tools>div{display:flex;flex-wrap:wrap;justify-content:center;gap:7px;min-height:0;overflow:hidden;border-radius:24px;background:#ffffff10;backdrop-filter:blur(20px)}
+.np-tools.open>div{padding:12px}
+.np-tools p{width:100%;padding:0;text-align:center;font-size:12px;opacity:.65}
+.np .np-tools:not(.open) button{opacity:0;translate:0 14px}
+.np-tools button:nth-of-type(2){transition-delay:0s,.04s,.04s}.np-tools button:nth-of-type(3){transition-delay:0s,.08s,.08s}.np-tools button:nth-of-type(4){transition-delay:0s,.12s,.12s}.np-tools button:nth-of-type(5){transition-delay:0s,.16s,.16s}
+.np-lyrics.picking .np-line:not(.gap){cursor:pointer}
+@media (prefers-reduced-motion:reduce){.np-body,.np-tr,.np-dots,.np-dots i{animation:none!important}}
