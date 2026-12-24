@@ -200,3 +200,108 @@ export function withGaps(lines: LyricLine[]): LyricLine[] {
   });
   return out;
 }
+
+export function cleanSongTitle(value: string): string {
+  return value
+    .replace(/[\[(【（][^\])】）]*(?:official|music video|lyric|audio|\bmv\b|เนื้อเพลง|เวอร์ชัน|feat\.?|ft\.?|prod\.?)[^\])】）]*[\])】）]/gi, '')
+    .replace(/\s*(?:\bofficial\s*(?:music\s*)?(?:video|audio|lyrics?)|\b(?:music video|lyric video|lyrics|mv|4k|hd))\s*$/gi, '')
+    .replace(/\s+(?:feat\.?|ft\.?)\s+[^-–—|]+$/gi, '')
+    .trim();
+}
+
+export function normalizeMatchText(value: string): string {
+  return value.normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+}
+
+export function extractTrackSongName(rawTitle: string, channel = '') {
+  const title = cleanSongTitle(rawTitle);
+  const cleanChannel = channel.replace(/- Topic|official|VEVO/gi, '').trim();
+  const pieces = title.split(/\s+[-–—|]\s+/).map(cleanSongTitle).filter(Boolean);
+  const channelName = normalizeMatchText(cleanChannel);
+  const reversed = pieces.length === 2 && Boolean(channelName) && normalizeMatchText(pieces[1]) === channelName;
+  const song = pieces.length > 1 ? (reversed ? pieces[0] : pieces[pieces.length - 1]) : title;
+  const artist = pieces.length > 1 ? (reversed ? pieces[1] : pieces[0]) : cleanChannel;
+  return { title, channel: cleanChannel, song, artist, pieces, reversed };
+}
+
+function findTitleRanges(text: string, songTitle: string): [number, number][] {
+  const target = normalizeMatchText(cleanSongTitle(songTitle));
+  if (target.length < 2 || !text) return [];
+
+  let norm = '';
+  const charStarts: number[] = [];
+  const charEnds: number[] = [];
+  for (const match of text.matchAll(/[\p{L}\p{M}\p{N}]/gu)) {
+    const idx = match.index ?? 0;
+    const raw = match[0];
+    const normalized = raw.normalize('NFKC').toLocaleLowerCase();
+    for (const ch of normalized) {
+      if (!/[\p{L}\p{M}\p{N}]/u.test(ch)) continue;
+      norm += ch;
+      charStarts.push(idx);
+      charEnds.push(idx + raw.length);
+    }
+  }
+  if (norm.length < target.length) return [];
+
+  const asciiOnly = /^[a-z0-9]+$/i.test(target);
+  const ranges: [number, number][] = [];
+  let cursor = 0;
+  while (cursor <= norm.length - target.length) {
+    const found = norm.indexOf(target, cursor);
+    if (found === -1) break;
+    const rawStart = charStarts[found];
+    const rawEnd = charEnds[found + target.length - 1];
+    let ok = true;
+    if (asciiOnly) {
+      const before = rawStart > 0 ? text[rawStart - 1] : '';
+      const after = rawEnd < text.length ? text[rawEnd] : '';
+      if ((before && /[\p{L}\p{N}]/u.test(before)) || (after && /[\p{L}\p{N}]/u.test(after))) ok = false;
+    }
+    if (ok) {
+      ranges.push([rawStart, rawEnd]);
+      cursor = found + target.length;
+    } else {
+      cursor = found + 1;
+    }
+  }
+  return ranges;
+}
+
+export function computeTitleWordFlags(parts: LyricPart[], songTitle: string): boolean[] {
+  const flags = parts.map(() => false);
+  if (!parts.length || !songTitle) return flags;
+  let joined = '';
+  const spans: [number, number][] = [];
+  for (const part of parts) {
+    const start = joined.length;
+    joined += part.text;
+    spans.push([start, joined.length]);
+  }
+  const ranges = findTitleRanges(joined, songTitle);
+  if (!ranges.length) return flags;
+  for (let i = 0; i < parts.length; i++) {
+    const raw = parts[i].text;
+    const leading = raw.length - raw.trimStart().length;
+    const trailing = raw.length - raw.trimEnd().length;
+    const s = spans[i][0] + leading;
+    const e = spans[i][1] - trailing;
+    if (e <= s) continue;
+    flags[i] = ranges.some(([rs, re]) => s < re && e > rs);
+  }
+  return flags;
+}
+
+export function splitTextByTitle(text: string, songTitle: string): { text: string; isTitle: boolean }[] {
+  const ranges = findTitleRanges(text, songTitle);
+  if (!ranges.length) return text ? [{ text, isTitle: false }] : [];
+  const out: { text: string; isTitle: boolean }[] = [];
+  let cursor = 0;
+  for (const [start, end] of ranges) {
+    if (start > cursor) out.push({ text: text.slice(cursor, start), isTitle: false });
+    out.push({ text: text.slice(start, end), isTitle: true });
+    cursor = end;
+  }
+  if (cursor < text.length) out.push({ text: text.slice(cursor), isTitle: false });
+  return out;
+}

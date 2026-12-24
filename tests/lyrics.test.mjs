@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { load, JSON_SCHEMA } from 'js-yaml';
-import { lyricIndexAt, parseLyrics, parseLyricsFile, wordProgress } from '../src/lib/lyrics.ts';
+import {
+  cleanSongTitle,
+  computeTitleWordFlags,
+  extractTrackSongName,
+  lyricIndexAt,
+  parseLyrics,
+  parseLyricsFile,
+  splitTextByTitle,
+  wordProgress,
+} from '../src/lib/lyrics.ts';
 import { emptyLyricClock, readLyricClock, sampleLyricClock } from '../src/lib/lyricClock.ts';
 
 test('line-only lyrics stay whole and follow their timestamps', () => {
@@ -63,4 +72,22 @@ test('small clock corrections are bounded', () => {
   const clock = sampleLyricClock(emptyLyricClock(), 10, true, 1000);
   const corrected = sampleLyricClock(clock, 10.7, true, 1250);
   assert.equal(corrected.time, 10.31);
+});
+
+test('title matching marks only exact song title spans and ignores partial Latin words', () => {
+  assert.equal(cleanSongTitle('Artist - First Love (Official MV)'), 'Artist - First Love');
+  assert.equal(extractTrackSongName('Artist - First Love (Official MV)', 'Artist').song, 'First Love');
+  assert.equal(extractTrackSongName('โต๊ะริม - NONT TANONT [Official MV]', 'NONT TANONT - Topic').song, 'โต๊ะริม');
+
+  const lines = parseLyrics('[00:01.00]<00:01.00>My <00:01.50>first <00:02.00>love <00:02.50>forever <00:03.00>firstlovely\n[00:05.00]End');
+  assert.deepEqual(computeTitleWordFlags(lines[0].mainParts, 'First Love'), [false, true, true, false, false]);
+
+  assert.deepEqual(splitTextByTitle('นั่งอยู่โต๊ะริมคนเดียว', 'โต๊ะริม'), [
+    { text: 'นั่งอยู่', isTitle: false },
+    { text: 'โต๊ะริม', isTitle: true },
+    { text: 'คนเดียว', isTitle: false },
+  ]);
+  assert.deepEqual(splitTextByTitle('Beloved forever', 'Love'), [
+    { text: 'Beloved forever', isTitle: false },
+  ]);
 });
