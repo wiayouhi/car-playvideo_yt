@@ -32,6 +32,7 @@ export const authOptions: NextAuthOptions = {
   ],
   session: {
     strategy: "jwt",
+    maxAge: 60 * 60 * 24 * 90,
   },
   callbacks: {
     async jwt({ token, user, account }) {
@@ -43,6 +44,23 @@ export const authOptions: NextAuthOptions = {
         token.refreshToken = account.refresh_token;
         token.accessTokenExpires = account.expires_at ? account.expires_at * 1000 : 0;
         token.provider = "google";
+      }
+      // ต่ออายุ token ของ Google เอง ไม่ต้องล็อกอินใหม่
+      if (token.refreshToken && Date.now() > Number(token.accessTokenExpires) - 60000) {
+        try {
+          const r = await fetch("https://oauth2.googleapis.com/token", {
+            method: "POST",
+            body: new URLSearchParams({
+              client_id: process.env.GOOGLE_CLIENT_ID || "", client_secret: process.env.GOOGLE_CLIENT_SECRET || "",
+              grant_type: "refresh_token", refresh_token: String(token.refreshToken),
+            }),
+          });
+          const data = await r.json();
+          if (r.ok) {
+            token.accessToken = data.access_token;
+            token.accessTokenExpires = Date.now() + data.expires_in * 1000;
+          }
+        } catch {}
       }
       return token;
     },

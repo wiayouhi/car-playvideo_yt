@@ -102,13 +102,15 @@ export function parseLyrics(synced: string): LyricLine[] {
   }
   entries.sort((a, b) => a.at - b.at);
 
+  let voice: LyricLine['side'] = ''; // คนร้องคนเดิมจนกว่าจะมีป้ายใหม่
   return entries.map(({ at, raw }, i) => {
     const next = entries.slice(i + 1).find((entry) => entry.at > at);
     const lastMark = [...raw.matchAll(/<(\d+):(\d+(?:\.\d+)?)>/g)].at(-1);
     const lastTime = lastMark ? Math.max(0, timestamp(lastMark[1], lastMark[2]) - offset) : at;
     const end = next?.at ?? Math.max(at + 6, lastTime + 2);
-    const cleanRaw = raw.replace(/^(\s*(?:<\d+:\d+(?:\.\d+)?>\s*)*)(ชาย|หญิง|M|F|v1|v2)\s*[:：]\s*/i, '$1');
-    const side = /^(?:\s*(?:<\d+:\d+(?:\.\d+)?>\s*)*)(หญิง|F|v2)\s*[:：]/i.test(raw) ? 'right' : '';
+    const cleanRaw = raw.replace(/^(\s*(?:<\d+:\d+(?:\.\d+)?>\s*)*)(ผู้ชาย|ผู้หญิง|ชาย|หญิง|ช|ญ|male|female|M|F|A|B|v1|v2)\s*[:：]\s*/i, '$1');
+    const side = /^(?:\s*(?:<\d+:\d+(?:\.\d+)?>\s*)*)(ผู้หญิง|หญิง|ญ|female|F|B|v2)\s*[:：]/i.test(raw) ? 'right' : '';
+    if (cleanRaw !== raw) voice = side as LyricLine['side'];
     // Enhanced LRC timestamps are absolute and share the line's offset.
     const shifted = cleanRaw.replace(/<(\d+):(\d+(?:\.\d+)?)>/g, (_, m: string, s: string) => {
       const time = Math.max(0, timestamp(m, s) - offset);
@@ -116,7 +118,7 @@ export function parseLyrics(synced: string): LyricLine[] {
     });
     const timed = splitTimedText(shifted, at, end);
     const plain = cleanRaw.replace(/<\d+:\d+(?:\.\d+)?>/g, '');
-    return makeLine(at, end, plain, timed, side as LyricLine['side']);
+    return makeLine(at, end, plain, timed, voice);
   });
 }
 
@@ -129,6 +131,7 @@ export function parseLyricsFile(file: unknown): LyricLine[] {
     .filter((line) => line && typeof line.text === 'string' && typeof line.start_ms === 'number' &&
       Number.isFinite(line.start_ms) && line.start_ms >= 0)
     .sort((a, b) => Number(a.start_ms) - Number(b.start_ms));
+  let voice: LyricLine['side'] = '';
   return source.map((line, index) => {
     const at = Number(line.start_ms) / 1000;
     const nextLine = source.slice(index + 1).find((entry) => Number(entry.start_ms) > Number(line.start_ms));
@@ -138,8 +141,8 @@ export function parseLyricsFile(file: unknown): LyricLine[] {
     const end = typeof line.end_ms === 'number' && Number.isFinite(line.end_ms) && line.end_ms > Number(line.start_ms)
       ? line.end_ms / 1000 : Math.max(next, wordEnd);
     const text = String(line.text);
-    const speaker = text.match(/^(ชาย|หญิง|M|F|v1|v2)\s*[:：]\s*/i);
-    const side = speaker && /หญิง|f|v2/i.test(speaker[1]) ? 'right' : '';
+    const speaker = text.match(/^(ผู้ชาย|ผู้หญิง|ชาย|หญิง|ช|ญ|male|female|M|F|A|B|v1|v2)\s*[:：]\s*/i);
+    if (speaker) voice = /หญิง|ญ|^f|^b$|v2/i.test(speaker[1]) ? 'right' : '';
     const plain = speaker ? text.slice(speaker[0].length) : text;
     let timed: Fragment[] | null = null;
     if (Array.isArray(line.words) && line.words.length) {
@@ -161,7 +164,7 @@ export function parseLyricsFile(file: unknown): LyricLine[] {
           (i === 0 || w.start >= parts[i - 1].start))) timed = parts;
       }
     }
-    return makeLine(at, end, plain, timed, side);
+    return makeLine(at, end, plain, timed, voice);
   });
 }
 
@@ -183,4 +186,17 @@ export function wordProgress(time: number, start: number, end: number): number {
   if (time < start) return 0;
   if (end <= start || time >= end) return 100;
   return Math.max(0, Math.min(100, ((time - start) / (end - start)) * 100));
+}
+
+// Insert "no vocals" rows (three dots) for the intro and long instrumental breaks.
+export function withGaps(lines: LyricLine[]): LyricLine[] {
+  const gap = (at: number, end: number): LyricLine => ({ at, end, main: '', back: '', mainParts: [], backParts: [], backGroups: [], side: '' });
+  const out: LyricLine[] = lines[0]?.at > 4 ? [gap(0, lines[0].at)] : [];
+  lines.forEach((line, i) => {
+    const next = lines[i + 1];
+    const sung = Math.max(0, ...line.mainParts.map((p) => p.end), ...line.backParts.map((p) => p.end));
+    if (next && sung && next.at - sung > 5 && (line.main || line.back)) out.push({ ...line, end: sung }, gap(sung, next.at));
+    else out.push(line);
+  });
+  return out;
 }

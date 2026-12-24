@@ -24,6 +24,7 @@ import {
 import {
   clearUserSession,
   getRecentRooms,
+  removeRecentRoom,
   getUserSession,
   RecentRoomItem,
   UserCookieSession,
@@ -76,7 +77,12 @@ export default function HomePage() {
         loggedInAt: new Date().toISOString(),
       });
     }
-    setRecentRooms(getRecentRooms());
+    // แสดงเฉพาะห้องที่ยังมีอยู่
+    Promise.all(getRecentRooms().map(async (r) => {
+      const status = await fetch('/api/rooms/' + r.roomId, { cache: 'no-store' }).then((x) => x.status).catch(() => 0);
+      if (status === 404) removeRecentRoom(r.roomId);
+      return status === 404 ? null : r;
+    })).then((list) => setRecentRooms(list.flatMap((r) => (r ? [r] : []))));
     fetchRooms();
     const interval = setInterval(fetchRooms, 10000);
     return () => clearInterval(interval);

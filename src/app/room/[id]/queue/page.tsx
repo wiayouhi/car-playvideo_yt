@@ -896,7 +896,6 @@ export default function QueueRoomPage() {
         {activeTab === 'playlist' && (
           <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
             {canControl && <button type="button" className={`vote-switch ${room?.voteEnabled === false ? '' : 'on'}`} aria-pressed={room?.voteEnabled !== false} onClick={() => getSocket().emit('toggle-vote', { roomId, hostSecret, enabled: room?.voteEnabled === false })}><i />โหวตข้าม: {room?.voteEnabled === false ? 'ปิด' : 'เปิด'}</button>}
-            <button type="button" className="btn btn-secondary" onClick={() => setActiveTab('queue')}><ListMusic size={16} /> คิว ({room?.queue.length || 0})</button>
             <button type="button" className="btn btn-secondary" onClick={() => setActiveTab('admin')}><Shield size={16} /> {isHost ? 'แอดมิน' : 'สมาชิก'}</button>
           </div>
         )}
@@ -1018,7 +1017,7 @@ export default function QueueRoomPage() {
 
         {/* TAB 5: ADMIN PANEL, DISPLAYS & MEMBERS */}
         {activeTab === 'queue' && (
-          <QueueTools roomId={roomId} hostSecret={hostSecret} canManage={isHost} locked={(room as { locked?: boolean } | null)?.locked}
+          <QueueTools roomId={roomId} hostSecret={hostSecret} canManage={isHost} hidden={(room as { isPublic?: boolean } | null)?.isPublic === false} locked={(room as { locked?: boolean } | null)?.locked}
             queue={room?.queue || []} currentIndex={room?.currentIndex ?? -1} onAdd={addToQueue} onRequestNext={(item) => addToQueue(item, 'next')} />
         )}
         {activeTab === 'admin' && canControl && <AdminBreak roomId={roomId} hostSecret={hostSecret} />}

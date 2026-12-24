@@ -8,11 +8,22 @@ type Item = { videoId: string; title: string; thumbnail: string; channelTitle: s
 const GENRES = ['เพลงไทยป๊อป', 'ลูกทุ่ง', 'เพลงร็อกไทย', 'ฮิปฮอปไทย', 'T-Pop', 'K-Pop', 'อินดี้ไทย', 'Lo-fi', 'EDM', 'เพลงสากลฮิต'];
 const covers: Record<string, string> = {};
 let queue: Promise<unknown> = Promise.resolve();
-const search = async (q: string, limit: number, page = 1) => {
+const load = async (q: string, limit: number, page: number) => {
   const response = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}&limit=${limit}&page=${page}`);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || 'ค้นหาไม่สำเร็จ');
   return data.results || [];
+};
+
+const found = new Map<string, ReturnType<typeof load>>();
+const search = (q: string, limit: number, page = 1) => {
+  const key = `${q.toLowerCase()}|${limit}|${page}`;
+  let hit = found.get(key);
+  if (!hit) {
+    found.set(key, hit = load(q, limit, page));
+    hit.then((r) => { if (!r.length) found.delete(key); else setTimeout(() => found.delete(key), 300000); }, () => found.delete(key));
+  }
+  return hit;
 };
 
 function Genre({ name, onPick }: { name: string; onPick: (s: string) => void }) {
@@ -64,6 +75,14 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
     }, 250);
     return () => { live = false; clearTimeout(t); };
   }, [q, results, loading]);
+
+  // โหลดผลล่วงหน้าเมื่อหยุดพิมพ์ กดค้นหาแล้วได้ผลเร็วขึ้น
+  useEffect(() => {
+    const text = q.trim();
+    if (text.length < 3 || /^https?:/i.test(text)) return;
+    const t = setTimeout(() => { search(text, 60).catch(() => {}); }, 500);
+    return () => clearTimeout(t);
+  }, [q]);
 
   const reset = (v: string) => { seq.current++; setQ(v); setResults(null); setSug([]); setLoading(false); setError(''); };
   const run = async (v: string) => {

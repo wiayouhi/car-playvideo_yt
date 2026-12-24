@@ -4,9 +4,9 @@ import { ArrowDown, ArrowUp, Heart, ListStart, Lock, LockOpen, Plus, SkipForward
 import { getSocket } from '@/lib/socket';
 
 type Song = { id?: string; videoId: string; title: string; thumbnail: string; channelTitle: string; duration: string };
-type Props = { roomId: string; hostSecret: string; canManage: boolean; locked?: boolean; queue: Song[]; currentIndex: number; onAdd: (s: Song) => void; onRequestNext?: (s: Song) => void };
+type Props = { roomId: string; hostSecret: string; canManage: boolean; locked?: boolean; hidden?: boolean; queue: Song[]; currentIndex: number; onAdd: (s: Song) => void; onRequestNext?: (s: Song) => void };
 
-export default function QueueTools({ roomId, hostSecret, canManage, locked, queue, currentIndex, onAdd, onRequestNext }: Props) {
+export default function QueueTools({ roomId, hostSecret, canManage, locked, hidden, queue, currentIndex, onAdd, onRequestNext }: Props) {
   const [favs, setFavs] = useState<Song[]>([]);
   useEffect(() => { try { setFavs(JSON.parse(localStorage.getItem('favorites') || '[]')); } catch { /* empty */ } }, []);
   const toggle = (s: Song) => {
@@ -43,6 +43,9 @@ export default function QueueTools({ roomId, hostSecret, canManage, locked, queu
     <div style={{ maxWidth: 860, margin: '16px auto' }}>
       {canManage && <button type="button" className="btn btn-secondary btn-sm" style={{ marginBottom: 12 }} onClick={() => act('lock')}>
         {locked ? <Lock size={14} /> : <LockOpen size={14} />} {locked ? 'ปิดรับเพลงอยู่ กดเพื่อเปิด' : 'ปิดรับเพลง'}
+      </button>}
+      {canManage && <button type="button" className="btn btn-secondary btn-sm" style={{ marginBottom: 12, marginLeft: 8 }} onClick={() => act('visibility')}>
+        {hidden ? 'ห้องส่วนตัว (ซ่อนจากหน้าแรก)' : 'ห้องสาธารณะ กดเพื่อซ่อน'}
       </button>}
       {canManage && list('จัดลำดับคิว', queue.slice(currentIndex + 1), true)}
       {currentIndex >= 0 && list('กำลังเล่น', queue.slice(currentIndex, currentIndex + 1))}

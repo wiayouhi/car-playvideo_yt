@@ -1113,6 +1113,7 @@ export default async function SocketHandler(
             : rest.filter((q) => !seen.has(q.videoId) && seen.add(q.videoId));
           room.queue.splice(from, rest.length, ...next);
         } else if (action === 'lock') room.locked = !room.locked;
+        else if (action === 'visibility') room.isPublic = !room.isPublic;
         else if (['next', 'up', 'down'].includes(action)) {
           const list = [...room.queue];
           const i = list.findIndex((q) => q.id === id);

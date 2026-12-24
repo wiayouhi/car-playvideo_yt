@@ -124,6 +124,33 @@ export async function resolveYouTubeVideo(input: string): Promise<VideoResult | 
   return video && parsed.kind === 'channel-live' ? { ...video, duration: 'LIVE' } : video;
 }
 
+// Ask YouTube's JSON search endpoint directly; much lighter than scraping the results page.
+async function fastSearch(query: string): Promise<VideoResult[]> {
+  try {
+    const response = await fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(2500),
+      body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20250101.00.00', hl: 'th', gl: 'TH' } }, query, params: 'EgIQAQ%3D%3D' }),
+    });
+    if (!response.ok) return [];
+    const videos: VideoResult[] = [];
+    type Text = { simpleText?: string; runs?: { text: string }[] };
+    const read = (t?: Text) => t?.simpleText || t?.runs?.map((r) => r.text).join('') || '';
+    const walk = (node: unknown) => {
+      if (!node || typeof node !== 'object') return;
+      const v = (node as { videoRenderer?: { videoId?: string; title?: Text; ownerText?: Text; lengthText?: Text } }).videoRenderer;
+      if (!v) { Object.values(node).forEach(walk); return; }
+      if (v.videoId && read(v.title)) videos.push({
+        videoId: v.videoId, title: read(v.title), thumbnail: normalizeThumbnail(v.videoId),
+        channelTitle: read(v.ownerText), duration: read(v.lengthText) || 'LIVE',
+      });
+    };
+    walk(await response.json());
+    return videos;
+  } catch {
+    return [];
+  }
+}
+
 export async function searchYouTubeUnlimited(query: string, limit = 14, page = 1): Promise<VideoResult[]> {
   const cleanQuery = query.trim();
   if (!cleanQuery) return [];
@@ -138,6 +165,11 @@ export async function searchYouTubeUnlimited(query: string, limit = 14, page = 1
   const cacheKey = `q:${cleanQuery.toLowerCase()}:${limit}:${page}`;
   const cached = getCache(cacheKey);
   if (cached) return cached;
+
+  if (page === 1) {
+    const quick = (await fastSearch(cleanQuery)).slice(0, limit);
+    if (quick.length) { setCache(cacheKey, quick, SEARCH_TTL_MS); return quick; }
+  }
 
   try {
     const result = await ytSearch({ query: cleanQuery, pageStart: page, pageEnd: page } as unknown as string);

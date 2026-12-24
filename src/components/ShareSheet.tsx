@@ -195,9 +195,9 @@ export function ShareSheet({ open, onClose, title, text, url, roomId }: ShareShe
         </div>
 
         {/* QR + Link */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px', borderRadius: '14px', background: '#0e0e0e', border: '1px solid rgba(255,255,255,0.08)', marginBottom: '12px' }}>
-          <div style={{ background: '#fff', padding: '6px', borderRadius: '10px', flexShrink: 0 }}>
-            <QRCodeSVG value={url} size={68} />
+        <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'center', alignItems: 'center', gap: '12px', padding: '16px', borderRadius: '14px', background: '#0e0e0e', border: '1px solid rgba(255,255,255,0.08)', marginBottom: '12px' }}>
+          <div className="qr-card">
+            <QRCodeSVG value={url} size={220} level="H" fgColor="#0b1026" />
           </div>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ fontSize: '12.5px', fontWeight: 600 }}>สแกน QR เข้าห้อง</div>

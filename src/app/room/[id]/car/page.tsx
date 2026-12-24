@@ -598,8 +598,8 @@ export default function MonitorDisplayPage() {
               <h1 style={{ fontSize: 'clamp(24px, 4vw, 38px)', fontWeight: 800 }}>สแกน QR เพื่อเพิ่มเพลง</h1>
               <p style={{ fontSize: '15px', color: 'var(--text-secondary)', marginTop: '6px', marginBottom: '20px' }}>Room ID: <strong>{roomId}</strong></p>
               {joinUrl && (
-                <div style={{ background: '#fff', padding: '14px', borderRadius: '18px' }}>
-                  <QRCodeSVG value={joinUrl} size={172} />
+                <div className="qr-card">
+                  <QRCodeSVG value={joinUrl} size={340} level="H" fgColor="#0b1026" style={{ width: 'min(42vh, 70vw, 340px)', height: 'auto' }} />
                 </div>
               )}
             </div>
@@ -691,12 +691,12 @@ export default function MonitorDisplayPage() {
 
       {showQR && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(10px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }} onClick={() => setShowQR(false)}>
-          <div className="glass" style={{ padding: '24px', textAlign: 'center', maxWidth: '300px', width: '100%' }} onClick={(e) => e.stopPropagation()}>
+          <div className="glass" style={{ padding: '24px', textAlign: 'center', maxWidth: '360px', width: '100%' }} onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <span style={{ fontSize: '15px', fontWeight: 700 }}>สแกนเพื่อเพิ่มเพลง</span>
               <button type="button" className="btn-icon" onClick={() => setShowQR(false)}><X size={16} /></button>
             </div>
-            {joinUrl && <div style={{ background: '#fff', padding: '12px', borderRadius: '14px', display: 'inline-block', marginBottom: '10px' }}><QRCodeSVG value={joinUrl} size={168} /></div>}
+            {joinUrl && <div className="qr-card" style={{ marginBottom: 10 }}><QRCodeSVG value={joinUrl} size={280} level="H" fgColor="#0b1026" /></div>}
             <div style={{ fontSize: '14px', fontWeight: 700 }}>ROOM ID: {roomId}</div>
           </div>
         </div>

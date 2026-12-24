@@ -193,6 +193,10 @@ export function addRecentRoom(item: RecentRoomItem) {
   setJSON(COOKIE_KEYS.RECENT_ROOMS, next, MAX_AGE_30D);
 }
 
+export function removeRecentRoom(roomId: string) {
+  setJSON(COOKIE_KEYS.RECENT_ROOMS, getRecentRooms().filter((r) => r.roomId !== roomId), MAX_AGE_30D);
+}
+
 // ===== Recent Searches =====
 export function getRecentSearches(): string[] {
   return getJSON<string[]>(COOKIE_KEYS.RECENT_SEARCHES) || [];

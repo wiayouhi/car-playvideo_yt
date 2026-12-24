@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward } from 'lucide-react';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
 import { getSocket } from '@/lib/socket';
-import { lyricIndexAt, parseLyrics, wordProgress, type LyricLine, type LyricPart } from '@/lib/lyrics';
+import { lyricIndexAt, parseLyrics, withGaps, wordProgress, type LyricLine, type LyricPart } from '@/lib/lyrics';
 import { emptyLyricClock, readLyricClock, sampleLyricClock } from '@/lib/lyricClock';
 
 type Track = { id?: string; videoId?: string; title: string; thumbnail: string; addedBy?: string; channelTitle?: string; duration?: string };
@@ -39,7 +39,7 @@ function Words({ parts, text }: { parts: LyricPart[]; text: string }) {
         return (
           <Fragment key={i}>
             {before}
-            {word && <span className="np-word" data-start={part.start} data-end={part.end}>{word}</span>}
+            {word && <span className="np-word" data-start={part.start} data-end={part.end} data-long={part.end - part.start >= 0.9 || undefined}>{word}</span>}
             {after}
           </Fragment>
         );
@@ -68,8 +68,8 @@ function LyricRow({ line, index, current, active, synced }: {
         <>
           {line.main && <span className="np-main"><Words parts={line.mainParts} text={line.main} /></span>}
           {line.backGroups.map((back, i) => (
-            <span className="np-back" data-start={back.start} data-end={back.end} key={i}>
-              (<Words parts={back.parts} text={back.text} />)
+            <span className="np-back" data-start={back.start} data-end={Math.max(back.end + 0.6, line.end)} key={i}>
+              <span><span>(<Words parts={back.parts} text={back.text} />)</span></span>
             </span>
           ))}
         </>
@@ -138,7 +138,12 @@ function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, on
     return () => { socket.off('progress', onProgress); };
   }, [track.videoId, track.title]);
 
-  const lines = useMemo(() => lyr?.lines?.length ? lyr.lines : parseLyrics(lyr?.synced || ''), [lyr]);
+  const lines = useMemo(() => withGaps(lyr?.lines?.length ? lyr.lines : parseLyrics(lyr?.synced || '')), [lyr]);
+  const [reading, setReading] = useState(false);
+  const offsetKey = 'lyric-offset:' + (track.videoId || track.title);
+  const [offset, setOffset] = useState(() => { try { return Number(localStorage.getItem(offsetKey)) || 0; } catch { return 0; } });
+  const offsetRef = useRef(offset);
+  useEffect(() => { offsetRef.current = offset; try { localStorage.setItem(offsetKey, String(offset)); } catch {} }, [offset, offsetKey]);
   const maxEnds = useMemo(() => {
     const ends: number[] = [];
     for (const line of lines) ends.push(Math.max(ends.at(-1) ?? 0, line.end));
@@ -146,14 +151,14 @@ function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, on
   }, [lines]);
 
   useEffect(() => {
-    if (view !== 'lyrics' || !hasSyncClock || !lines.length) return;
+    if (reading || view !== 'lyrics' || !hasSyncClock || !lines.length) return;
     let frame = 0;
     let words: HTMLElement[] = [];
     let backs: HTMLElement[] = [];
     let index = -2;
     let activeKey = '';
     const tick = () => {
-      const time = readLyricClock(clock.current, performance.now());
+      const time = readLyricClock(clock.current, performance.now()) + offsetRef.current;
       const nextIndex = lyricIndexAt(lines, time);
       const singing: number[] = [];
       for (let i = nextIndex; i >= 0 && maxEnds[i] > time; i--) {
@@ -162,7 +167,6 @@ function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, on
       singing.reverse();
       const key = singing.join(',');
       if (nextIndex !== index || key !== activeKey) {
-        for (const back of backs) back.classList.remove('is-in');
         index = nextIndex;
         activeKey = key;
         const rows = singing.map((i) => ({
@@ -170,7 +174,7 @@ function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, on
           element: body.current?.querySelector<HTMLElement>('[data-lyric-index="' + i + '"]'),
         }));
         words = rows.flatMap(({ element }) => element ? Array.from(element.querySelectorAll<HTMLElement>('.np-word')) : []);
-        backs = rows.flatMap(({ element }) => element ? Array.from(element.querySelectorAll<HTMLElement>('.np-back')) : []);
+        backs = Array.from(body.current?.querySelectorAll<HTMLElement>('.np-back') ?? []);
         if (currentRef.current !== index) {
           currentRef.current = index;
           setCurrent(index);
@@ -182,7 +186,9 @@ function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, on
       }
       for (const word of words) {
         const fill = wordProgress(time, Number(word.dataset.start), Number(word.dataset.end));
-        word.style.setProperty('--fill', fill.toFixed(1) + '%');
+        word.style.setProperty('--fill', fill.toFixed(1));
+        word.classList.toggle('is-sung', fill > 0);
+        word.classList.toggle('is-glow', word.dataset.long === 'true' && fill > 0 && fill < 100);
       }
       for (const back of backs) {
         back.classList.toggle('is-in', time >= Number(back.dataset.start) && time < Number(back.dataset.end));
@@ -194,36 +200,35 @@ function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, on
       cancelAnimationFrame(frame);
       for (const back of backs) back.classList.remove('is-in');
     };
-  }, [view, hasSyncClock, lines, maxEnds]);
+  }, [view, hasSyncClock, lines, maxEnds, reading]);
 
   // Animate only on a line change. A new target starts from the current scroll
   // position, so rapid lines and seeks never queue competing scroll animations.
   useLayoutEffect(() => {
     const container = body.current;
-    if (view !== 'lyrics' || !hasSyncClock || !container) return;
+    if (reading || view !== 'lyrics' || !hasSyncClock || !container) return;
     const row = container.querySelector<HTMLElement>('[data-lyric-index="' + current + '"]');
     const target = row
       ? Math.max(0, container.scrollTop + row.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientHeight * 0.32)
       : 0;
+    const rows = Array.from(container.querySelectorAll<HTMLElement>('.np-line'));
+    // back vocals above the new line are about to collapse: aim for the final position
+    const shrink = rows.slice(0, Math.max(0, current)).reduce((sum, el) =>
+      sum + Array.from(el.querySelectorAll<HTMLElement>('.np-back:not(.is-in)')).reduce((h, back) => h + back.offsetHeight, 0), 0);
     const start = container.scrollTop;
-    const distance = target - start;
-    if (Math.abs(distance) < 1) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      container.scrollTop = target;
-      return;
+    container.scrollTop = Math.max(0, target - shrink);
+    const delta = container.scrollTop - start;
+    if (Math.abs(delta) < 1 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const view0 = container.getBoundingClientRect();
+    let order = 0;
+    for (const el of rows) {
+      const box = el.getBoundingClientRect();
+      if (box.bottom + delta < view0.top || box.top > view0.bottom + Math.abs(delta)) continue;
+      el.animate([{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }], {
+        duration: 620, delay: Math.min(order++, 9) * 45, easing: 'cubic-bezier(.25,.8,.25,1)', fill: 'backwards', composite: 'add',
+      });
     }
-    let frame = 0;
-    let started: number | undefined;
-    const scroll = (stamp: number) => {
-      if (started === undefined) started = stamp;
-      const progress = Math.min(1, (stamp - started) / 480);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      container.scrollTop = start + distance * eased;
-      if (progress < 1) frame = requestAnimationFrame(scroll);
-    };
-    frame = requestAnimationFrame(scroll);
-    return () => cancelAnimationFrame(frame);
-  }, [current, view, hasSyncClock, lines]);
+  }, [current, view, hasSyncClock, lines, reading]);
 
   const hook = current >= 0 && lines[current]?.main.length > 5 &&
     lines.filter((line) => line.main === lines[current].main).length > 1;
@@ -255,6 +260,8 @@ function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, on
         <button type="button" onClick={() => leave(() => onMenu('search'))}>ค้นหา</button>
         <button type="button" onClick={() => leave(() => onMenu('playlist'))}>คลังเพลง</button>
       </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {view !== 'art' && <img className="np-side" src={track.thumbnail} alt="" />}
       <div className="np-body" ref={body} key={view}>
         {view === 'art' ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -281,13 +288,23 @@ function NowPlayingContent({ track, next, playing, onClose, onToggle, onSkip, on
               </div>
             )) : <p>ยังไม่มีเพลงถัดไป</p>}
           </>
-        ) : !lyr ? <p>กำลังหาเนื้อเพลง...</p> : lines.length ? (
+        ) : !lyr ? <p>กำลังหาเนื้อเพลง...</p> : lines.length && !reading ? (
           <div className={'np-lyrics ' + (!hasSyncClock ? 'is-unsynced' : '')}>
             {!hasSyncClock && <small className="np-hint">เปิดจอภาพเพื่อให้เนื้อเพลงซิงค์ตามเวลาจริง</small>}
             {lines.map((line, i) => <LyricRow key={i} line={line} index={i} current={current} active={activeIndexes.includes(i)} synced={hasSyncClock} />)}
           </div>
-        ) : <p className="np-plain-lyrics">{lyr.plain || 'ไม่พบเนื้อเพลงนี้'}</p>}
+        ) : <p className="np-plain-lyrics">{lyr.plain || lines.map((l) => [l.main, l.back && `(${l.back})`].filter(Boolean).join(' ')).join('\n') || 'ไม่พบเนื้อเพลงนี้'}</p>}
       </div>
+      {view === 'lyrics' && lines.length > 0 && (
+        <div className="np-sync">
+          {!reading && <>
+            <button type="button" onClick={() => setOffset((v) => v - 0.25)}>ช้าลง</button>
+            <button type="button" onClick={() => setOffset(0)} aria-label="รีเซ็ตซิงค์">{offset > 0 ? '+' : ''}{offset.toFixed(2)} วิ</button>
+            <button type="button" onClick={() => setOffset((v) => v + 0.25)}>เร็วขึ้น</button>
+          </>}
+          <button type="button" onClick={() => setReading(!reading)}>{reading ? 'ซิงค์ตามเพลง' : 'อ่านเอง'}</button>
+        </div>
+      )}
       <h2>{track.title}</h2>
       <small>{track.channelTitle || track.addedBy}</small>
       <div className="np-ctl">
