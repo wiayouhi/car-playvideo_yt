@@ -1,0 +1,117 @@
+/* จอรถแบบกระจกใส */
+.car-root { --edge: rgba(255,255,255,.16); }
+.car-root .hud-glass, .car-root .endi, .car-root .island, .car-root .car-vote-badge, .car-root .ct-corner-pill, .car-root .ping {
+  background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.03) 45%), rgba(20,22,38,.46);
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 18px 48px rgba(0,0,0,.35);
+  -webkit-backdrop-filter: blur(26px) saturate(170%); backdrop-filter: blur(26px) saturate(170%);
+}
+
+/* แถบบน + ping */
+.hud-bar { position: absolute; top: 14px; left: 16px; right: 16px; z-index: 40; display: flex; align-items: center; gap: 10px; pointer-events: none; }
+.hud-bar > * { pointer-events: auto; }
+.hud-room { display: flex; align-items: center; gap: 10px; padding: 5px 16px 5px 6px; border-radius: 99px; min-width: 0; --x: -28px; --y: 0px; --out: .85s; }
+.hud-room b { font-size: 14px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-room span { font-size: 12px; opacity: .7; white-space: nowrap; }
+.hud-tools { margin-left: auto; display: flex; align-items: center; gap: 3px; padding: 4px; border-radius: 99px; --out: .72s; }
+.car-root .hud-tools .btn-icon, .car-root .hud-room .btn-icon { width: 34px; height: 34px; }
+.car-root .hud-tools .vote-switch { min-height: 34px; background: rgba(255,255,255,.08); }
+.hud-tools > * { --y: -14px; --in: calc(var(--n) * 50ms); --out: calc(.1s + var(--n) * 90ms); }
+.hud-tools > :nth-child(1) { --n: 0; } .hud-tools > :nth-child(2) { --n: 1; } .hud-tools > :nth-child(3) { --n: 2; }
+.hud-tools > :nth-child(4) { --n: 3; } .hud-tools > :nth-child(5) { --n: 4; } .hud-tools > :nth-child(6) { --n: 5; }
+.ping { display: flex; flex: none; align-items: center; gap: 7px; height: 36px; padding: 0 13px; border-radius: 99px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ping i { width: 8px; height: 8px; border-radius: 50%; background: #30d158; box-shadow: 0 0 8px currentColor; color: #30d158; }
+.ping.mid i { background: #ffd60a; color: #ffd60a; } .ping.bad i { background: #ff453a; color: #ff453a; }
+
+/* เข้า/ออกทีละชิ้น */
+.car-root .hud-item { transition: opacity .35s var(--in, 0s), translate .5s cubic-bezier(.22,1,.36,1) var(--in, 0s), visibility 0s; }
+.car-root.hud-off .hud-item { opacity: 0; translate: var(--x, 0px) var(--y, -18px); visibility: hidden; transition: opacity .35s var(--out, 0s), translate .45s cubic-bezier(.5,0,.75,0) var(--out, 0s), visibility 0s calc(var(--out, 0s) + .45s); }
+.hud-catch { position: absolute; inset: 0; z-index: 5; }
+
+.hud-req { position: absolute; left: 18px; bottom: 22px; z-index: 45; display: flex; align-items: center; gap: 10px; padding: 8px 18px 8px 9px; border-radius: 99px; max-width: min(70vw, 420px); --x: -40px; --y: 0px; }
+.hud-req > span { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 80%, #000); }
+.hud-req div { min-width: 0; }
+.hud-req small { display: block; font-size: 11px; opacity: .72; line-height: 1.2; }
+.hud-req b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* เพลงถัดไป + โหวต */
+.next-card { position: absolute; right: 18px; bottom: 22px; z-index: 55; display: flex; align-items: center; gap: 12px; width: min(88vw, 370px); padding: 12px 16px 12px 12px; border-radius: 24px; animation: nextIn .5s cubic-bezier(.22,1,.36,1) both; }
+.next-card img { flex: none; width: 74px; height: 50px; border-radius: 12px; object-fit: cover; }
+.next-card > div { min-width: 0; }
+.next-card b, .next-card small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.next-card small { font-size: 12px; opacity: .72; }
+.next-card.out img { animation: nextOut .3s ease-in forwards; }
+.next-card.out > div { animation: nextOut .3s .1s ease-in forwards; }
+.next-card.out { animation: nextOut .4s .25s ease-in forwards; }
+.car-root .car-vote-badge { border-color: rgba(255,214,10,.45); }
+.car-root .car-vote-badge.is-ready { border-color: rgba(48,209,88,.7); }
+.car-root .car-vote-badge.out { animation: nextOut .45s ease-in forwards; }
+@keyframes nextIn { from { opacity: 0; translate: 60px 0; } }
+@keyframes nextOut { to { opacity: 0; translate: 60px 0; visibility: hidden; } }
+
+/* การ์ด QR ช่วงท้ายเพลง */
+.car-root .endi { position: absolute; left: 18px; bottom: 22px; z-index: 54; display: flex; align-items: center; gap: 18px; padding: 14px 26px 14px 14px; max-width: calc(100% - 36px); border-radius: 30px; visibility: hidden; opacity: 0; translate: -40px 0; transition: opacity .45s .4s, translate .5s .4s, visibility 0s .9s; }
+.car-root .endi.on { visibility: visible; opacity: 1; translate: 0 0; transition: opacity .45s, translate .65s cubic-bezier(.22,1.2,.36,1); }
+.endi-qr { flex: none; padding: 9px; border-radius: 20px; background: #fff; line-height: 0; }
+.endi-qr svg { width: clamp(96px, 22vh, 164px); height: auto; }
+.endi-info { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.endi-row span { display: block; font-size: 12px; opacity: .72; }
+.endi-row strong { font-size: clamp(22px, 3.2vw, 32px); line-height: 1.2; letter-spacing: .1em; overflow-wrap: anywhere; }
+.car-root .endi-qr, .car-root .endi-info > * { opacity: 0; translate: -16px 0; transition: opacity .25s var(--out), translate .3s var(--out); }
+.car-root .endi.on .endi-qr, .car-root .endi.on .endi-info > * { opacity: 1; translate: 0 0; transition: opacity .4s var(--in), translate .5s var(--in); }
+.endi-info > :nth-child(1) { --out: 0s; --in: .35s; } .endi-info > :nth-child(2) { --out: .09s; --in: .47s; }
+.endi-info > :nth-child(3) { --out: .18s; --in: .59s; } .endi-qr { --out: .27s; --in: .25s; }
+@media (max-width: 760px) { .car-root .endi { bottom: 150px; } }
+
+/* แผงคิว: แถวออกทีละแถวก่อนแผงหุบ */
+.car-root .cq .cq-inner { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 26%, #16182a), #0a0b14 55%); border-left-color: var(--edge); }
+.car-root .cq li { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); }
+.car-root .cq li.first { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.car-root .cq h3 { --d: 60ms; }
+.car-root .cq-now, .car-root .cq h3, .car-root .cq li { transition: opacity .3s var(--d, 0s), translate .4s var(--d, 0s); }
+.car-root.hud-off .cq-now, .car-root.hud-off .cq h3, .car-root.hud-off .cq li { opacity: 0; translate: 60px 0; transition-delay: calc(.55s + var(--d, 0s)); }
+.car-root.hud-off .cq { transition: width .55s cubic-bezier(.22,1,.36,1) 1.35s, visibility 0s 1.9s; }
+.car-root.hud-off .cq .cq-inner { transition: opacity .3s 1.35s, transform .45s 1.35s; }
+
+/* หน้าไม่มีเพลง / QR เต็มจอ */
+.inv { position: absolute; inset: 0; z-index: 10; display: flex; overflow: hidden auto; background: #0a0d22; }
+.inv-modal { position: fixed; z-index: 90; cursor: pointer; animation: invFade .35s both; }
+.inv-sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.inv-sky > i { position: absolute; width: 85vmax; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, var(--c), transparent 65%); animation: invDrift 16s ease-in-out infinite alternate; }
+.inv-sky > i:nth-child(1) { --c: rgba(56,189,248,.5); left: -30vmax; top: -40vmax; }
+.inv-sky > i:nth-child(2) { --c: rgba(139,92,246,.55); right: -35vmax; top: -20vmax; animation-duration: 21s; animation-delay: -7s; }
+.inv-sky > i:nth-child(3) { --c: rgba(255,45,85,.42); left: 15vw; bottom: -55vmax; animation-duration: 18s; animation-delay: -4s; }
+.inv-eq { position: absolute; inset: auto 0 0; height: 24vh; display: flex; align-items: flex-end; gap: .7vw; padding: 0 .7vw; opacity: .3; }
+.inv-eq s { flex: 1; height: 100%; border-radius: 99px 99px 0 0; background: linear-gradient(#fff, transparent); transform-origin: bottom; animation: invEq 1s ease-in-out infinite alternate; }
+.inv-body { position: relative; display: flex; align-items: center; justify-content: center; gap: 5vw; width: 100%; margin: auto; padding: 4vmin; }
+.inv-qr { position: relative; flex: none; width: min(78vh, 44vw); animation: invPop .7s cubic-bezier(.22,1.3,.36,1) both; }
+.inv-qr > div { position: relative; aspect-ratio: 1; padding: 4%; border-radius: 8%; background: #fff; box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+.inv-qr svg { display: block; width: 100%; height: 100%; }
+.inv-qr > i { position: absolute; inset: 0; border-radius: 10%; border: 2px solid rgba(255,255,255,.6); animation: invWave 3.6s ease-out infinite; }
+.inv-qr > i:nth-child(2) { animation-delay: 1.2s; } .inv-qr > i:nth-child(3) { animation-delay: 2.4s; }
+.inv-info { display: flex; flex-direction: column; gap: 2.4vmin; min-width: 0; padding: 4vmin; border-radius: 36px; }
+.inv-info > * { animation: invRise .6s .15s cubic-bezier(.22,1,.36,1) both; }
+.inv-info > :nth-child(2) { animation-delay: .25s; } .inv-info > :nth-child(3) { animation-delay: .35s; }
+.inv-info > :nth-child(4) { animation-delay: .45s; } .inv-info > :nth-child(5) { animation-delay: .55s; }
+.inv-info p { font-size: clamp(13px, 2.4vmin, 22px); opacity: .75; overflow-wrap: anywhere; }
+.inv-info h1 { font-size: clamp(22px, 5.2vmin, 54px); line-height: 1.25; }
+.inv-code span { font-size: clamp(12px, 2.2vmin, 20px); opacity: .72; }
+.inv-code div { display: flex; flex-wrap: wrap; gap: 1vmin; margin-top: .8vmin; }
+.inv-code b { min-width: 1.5em; padding: 0 .15em; text-align: center; border-radius: .3em; background: rgba(255,255,255,.12); border: 1px solid var(--edge); font-size: clamp(26px, min(7.5vmin, 4vw), 76px); line-height: 1.4; font-variant-numeric: tabular-nums; }
+.inv-close { position: absolute; top: 18px; right: 18px; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; color: #fff; cursor: pointer; }
+@media (max-aspect-ratio: 1/1) {
+  .inv-body { flex-direction: column; gap: 3vh; }
+  .inv-qr { width: min(80vw, 50vh); }
+  .inv-info { align-items: center; text-align: center; }
+  .inv-code div { justify-content: center; }
+}
+@keyframes invFade { from { opacity: 0; } }
+@keyframes invDrift { to { transform: translate(14vmax, 10vmax) scale(1.2); } }
+@keyframes invEq { from { transform: scaleY(.08); } to { transform: scaleY(.9); } }
+@keyframes invPop { from { opacity: 0; scale: .85; } }
+@keyframes invRise { from { opacity: 0; translate: 0 22px; } }
+@keyframes invWave { from { transform: scale(1); opacity: .8; } to { transform: scale(1.25); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .car-root * { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; transition-delay: 0s !important; }
+}

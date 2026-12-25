@@ -436,6 +436,8 @@ export default async function SocketHandler(
   io.on('connection', (socket) => {
     const connectionId = socket.id;
     guardSocket(socket);
+    // ให้จอวัด ping: ตอบกลับทันที
+    socket.on('latency', (reply: unknown) => { if (typeof reply === 'function') reply(); });
     // Join Room with strict Host impersonation protection
     socket.on('join-room', async ({ roomId, nickname, isCarView, hostSecret }) => {
       try {

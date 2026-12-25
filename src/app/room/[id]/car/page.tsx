@@ -5,7 +5,6 @@ import VoteBurst from '@/components/VoteBurst';
 import { clampVotePercent, getVoteThreshold, normalizeVoteMode, type VoteMode } from '@/lib/roomVote';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowLeft,
   Bell,
@@ -14,7 +13,6 @@ import {
   ListMusic,
   Maximize2,
   Minimize2,
-  Monitor,
   Play,
   QrCode,
   RefreshCw,
@@ -23,7 +21,6 @@ import {
   User,
   Volume2,
   Vote,
-  X,
 } from 'lucide-react';
 import { ensureSocketEndpoint, getSocket } from '@/lib/socket';
 import { getRoomSession } from '@/lib/cookies';
@@ -32,6 +29,13 @@ import { EndInvite } from '@/components/EndInvite';
 import { CarQueue } from '@/components/CarQueue';
 import { CoverMorph, CoverTheme } from '@/components/CoverFx';
 import { ShareSheet } from '@/components/ShareSheet';
+import { InviteStage, PingChip, useBriefly, useHud } from '@/components/CarGlass';
+import './car-glass.css';
+
+// เวลาที่ข้อมูลค้างบนจอก่อนออกไป (มิลลิวินาที)
+const HUD_MS = 6000;
+const NEXT_MS = 8000;
+const INVITE_MS = 12000;
 
 declare global {
   interface Window {
@@ -556,41 +560,34 @@ export default function MonitorDisplayPage() {
   const skipThreshold = getVoteThreshold(room?.members?.length || 1, votePercent);
   const skipVoteProgress = Math.min(100, Math.round((skipVotes.length / Math.max(1, skipThreshold)) * 100));
 
+  const hudOn = useHud(currentTrack?.id || '', shareOpen || Boolean(currentTrack && (needsTapToPlay || playerError)), HUD_MS);
+  const inviteOn = useBriefly(currentTrack && endingId === currentTrack.videoId && !room?.standbyMode ? currentTrack.id : '', INVITE_MS);
+  const nextOn = useBriefly(showNextWidget && nextTrack ? nextTrack.id : '', NEXT_MS);
+  const voteKey = currentTrack && skipVotes.length ? skipVotes.join() : '';
+  const voteOn = useBriefly(voteKey, HUD_MS);
+  const roomName = room?.name || roomId;
+
   return (
-    <div style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#000', display: 'flex', flexDirection: 'column' }}>
+    <div className={`car-root ${hudOn ? '' : 'hud-off'}`} style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#000', display: 'flex', flexDirection: 'column' }}>
       <PortalLoader loading={initialLoading} corner="bottom-left" label={displayLabel} sublabel="กำลังเชื่อมต่อห้อง..." />
       <PortalLoader loading={Boolean(trackTransition)} corner="bottom-left" label="กำลังเปลี่ยนเพลง..." sublabel={trackTransition?.title || ''} thumbnail={trackTransition?.thumbnail} />
 
-      {/* Top Floating Bar */}
-      <header
-        style={{
-          position: 'absolute',
-          top: '14px',
-          left: '16px',
-          right: '16px',
-          zIndex: 40,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '10px',
-          pointerEvents: 'none',
-        }}
-      >
-        <div style={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 14px 4px 6px', borderRadius: '999px', background: 'rgba(12,13,20,0.78)', border: '1px solid rgba(255,255,255,0.18)', backdropFilter: 'blur(20px)' }}>
-          <Link href={`/room/${roomId}/queue`} className="btn-icon" style={{ width: '32px', height: '32px' }}><ArrowLeft size={16} /></Link>
-          <span className="pill-badge pill-red"><Monitor size={11} /> {displayLabel}</span>
-          <span style={{ fontSize: '13.5px', fontWeight: 700, maxWidth: '170px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{room?.name || roomId}</span>
-          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: connected ? '#30d158' : '#ff453a' }} />
+      {/* Top Floating Bar: เหลือแค่ ping เมื่อข้อมูลอื่นออกไปแล้ว */}
+      <header className="hud-bar">
+        <div className="hud-room hud-glass hud-item">
+          <Link href={`/room/${roomId}/queue`} className="btn-icon" aria-label="กลับ"><ArrowLeft size={16} /></Link>
+          <b>{roomName}</b>
+          <span>{displayLabel}</span>
         </div>
-
-        <div style={{ pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: '3px', padding: '4px', borderRadius: '999px', background: 'rgba(12,13,20,0.78)', border: '1px solid rgba(255,255,255,0.18)', backdropFilter: 'blur(20px)' }}>
-          <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={() => setShareOpen(true)} title="แชร์ห้อง"><Share2 size={16} /></button>
-          <button type="button" className={`vote-switch ${room?.voteEnabled === false ? '' : 'on'}`} aria-pressed={room?.voteEnabled !== false} onClick={() => getSocket().emit('toggle-vote', { roomId, fromDisplay: true, enabled: room?.voteEnabled === false })}><i />โหวต{room?.voteEnabled === false ? 'ปิด' : 'เปิด'}</button>
-          <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={() => getSocket().emit('vote-skip', { roomId, voter: displayLabel })} title="ข้ามเพลง"><SkipForward size={16} /></button>
-          <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={() => setShowQR((v) => !v)} title="QR Code"><QrCode size={16} /></button>
-          <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={() => setShowQueue((v) => !v)} title="ซ่อน/แสดงคิว">{showQueue ? <EyeOff size={16} /> : <Eye size={16} />}</button>
-          <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={toggleFullscreen} title="เต็มจอ">{isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+        <div className="hud-tools hud-glass hud-item">
+          <button type="button" className="btn-icon hud-item" onClick={() => setShareOpen(true)} title="แชร์ห้อง"><Share2 size={16} /></button>
+          <button type="button" className={`vote-switch hud-item ${room?.voteEnabled === false ? '' : 'on'}`} aria-pressed={room?.voteEnabled !== false} onClick={() => getSocket().emit('toggle-vote', { roomId, fromDisplay: true, enabled: room?.voteEnabled === false })}><i />โหวต{room?.voteEnabled === false ? 'ปิด' : 'เปิด'}</button>
+          <button type="button" className="btn-icon hud-item" onClick={() => getSocket().emit('vote-skip', { roomId, voter: displayLabel })} title="ข้ามเพลง"><SkipForward size={16} /></button>
+          <button type="button" className="btn-icon hud-item" onClick={() => setShowQR((v) => !v)} title="QR Code"><QrCode size={16} /></button>
+          <button type="button" className="btn-icon hud-item" onClick={() => setShowQueue((v) => !v)} title="ซ่อน/แสดงคิว">{showQueue ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+          <button type="button" className="btn-icon hud-item" onClick={toggleFullscreen} title="เต็มจอ">{isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
         </div>
+        <PingChip connected={connected} />
       </header>
 
       {/* Main Stage (minHeight: 0 ensures video iframe NEVER collapses!) */}
@@ -600,6 +597,8 @@ export default function MonitorDisplayPage() {
           <div className="yt-player-host" style={{ visibility: currentTrack ? 'visible' : 'hidden' }}>
             <div id="yt-monitor-player" />
           </div>
+
+          {currentTrack && !hudOn && <div className="hud-catch" aria-hidden="true" />}
 
           {currentTrack && needsTapToPlay && (
             <button
@@ -637,42 +636,29 @@ export default function MonitorDisplayPage() {
           )}
 
           {currentTrack && joinUrl && (
-            <EndInvite on={endingId === currentTrack.videoId && !room?.standbyMode} url={qrUrl} roomId={String(roomId).toUpperCase()} pin={pin} quick={Boolean(joinKey)} />
+            <EndInvite on={inviteOn} url={qrUrl} roomId={String(roomId).toUpperCase()} pin={pin} quick={Boolean(joinKey)} />
           )}
 
           <CoverTheme src={currentTrack?.thumbnail} />
           {currentTrack && <CoverMorph id={currentTrack.videoId} src={currentTrack.thumbnail} title={currentTrack.title} />}
 
           {/* Idle Screen */}
-          {!currentTrack && (
-            <div style={{ position: 'absolute', inset: 0, zIndex: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '24px', textAlign: 'center', background: '#08090d' }}>
-              <span className="pill-badge pill-red" style={{ marginBottom: '12px' }}><Monitor size={12} /> {displayLabel} พร้อมแสดงผล</span>
-              <h1 style={{ fontSize: 'clamp(24px, 4vw, 38px)', fontWeight: 800 }}>สแกน QR เพื่อเพิ่มเพลง</h1>
-              <p style={{ fontSize: '15px', color: 'var(--text-secondary)', marginTop: '6px', marginBottom: '20px' }}>Room ID: <strong>{roomId}</strong></p>
-              {joinUrl && (
-                <div className="qr-card">
-                  <QRCodeSVG value={qrUrl} size={340} level="H" fgColor="#0b1026" style={{ width: 'min(42vh, 70vw, 340px)', height: 'auto' }} />
-                </div>
-              )}
-            </div>
-          )}
+          {!currentTrack && <InviteStage url={joinUrl ? qrUrl : ''} roomId={roomId} roomName={roomName} pin={pin} />}
 
           {/* Requester Badge */}
           {currentTrack && (
-            <div style={{ position: 'absolute', bottom: '22px', left: '18px', zIndex: 45, display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 16px 8px 9px', borderRadius: '999px', background: 'rgba(12,13,20,0.86)', border: '1px solid rgba(255,255,255,0.2)', backdropFilter: 'blur(20px)', maxWidth: 'min(70vw, 420px)' }}>
-              <div style={{ width: '32px', height: '32px', borderRadius: '50%', background: '#ff2d55', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <User size={15} color="#fff" />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '10.5px', color: 'rgba(255,255,255,0.68)', lineHeight: 1.1 }}>ขอเพลงโดย</div>
-                <div style={{ fontSize: '14.5px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentTrack.addedBy}</div>
+            <div className="hud-req hud-glass hud-item">
+              <span><User size={15} /></span>
+              <div>
+                <small>ขอเพลงโดย</small>
+                <b>{currentTrack.addedBy}</b>
               </div>
             </div>
           )}
 
           {/* Vote-Skip Badge */}
-          {skipVotes.length > 0 && currentTrack && hiddenVotes !== skipVotes.join() && (
-            <div className={`car-vote-badge ${skipVotes.length >= skipThreshold ? 'is-ready' : ''}`}>
+          {voteKey && hiddenVotes !== voteKey && (
+            <div className={`car-vote-badge ${skipVotes.length >= skipThreshold ? 'is-ready' : ''} ${voteOn ? '' : 'out'}`}>
               <button type="button" aria-label="ปิด" onClick={() => setHiddenVotes(skipVotes.join())}>×</button>
               <div className="car-vote-info">
                 <div className="car-vote-title">
@@ -705,35 +691,22 @@ export default function MonitorDisplayPage() {
 
           {/* Up Next Widget */}
           {showNextWidget && nextTrack && (
-            <div key={nextTrack.videoId} data-anim="next" style={{ position: 'absolute', bottom: '22px', right: '18px', zIndex: 55, width: 'min(88vw, 370px)', borderRadius: '18px', overflow: 'hidden', background: 'rgba(12,13,20,0.94)', border: '1px solid rgba(255,255,255,0.24)', backdropFilter: 'blur(24px)', boxShadow: '0 20px 52px rgba(0,0,0,0.6)', animation: 'slideInRight 0.35s ease both' }}>
-              <div style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={nextTrack.thumbnail} alt="" style={{ width: '74px', height: '48px', borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }} />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#ff8099' }}>เล่นถัดไป {secondsLeft !== null ? `· ใน ${secondsLeft} วิ` : ''}</div>
-                  <div style={{ fontSize: '15px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nextTrack.title}</div>
-                  <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)' }}>ขอโดย {nextTrack.addedBy}</div>
-                </div>
+            <div key={nextTrack.videoId} className={`next-card hud-glass ${nextOn ? '' : 'out'}`}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={nextTrack.thumbnail} alt="" />
+              <div>
+                <small>เล่นถัดไป{secondsLeft !== null ? ` ในอีก ${secondsLeft} วิ` : ''}</small>
+                <b>{nextTrack.title}</b>
+                <small>ขอโดย {nextTrack.addedBy}</small>
               </div>
             </div>
           )}
         </div>
 
-        <CarQueue open={Boolean(showQueue && currentTrack)} current={currentTrack} items={upcomingTracks} />
+        <CarQueue open={Boolean(showQueue && currentTrack && hudOn)} current={currentTrack} items={upcomingTracks} />
       </div>
 
-      {showQR && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 90, background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(10px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }} onClick={() => setShowQR(false)}>
-          <div className="glass" style={{ padding: '24px', textAlign: 'center', maxWidth: '360px', width: '100%' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <span style={{ fontSize: '15px', fontWeight: 700 }}>สแกนเพื่อเพิ่มเพลง</span>
-              <button type="button" className="btn-icon" onClick={() => setShowQR(false)}><X size={16} /></button>
-            </div>
-            {joinUrl && <div className="qr-card" style={{ marginBottom: 10 }}><QRCodeSVG value={qrUrl} size={280} level="H" fgColor="#0b1026" /></div>}
-            <div style={{ fontSize: '14px', fontWeight: 700 }}>ROOM ID: {roomId}</div>
-          </div>
-        </div>
-      )}
+      {showQR && <InviteStage url={joinUrl ? qrUrl : ''} roomId={roomId} roomName={roomName} pin={pin} onClose={() => setShowQR(false)} />}
 
       <ShareSheet open={shareOpen} onClose={() => setShareOpen(false)} title={`เข้าห้องเพลง ${room?.name || roomId}`} text={`มาเปิดเพลงด้วยกันที่ห้อง "${room?.name || roomId}" (ID: ${roomId})`} url={joinUrl} roomId={roomId} />
     </div>
