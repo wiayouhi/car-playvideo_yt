@@ -41,23 +41,37 @@ async function searchPage(q: string, tab: string): Promise<Page> {
   return { top, sections: sections.map((x) => ({ ...x, items: x.items.filter((m) => m !== top) })).filter((x) => x.items.length) };
 }
 
-const covers: Record<string, string> = {};
-let queue: Promise<unknown> = Promise.resolve();
-function Genre({ name, onPick }: { name: string; onPick: (s: string) => void }) {
-  const [img, setImg] = useState(() => covers[name] || (typeof window === 'undefined' ? '' : localStorage.getItem('cover:' + name) || ''));
+function Genre({ name, i, onPick }: { name: string; i: number; onPick: (s: string) => void }) {
+  const [img, setImg] = useState('');
   useEffect(() => {
     let live = true;
-    if (!img) queue = queue.then(async () => {
-      if (!live) return;
-      const r = await legacy(name);
-      if (r[0]) { localStorage.setItem('cover:' + name, (covers[name] = r[0].thumbnail)); setImg(r[0].thumbnail); }
-    }).catch(() => {});
+    find(name, 'featured').catch(() => [] as MItem[])
+      .then(async (r) => r[0]?.thumbnail || (await legacy(name))[0]?.thumbnail || '')
+      .then((src) => live && setImg(src), () => {});
     return () => { live = false; };
-  }, [name, img]);
+  }, [name]);
   return (
-    <button type="button" className="so-genre" onClick={() => onPick(name)} style={img ? { backgroundImage: `linear-gradient(180deg, rgba(0,0,0,0.08) 15%, rgba(0,0,0,0.82) 100%),url(${img})` } : undefined}>
+    <button type="button" className="sv-genre sv-pop" style={{ animationDelay: `${i * 55}ms` }} onClick={() => onPick(name)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {img && <img src={img} alt="" />}
       <span>{name}</span>
     </button>
+  );
+}
+
+function Discover({ a, onPick }: { a: Actions; onPick: (s: string) => void }) {
+  const [genre, setGenre] = useState(GENRES[0]);
+  return (
+    <>
+      <h4 className="sv-title">สำรวจแนวเพลง</h4>
+      <div className="sv-genres">{GENRES.map((g, i) => <Genre key={g} name={g} i={i} onPick={onPick} />)}</div>
+      <h4 className="sv-title">ฟังตามแนว</h4>
+      <nav className="sv-tabs">{GENRES.map((g) => <button type="button" key={g} className={genre === g ? 'on' : ''} onClick={() => setGenre(g)}>{g}</button>)}</nav>
+      <div key={genre} className="sv-enter">
+        <Results q={genre} tab="songs" a={a} limit={8} />
+        <Results q={genre} tab="featured" a={a} limit={10} />
+      </div>
+    </>
   );
 }
 
@@ -116,7 +130,7 @@ function Sections({ page, a, grid, fallback }: { page: Page; a: Actions; grid: b
         {s.title && <h4 className="sv-title">{s.title}</h4>}
         <div className={rows ? '' : grid ? 'sv-grid' : 'sv-rail'}>
           {s.items.map((m, i) => (
-            <div ref={reveal} key={(m.videoId || m.browseId) + '-' + i} className={`sv-reveal ${rows ? 'sv-row' : 'sv-card'} ${m.artist ? 'artist' : ''}`}>
+            <div ref={reveal} key={(m.videoId || m.browseId) + '-' + i} style={{ transitionDelay: `${(i % 8) * 45}ms` }} className={`sv-reveal ${rows ? 'sv-row' : 'sv-card'} ${m.artist ? 'artist' : ''}`}>
               <div role="button" tabIndex={0} className="sv-main" onClick={() => (m.videoId ? a.add(m) : a.open(m))}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={m.thumbnail || fallback} alt="" loading="lazy" />
@@ -165,10 +179,11 @@ function Detail({ target, a, onBack }: { target: MItem; a: Actions; onBack: () =
   );
 }
 
-function Results({ q, tab, a }: { q: string; tab: string; a: Actions }) {
+function Results({ q, tab, a, limit }: { q: string; tab: string; a: Actions; limit?: number }) {
   const { data, error } = useLoad(() => searchPage(q, tab), `${tab}|${q}`);
   if (error) return <div className="so-empty">{error}</div>;
   if (!data) return <Skeleton />;
+  if (limit) return <Sections page={{ sections: data.sections.map((x) => ({ title: tab === 'featured' ? 'เพลย์ลิสต์แนวนี้' : 'เพลงแนวนี้', items: x.items.slice(0, limit) })) }} a={a} grid={false} />;
   return (
     <>
       {data.top && <Big m={data.top} a={a} label="ผลลัพธ์ที่ตรงที่สุด" />}
@@ -185,6 +200,9 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
   const [sug, setSug] = useState<string[]>([]);
   const [closing, setClosing] = useState(false);
   const [live, setLive] = useState('');
+
+  const [leaving, setLeaving] = useState(false);
+  const swap = (change: () => void) => { setLeaving(true); setTimeout(() => { change(); setLeaving(false); }, 180); };
 
   // ผลลัพธ์ขึ้นระหว่างพิมพ์ เมื่อหยุดพิมพ์ครู่หนึ่ง
   useEffect(() => {
@@ -219,21 +237,22 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
 
   return (
     <>
-      <div className={`so ${searching ? 'sv' : ''} ${closing ? 'bye' : ''}`}>
+      <div className={`so sv ${closing ? 'bye' : ''}`}>
         <div className="so-inner">
           <form className="so-bar" onSubmit={(e) => { e.preventDefault(); run(q); }}>
             <button type="button" className="so-bar-btn" onClick={() => { setClosing(true); setTimeout(onClose, 300); }} aria-label="กลับ"><ArrowLeft size={22} /></button>
             <div className="so-input-wrap">
               <Search size={18} className="so-input-icon" aria-hidden="true" />
               <input type="search" autoFocus enterKeyHint="search" value={q} placeholder="ค้นหาเพลง วิดีโอ หรือลิงก์ YouTube" onChange={(e) => { setQ(e.target.value); setSug([]); if (!e.target.value) { setSent(''); setTab('all'); } }} />
-              {q && <button type="button" className="so-clear" onClick={() => { setQ(''); setSent(''); setTab('all'); }} aria-label="ล้าง"><X size={18} /></button>}
+              {q && <button type="button" className="so-clear" onClick={() => swap(() => { setQ(''); setSent(''); setTab('all'); })} aria-label="ล้าง"><X size={18} /></button>}
             </div>
           </form>
+          <div key={searching ? 'results' : 'discover'} className={`sv-enter ${leaving ? 'sv-leave' : ''}`}>
           {searching ? (
             <>
-              <div className="sv-words">{words.map((w) => <button type="button" key={w} onClick={() => run(w)}>{w}</button>)}</div>
-              <nav className="sv-tabs">{TABS.map(([k, label]) => <button type="button" key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>)}</nav>
-              {query ? <Results q={query} tab={tab} a={a} /> : <Skeleton />}
+              <div className="sv-words">{words.map((w) => <button type="button" key={w} onClick={() => swap(() => run(w))}>{w}</button>)}</div>
+              <nav className="sv-tabs">{TABS.map(([k, label]) => <button type="button" key={k} className={tab === k ? 'on' : ''} onClick={() => k !== tab && swap(() => setTab(k))}>{label}</button>)}</nav>
+              <div key={`${tab}|${query}`} className="sv-enter">{query ? <Results q={query} tab={tab} a={a} /> : <Skeleton />}</div>
             </>
           ) : (
             <div className="so-discover">
@@ -241,16 +260,17 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
                 <div className="so-suggest-group">
                   <h4 className="so-section-title">ค้นหาล่าสุด</h4>
                   {words.map((w) => (
-                    <button type="button" key={w} className="so-suggest-row" onClick={() => run(w)}>
+                    <button type="button" key={w} className="so-suggest-row sv-pop" onClick={() => swap(() => run(w))}>
                       <span className="so-suggest-icon"><History size={17} /></span><span>{w}</span>
                     </button>
                   ))}
                 </div>
               )}
               <h4 className="so-section-title">สำรวจแนวเพลง</h4>
-              <div className="so-grid">{GENRES.map((g) => <Genre key={g} name={g} onPick={run} />)}</div>
+              <Discover a={a} onPick={(g) => swap(() => run(g))} />
             </div>
           )}
+          </div>
         </div>
       </div>
       {stack.map((m, i) => <Detail key={`${i}-${m.browseId}`} target={m} a={a} onBack={() => setStack((s) => s.slice(0, i))} />)}
