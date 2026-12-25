@@ -1,6 +1,6 @@
 'use client';
 
-import { CoverTheme } from '@/components/CoverFx';
+import { CoverTheme, DockOnScroll } from '@/components/CoverFx';
 import { QuickPicks } from '@/components/QuickPicks';
 import { StandbyHero } from '@/components/StandbyHero';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -1207,6 +1207,8 @@ export default function QueueRoomPage() {
       {/* Mini Player Bar (sits cleanly above the fixed capsule nav) */}
       {currentTrack && (searchOpen || activeTab !== 'now') && (
         <div
+          className="mp"
+          key={currentTrack.videoId}
           style={{
             position: 'fixed',
             bottom: searchOpen ? 'calc(12px + env(safe-area-inset-bottom, 0px))' : 'calc(96px + env(safe-area-inset-bottom))',
@@ -1311,6 +1313,7 @@ export default function QueueRoomPage() {
         </div>
       )}
       <CoverTheme src={currentTrack?.thumbnail} />
+      <DockOnScroll />
       {searchOpen && <SearchOverlay<VideoItem> onClose={() => setSearchOpen(false)} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
 
       <VoteBurst count={room?.voteEnabled !== false ? skipVoteCount : 0} need={skipThreshold} mode={voteMode} percent={votePercent} />
