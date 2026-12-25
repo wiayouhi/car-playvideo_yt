@@ -685,15 +685,25 @@ export default function QueueRoomPage() {
         <PullRefresh onRefresh={refreshFeed} />
         {isStandby && (
           <div className="standby-banner-wrap">
-            <StandbyHero roomId={roomId} message={room?.standbyMessage} canControl={canControl} now={currentTrack} next={room && room.currentIndex >= 0 ? room.queue.slice(room.currentIndex + 1) : []} onSearch={() => setSearchOpen(true)} />
-            <BreakComposer
+            <StandbyHero roomId={roomId} message={room?.standbyMessage} canControl={canControl} now={currentTrack} next={room && room.currentIndex >= 0 ? room.queue.slice(room.currentIndex + 1) : []} onSearch={() => setSearchOpen(true)} hidden={searchOpen}
+              onControl={() => { setActiveTab('admin'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+              onOff={() => getSocket().emit('toggle-standby', { roomId, hostSecret, standbyMode: false })}
+              composer={<BreakComposer
               roomId={roomId}
               hostSecret={hostSecret}
               nickname={nickname}
               allowed={room?.breakAllowMemberPosts !== false}
               isAdmin={canControl}
               standbyMode={isStandby}
-            />
+            />} />
+            {canControl && <BreakComposer
+              roomId={roomId}
+              hostSecret={hostSecret}
+              nickname={nickname}
+              allowed={room?.breakAllowMemberPosts !== false}
+              isAdmin={canControl}
+              standbyMode={isStandby}
+            />}
           </div>
         )}
         {/* TAB 1: FEED + BUILT-IN SEARCH (exact YT Music style!) */}

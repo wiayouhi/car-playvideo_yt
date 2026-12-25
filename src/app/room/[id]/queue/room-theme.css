@@ -82,3 +82,20 @@ body:has(.ytm-shell) .bg-ambient > * { display: none; }
 @keyframes fdPick { 40% { transform: scale(.92); } 70% { transform: scale(1.03); } }
 @keyframes fdPop { from { scale: .7; } }
 @media (prefers-reduced-motion: reduce) { .fd-card, .ytm-shell .shelf button, .picked .fd-cover, .fd-add.done svg, .ytm-shell .chip.active { animation: none; transition: none; } }
+
+/* เพลย์ลิสต์: span เป็น inline จึงไม่รับ aspect-ratio ต้องทำเป็น block */
+.ytm-shell .shelf button { display: flex; flex-direction: column; justify-content: flex-start; padding: 0; }
+.ytm-shell .shelf .fd-cover { display: block; flex: none; }
+.ytm-shell .shelf .fd-cover img { position: absolute; inset: 0; }
+/* เลื่อนแล้วล็อกตรงการ์ด */
+.fd-strip, .ytm-shell .shelf > div { scroll-snap-type: x mandatory; scroll-behavior: smooth; }
+.fd-strip > *, .ytm-shell .shelf > div > * { scroll-snap-align: start; }
+/* การ์ดที่เห็นเต็มใบขนาดเท่ากัน ย่อจางเฉพาะตอนเข้าออกขอบ */
+@supports (animation-timeline: view()) {
+  .fd-strip .fd-media, .ytm-shell .shelf .fd-cover { animation: fdEdge linear both; animation-timeline: view(inline); }
+  .ytm-shell .shelf, .fd-head { animation: fdReveal linear both; animation-timeline: view(); animation-range: entry 0% entry 70%; }
+  .ytm-shell .shelf .picked .fd-cover { animation: fdPick .5s cubic-bezier(.22,1,.36,1); }
+}
+@keyframes fdEdge { entry 0% { opacity: .3; scale: .88; } entry 100%, exit 0% { opacity: 1; scale: 1; } exit 100% { opacity: .3; scale: .88; } }
+@keyframes fdReveal { from { opacity: 0; translate: 0 32px; } }
+@media (prefers-reduced-motion: reduce) { .fd-strip .fd-media, .ytm-shell .shelf, .ytm-shell .shelf .fd-cover, .fd-head { animation: none !important; } .fd-strip, .ytm-shell .shelf > div { scroll-behavior: auto; } }
