@@ -226,9 +226,9 @@ const breakPostCooldown = new Map<string, number>();
 
 // แผนที่รถ: เก็บในหน่วยความจำ ค่าเริ่มต้นปิด
 type Point = { lat: number; lng: number; name?: string };
-type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null };
+type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini' };
 const trips = new Map<string, Trip>();
-const tripOf = (id: string): Trip => trips.get(id) || { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null };
+const tripOf = (id: string): Trip => trips.get(id) || { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null, origin: null, view: 'always' };
 const point = (p?: Point | null): Point | null => (p && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 ? { lat: Number(p.lat), lng: Number(p.lng), name: String(p.name || '').slice(0, 100) } : null);
 
 function readBreakContent(roomId: string, allowMemberPosts = true): BreakContent {
@@ -1045,6 +1045,8 @@ export default async function SocketHandler(
         const t = { ...tripOf(id) };
         if ('enabled' in patch) t.enabled = Boolean(patch.enabled);
         if (patch.gpsSource === 'screen' || patch.gpsSource === 'admin') { t.gpsSource = patch.gpsSource; t.pos = null; }
+        if (['always', 'near', 'mini'].includes(patch.view)) t.view = patch.view;
+        if ('origin' in patch) t.origin = point(patch.origin);
         if ('dest' in patch) t.dest = point(patch.dest);
         if (Array.isArray(patch.stops)) t.stops = patch.stops.slice(0, 10).map(point).filter(Boolean) as Point[];
         if (!t.enabled) t.pos = null;

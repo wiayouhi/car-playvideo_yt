@@ -14,7 +14,7 @@ import { LoadMore, PullRefresh } from '@/components/Scroll';
 import AdminBreak from '@/components/AdminBreak';
 import BreakComposer from '@/components/BreakComposer';
 import NowPlaying from '@/components/NowPlaying';
-import TripMap from '@/components/TripMap';
+import { TripGps, TripSettings } from '@/components/TripMap';
 import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
 import VoteSettingsCard from '@/components/VoteSettingsCard';
@@ -975,6 +975,7 @@ export default function QueueRoomPage() {
         {activeTab === 'admin' && canControl && (
           <AdminBreak roomId={roomId} hostSecret={hostSecret} allowMemberPosts={room?.breakAllowMemberPosts !== false} />
         )}
+        {activeTab === 'admin' && canControl && <TripSettings roomId={roomId} hostSecret={hostSecret} />}
         {activeTab === 'admin' && (
           <VoteSettingsCard
             roomId={roomId}
@@ -1209,7 +1210,7 @@ export default function QueueRoomPage() {
         </div>
       )}
       <CoverTheme src={currentTrack?.thumbnail} />
-      {canControl && <TripMap roomId={roomId} hostSecret={hostSecret} mode="admin" />}
+      {canControl && <TripGps roomId={roomId} hostSecret={hostSecret} />}
       <DockOnScroll />
       {searchOpen && <SearchOverlay<VideoItem> onClose={() => setSearchOpen(false)} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
 
