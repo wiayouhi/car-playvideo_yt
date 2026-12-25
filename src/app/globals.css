@@ -2366,17 +2366,8 @@ html:not([data-seen]) .page-in{animation-delay:2.2s}
 @keyframes morphOld { to { opacity: 0; filter: blur(22px); transform: scale(1.3); } }
 @keyframes morphNew { from { opacity: 0; filter: blur(22px); transform: scale(1.3); } }
 
-/* มินิเพลเยอร์ในหน้าค้นหา */
-.so-mini { position: absolute; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 5; max-width: 640px; margin-inline: auto; display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 18px; background: color-mix(in srgb, var(--accent) 32%, #14151f); box-shadow: 0 12px 32px #000a; animation: miniIn .45s cubic-bezier(.22,1,.36,1) both; }
-.so-mini button { border: 0; background: none; color: inherit; cursor: pointer; }
-.so-mini-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; padding: 0; }
-.so-mini-main img { width: 48px; height: 48px; flex: none; border-radius: 12px; object-fit: cover; }
-.so-mini-main span { min-width: 0; }
-.so-mini b, .so-mini small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.so-mini small { opacity: .65; }
-.so-mini .so-mini-skip { flex: none; padding: 10px 14px; border-radius: 99px; background: #ffffff24; font-size: 13px; }
-.so-inner { padding-bottom: 90px; }
-@keyframes miniIn { from { opacity: 0; translate: 0 100%; } }
+/* เว้นที่ให้แถบเพลงด้านล่างหน้าค้นหา */
+.so-inner { padding-bottom: 96px; }
 
 /* หน้าแอดมิน */
 .adm-hero { max-width: 860px; margin: 0 auto 14px; padding: 20px; border-radius: 24px; background: linear-gradient(160deg, #27306b, #14152b); }
@@ -2390,3 +2381,43 @@ html:not([data-seen]) .page-in{animation-delay:2.2s}
 .adm-grid > :nth-child(n+3) { animation-delay: .16s; }
 .adm-grid .card { border-radius: 22px; border: 1px solid #ffffff1a; background: #ffffff0a; }
 .adm-grid > .card:first-child .btn { flex: 1 1 130px; min-height: 52px; justify-content: center; border-radius: 16px; }
+
+/* หน้าพักเต็มจอ (มือถือ) */
+.sbh { position: fixed; inset: 0; z-index: 90; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 14px; border-radius: 0; padding: calc(11vh + env(safe-area-inset-top, 0px)) 18px calc(24px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(170deg, color-mix(in srgb, var(--accent) 45%, #0c0d17), #0c0d17 70%); animation: cqNow .45s both; }
+.sbh > * { flex: none; width: min(100%, 520px); }
+.sbh-date { margin: 0; text-align: center; opacity: .75; }
+.sbh-msg { text-align: center; font-size: 17px; line-height: 1.6; overflow-wrap: anywhere; }
+.sbh-msg p { margin: 0 0 6px; font-size: inherit; color: inherit; }
+.sbh-card { padding: 14px; border-radius: 24px; background: #ffffff12; text-align: left; }
+.sbh-card h3 { margin: 0 0 8px; font-size: 13px; opacity: .7; }
+.sbh-song { display: flex; align-items: center; gap: 12px; padding: 5px 0; }
+.sbh-song img { width: 52px; height: 52px; flex: none; border-radius: 14px; object-fit: cover; }
+.sbh-song span { min-width: 0; }
+.sbh-song b, .sbh-song small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sbh-song small { opacity: .65; }
+.sbh-actions { display: grid; gap: 8px; margin-top: auto; }
+.sbh-actions button { min-height: 52px; border: 0; border-radius: 99px; background: #ffffff1c; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.sbh-actions .sbh-main { background: #fff; color: #111; }
+
+/* เลือกด่วน */
+.qp h2 { margin: 6px 0 12px; font-size: 24px; }
+.qp-strip { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin-bottom: 22px; }
+.qp article { position: relative; flex: 0 0 min(82%, 360px); aspect-ratio: 9/10; overflow: hidden; border-radius: 32px; scroll-snap-align: center; }
+.qp article img { width: 100%; height: 100%; object-fit: cover; }
+.qp article > div { position: absolute; inset: auto 0 0; padding: 60px 96px 20px 20px; background: linear-gradient(transparent, #000d); }
+.qp b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 20px; line-height: 1.35; }
+.qp small { opacity: .75; }
+.qp button { position: absolute; right: 16px; bottom: 18px; width: 64px; height: 64px; display: grid; place-items: center; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--accent) 45%, #fff); color: #111; cursor: pointer; }
+@supports (animation-timeline: view()) { .qp article { animation: qpPeek linear both; animation-timeline: view(inline); } }
+@keyframes qpPeek { 0%, 100% { scale: .9; opacity: .6; } 35%, 65% { scale: 1; opacity: 1; } }
+
+/* หน้าค้นหาแบบการ์ดใหญ่ */
+.so-kinds { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 14px; }
+.so .so-kinds button { flex: none; padding: 11px 20px; border-radius: 99px; background: #ffffff12; }
+.so .so-kinds button.on { background: color-mix(in srgb, var(--accent) 45%, #fff); border-radius: 18px; color: #111; }
+.so .so-hero { border-radius: 32px; background: color-mix(in srgb, var(--accent) 24%, #15161f); border: 0; }
+.so .so-hero-bg, .so .so-hero-scrim { display: none; }
+.so .so-hero-media { border-radius: 24px; overflow: hidden; }
+.so .so-hero-actions > button { flex: 1; min-height: 52px; border-radius: 99px; }
+.so .so-list { display: flex; flex-direction: column; gap: 3px; border-radius: 28px; overflow: hidden; }
+.so .so-result { margin: 0; border: 0; border-radius: 6px; background: #ffffff0d; }
