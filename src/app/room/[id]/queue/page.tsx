@@ -2,6 +2,7 @@
 
 import { FeedList } from '@/components/FeedList';
 import './room-theme.css';
+import { ReactionButton, reactionLabel } from '@/components/Reactions';
 import { CoverTheme, DockOnScroll } from '@/components/CoverFx';
 import { QuickPicks } from '@/components/QuickPicks';
 import { StandbyHero } from '@/components/StandbyHero';
@@ -463,7 +464,7 @@ export default function QueueRoomPage() {
   const sendReaction = useCallback(
     (emoji: string) => {
       getSocket().emit('reaction', { roomId, emoji, sender: nickname, color: avatarColor });
-      showToast(`ส่ง ${emoji} ไปยังหน้าจอแล้ว`, 'info');
+      showToast(`ส่ง${reactionLabel(emoji)}ไปยังหน้าจอแล้ว`, 'info');
     },
     [roomId, nickname, avatarColor, showToast]
   );
@@ -698,8 +699,8 @@ export default function QueueRoomPage() {
         {/* TAB 1: FEED + BUILT-IN SEARCH (exact YT Music style!) */}
         {(activeTab === 'feed' || activeTab === 'now') && (
           <div className="animate-spring-up">
-            <QuickPicks items={feedItems} added={addedIds} onAdd={addToQueue} />
-            <GoogleShelves onAdd={addToQueue} />
+            <QuickPicks items={feedItems} added={addedIds} onAdd={addToQueue} loading={feedLoading} />
+            <GoogleShelves added={addedIds} onAdd={addToQueue} />
 
             {/* Category Mood Chips */}
             <div className="chip-row" style={{ marginBottom: '14px' }}>
@@ -729,8 +730,10 @@ export default function QueueRoomPage() {
             </div>
 
             {feedLoading && !searchQuery.trim() ? (
-              <div className="fd-grid">
-                {Array.from({ length: 12 }).map((_, i) => <div key={i} className="skeleton fd-skel" />)}
+              <div className="fd-grid" aria-busy="true">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <div key={i}><div className="skeleton fd-skel" /><div className="skeleton fd-line" /><div className="skeleton fd-line short" /></div>
+                ))}
               </div>
             ) : (
               <div>
@@ -1119,7 +1122,7 @@ export default function QueueRoomPage() {
             <div className="mp-by">ขอโดย {currentTrack.addedBy}</div>
           </div>
           <button type="button" className="mp-queue" aria-label="คิวเพลง" onClick={(e) => { e.stopPropagation(); setSearchOpen(false); setActiveTab('queue'); }}><ListMusic size={18} /></button>
-          <button type="button" className="mp-love" aria-label="ส่งหัวใจ" onClick={(e) => { e.stopPropagation(); sendReaction('❤️'); }}>❤️</button>
+          <ReactionButton onSend={sendReaction} />
           {!memberLockedByBreak && (
             <button type="button" className="mp-skip" aria-label="ข้ามเพลง" onClick={(e) => { e.stopPropagation(); skipCurrent(); }}>
               <SkipForward size={18} />

@@ -7,8 +7,7 @@ type Item = { videoId: string; title: string; thumbnail: string; channelTitle: s
 export function FeedList<T extends Item>({ items, added, onAdd, onNext }: {
   items: T[]; added: Record<string, boolean>; onAdd: (t: T) => void; onNext?: (t: T) => void;
 }) {
-  const [top, ...rest] = items;
-  if (!top) return null;
+  if (!items.length) return null;
 
   const cover = (t: T) => (
     <div className="fd-cover">
@@ -25,8 +24,8 @@ export function FeedList<T extends Item>({ items, added, onAdd, onNext }: {
     </div>
   );
   const addOnTap = (t: T) => (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest('button')) onAdd(t); };
-  const card = (t: T) => (
-    <article key={t.videoId} className="fd-card" onClick={addOnTap(t)}>
+  const card = (t: T, i: number) => (
+    <article key={t.videoId} className={`fd-card ${added[t.videoId] ? 'picked' : ''}`} style={{ animationDelay: `${Math.min(i, 8) * 45}ms` }} onClick={addOnTap(t)}>
       <div className="fd-media">{cover(t)}{actions(t)}</div>
       <b>{t.title}</b>
       <span>{t.channelTitle}</span>
@@ -35,26 +34,13 @@ export function FeedList<T extends Item>({ items, added, onAdd, onNext }: {
 
   return (
     <>
-      <div className="fd-top" onClick={addOnTap(top)}>
-        {cover(top)}
-        <div>
-          <em>แนะนำเด่น</em>
-          <b>{top.title}</b>
-          <span>{top.channelTitle}</span>
-          {actions(top)}
-        </div>
-      </div>
-      {rest.length > 0 && (
-        <>
-          <h3 className="fd-head">หยิบฟังเร็วๆ</h3>
-          {/* inline overflowX กันการปัดแถวนี้ไปเปลี่ยนแท็บ */}
-          <div className="fd-strip" style={{ overflowX: 'auto' }}>{rest.slice(0, 8).map(card)}</div>
-        </>
-      )}
-      {rest.length > 8 && (
+      <h3 className="fd-head">หยิบฟังเร็วๆ</h3>
+      {/* inline overflowX กันการปัดแถวนี้ไปเปลี่ยนแท็บ */}
+      <div className="fd-strip" style={{ overflowX: 'auto' }}>{items.slice(0, 8).map(card)}</div>
+      {items.length > 8 && (
         <>
           <h3 className="fd-head">เลือกเพิ่มอีกเพียบ</h3>
-          <div className="fd-grid">{rest.slice(8).map(card)}</div>
+          <div className="fd-grid">{items.slice(8).map(card)}</div>
         </>
       )}
     </>

@@ -61,3 +61,24 @@ body:has(.ytm-shell) .bg-ambient > * { display: none; }
 .ytm-shell .mp > .mp-skip { background: var(--e1); }
 @keyframes fdUp { from { opacity: 0; translate: 0 24px; } }
 @media (prefers-reduced-motion: reduce) { .ytm-shell .mp, .ytm-shell .mp *, .fd-actions button, body:has(.ytm-shell) .bg-ambient { animation: none !important; transition: none !important; } }
+
+/* การ์ดทุกแถวกว้างเท่ากัน: แถวเพลง 1:1, แถวเพลย์ลิสต์วิดีโอ 16:9 */
+:root { --fd-w: min(164px, calc(50vw - 24px)); }
+.fd-strip > .fd-card, .ytm-shell .shelf button { flex: 0 0 var(--fd-w); }
+.fd-grid { grid-template-columns: repeat(auto-fill, var(--fd-w)); justify-content: space-between; }
+.fd-cover img { transform: none; }
+.fd-cover img[src*="/hqdefault"], .fd-cover img[src*="/sddefault"], .fd-cover img[src*="/default."] { transform: scale(1.34); }
+.ytm-shell .shelf .fd-cover { aspect-ratio: 16 / 9; }
+.ytm-shell .shelf .fd-cover img { transform: none; }
+.ytm-shell .shelf button > span:last-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; height: 2.8em; font-size: 13px; line-height: 1.4; }
+.fd-card, .ytm-shell .shelf button { animation: fdIn .5s cubic-bezier(.22,1,.36,1) backwards; transition: transform .2s cubic-bezier(.3,1.6,.5,1); }
+.fd-card:active, .ytm-shell .shelf button:active { transform: scale(.95); }
+.picked .fd-cover { animation: fdPick .5s cubic-bezier(.22,1,.36,1); }
+.picked .fd-cover::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 3px var(--e1); pointer-events: none; }
+.fd-add.done svg, .ytm-shell .chip.active { animation: fdPop .35s cubic-bezier(.2,1.6,.4,1); }
+.fd-line { height: 12px; margin-top: 8px; }
+.fd-line.short { width: 60%; }
+@keyframes fdIn { from { opacity: 0; translate: 0 18px; } }
+@keyframes fdPick { 40% { transform: scale(.92); } 70% { transform: scale(1.03); } }
+@keyframes fdPop { from { scale: .7; } }
+@media (prefers-reduced-motion: reduce) { .fd-card, .ytm-shell .shelf button, .picked .fd-cover, .fd-add.done svg, .ytm-shell .chip.active { animation: none; transition: none; } }

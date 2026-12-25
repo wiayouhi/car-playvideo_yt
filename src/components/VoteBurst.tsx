@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { Crown, Hand, SkipForward } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
 import type { VoteMode } from '@/lib/roomVote';
 
@@ -51,7 +52,7 @@ export default function VoteBurst({
   return (
     <div className={`vote ${statusClass}`} key={show.key} role="status">
       <div className="ring" style={{ '--p': pct } as React.CSSProperties}>
-        <span>{show.skipped ? '⏭' : show.waitingAdmin ? '👑' : '🙋'}</span>
+        <span>{show.skipped ? <SkipForward size={26} /> : show.waitingAdmin ? <Crown size={26} /> : <Hand size={26} />}</span>
       </div>
       <div className="vote-label">
         <b>

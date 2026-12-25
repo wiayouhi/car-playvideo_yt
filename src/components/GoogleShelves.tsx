@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 type Item = { videoId: string; title: string; thumbnail: string; channelTitle: string };
 type Shelf<T> = { id: string; title: string; items: T[] };
 
-export default function GoogleShelves<T extends Item>({ onAdd }: { onAdd: (t: T) => void }) {
+export default function GoogleShelves<T extends Item>({ onAdd, added }: { onAdd: (t: T) => void; added: Record<string, boolean> }) {
   const [shelves, setShelves] = useState<Shelf<T>[]>([]);
   useEffect(() => {
     let live = true;
@@ -23,7 +23,7 @@ export default function GoogleShelves<T extends Item>({ onAdd }: { onAdd: (t: T)
       <div style={{ overflowX: 'auto' }}>
         {s.items.slice(0, 20).map((t, i) => (
           // eslint-disable-next-line @next/next/no-img-element
-          <button type="button" key={t.videoId + i} onClick={() => onAdd(t)}><span className="fd-cover"><img loading="lazy" decoding="async" src={t.thumbnail} alt="" /></span><span>{t.title}</span></button>
+          <button type="button" key={t.videoId + i} className={added[t.videoId] ? 'picked' : ''} style={{ animationDelay: `${Math.min(i, 8) * 45}ms` }} onClick={() => onAdd(t)}><span className="fd-cover"><img loading="lazy" decoding="async" src={t.thumbnail} alt="" /></span><span>{t.title}</span></button>
         ))}
       </div>
     </section>

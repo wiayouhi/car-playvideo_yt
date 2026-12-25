@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ReactionIcon } from '@/components/Reactions';
 import VoteBurst from '@/components/VoteBurst';
 import { clampVotePercent, getVoteThreshold, normalizeVoteMode, type VoteMode } from '@/lib/roomVote';
 import { useParams, useRouter } from 'next/navigation';
@@ -679,7 +680,7 @@ export default function MonitorDisplayPage() {
           <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 60 }}>
             {reactions.map((r) => (
               <div key={r.id} style={{ position: 'absolute', bottom: '56px', left: `${r.x}%`, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', animation: 'reactionFloat 3.4s cubic-bezier(0.22, 1, 0.36, 1) forwards' }}>
-                <span style={{ fontSize: '46px' }}>{r.emoji}</span>
+                <ReactionIcon id={r.emoji} size={46} />
                 <span style={{ padding: '2px 9px', borderRadius: '999px', background: 'rgba(0,0,0,0.82)', border: `1px solid ${r.color}`, fontSize: '12px', fontWeight: 700, whiteSpace: 'nowrap' }}>{r.sender}</span>
               </div>
             ))}

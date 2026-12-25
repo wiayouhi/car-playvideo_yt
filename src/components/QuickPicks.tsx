@@ -7,7 +7,7 @@ import s from './QuickPicks.module.css';
 
 type Pick = { videoId: string; title: string; thumbnail: string; channelTitle: string };
 
-export function QuickPicks<T extends Pick>({ items, added, onAdd }: { items: T[]; added: Record<string, boolean>; onAdd: (t: T) => void }) {
+export function QuickPicks<T extends Pick>({ items, added, onAdd, loading }: { loading?: boolean; items: T[]; added: Record<string, boolean>; onAdd: (t: T) => void }) {
   const strip = useRef<HTMLDivElement>(null);
 
   // --p: 0 = card in the middle, 1 = one card away. CSS animates from it.
@@ -35,14 +35,14 @@ export function QuickPicks<T extends Pick>({ items, added, onAdd }: { items: T[]
     };
   }, [items]);
 
-  if (!items.length) return null;
+  if (!items.length) return loading ? <div className={`skeleton ${s.skel}`} /> : null;
   return (
     // keep sideways swipes here, so the page does not switch tabs
     <section className={s.wrap} onTouchStart={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()}>
       <h2>เลือกด่วน</h2>
       <div className={s.strip} ref={strip}>
         {items.slice(0, 8).map((t, i) => (
-          <article key={t.videoId} style={{ animationDelay: `${i * 70}ms` }}>
+          <article key={t.videoId} data-picked={added[t.videoId] || undefined} style={{ animationDelay: `${i * 70}ms` }}>
             <img src={t.thumbnail} alt="" loading="lazy" />
             <div><b>{t.title}</b><small>{t.channelTitle}</small></div>
             <button type="button" aria-label={`เพิ่ม ${t.title}`} onClick={() => onAdd(t)}>
