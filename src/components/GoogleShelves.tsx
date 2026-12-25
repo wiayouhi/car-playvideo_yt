@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import css from './GoogleShelves.module.css';
 
 type Item = { videoId: string; title: string; thumbnail: string; channelTitle: string };
 type Shelf<T> = { id: string; title: string; items: T[] };
@@ -18,12 +19,12 @@ export default function GoogleShelves<T extends Item>({ onAdd, added }: { onAdd:
     return () => { live = false; };
   }, []);
   return shelves.map((s) => (
-    <section key={s.id} className="shelf">
+    <section key={s.id} className={css.shelf}>
       <h3>{s.title}</h3>
-      <div style={{ overflowX: 'auto' }}>
+      <div className={css.row} style={{ overflowX: 'auto' }}>
         {s.items.slice(0, 20).map((t, i) => (
           // eslint-disable-next-line @next/next/no-img-element
-          <button type="button" key={t.videoId + i} className={added[t.videoId] ? 'picked' : ''} style={{ animationDelay: `${Math.min(i, 8) * 45}ms` }} onClick={() => onAdd(t)}><span className="fd-cover"><img loading="lazy" decoding="async" src={t.thumbnail} alt="" /></span><span>{t.title}</span></button>
+          <button type="button" key={t.videoId + i} className={`${css.card} ${added[t.videoId] ? css.picked : ''}`} style={{ animationDelay: `${Math.min(i, 8) * 45}ms` }} onClick={() => onAdd(t)}><span className={css.cover}><img loading="lazy" decoding="async" src={t.thumbnail} alt="" /></span><span className={css.title}>{t.title}</span></button>
         ))}
       </div>
     </section>

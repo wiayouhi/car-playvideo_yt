@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import PinBoard from './PinBoard';
 import { Check, ImagePlus, Lock, Send, Sparkles, X } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
 import { BREAK_STYLES, type BreakPost, type BreakStyle } from '@/lib/roomVote';
@@ -83,7 +82,6 @@ export default function BreakComposer({
           <span>{standbyMode ? 'แอดมินปิดการส่งข้อความและรูปชั่วคราว' : 'ปิดการส่งข้อความหน้าพัก'}</span>
         </div>
         <small>ตอนนี้สามารถเพิ่มเพลงเข้าคิวรอไว้ได้เลยครับ</small>
-        <PinBoard posts={posts} />
       </section>
     );
   }
@@ -92,10 +90,9 @@ export default function BreakComposer({
     <section className="brk-composer" aria-label="ส่งข้อความหรือรูปขึ้นจอพัก">
       <div className="brk-composer-head">
         <Sparkles size={16} />
-        <b>แปะข้อความ / รูปบนกระดานจอพัก</b>
+        <b>แปะข้อความ / รูปบนจอพัก</b>
       </div>
 
-      <PinBoard posts={posts} />
 
       {/* Live Preview */}
       <div className={`brk-mini-preview pin-${style}`}>
@@ -104,8 +101,8 @@ export default function BreakComposer({
           <img src={photo} alt="" />
         )}
         <div>
-          <span>{text.trim() || 'ข้อความของคุณจะโชว์บนจอแบบนี้ ✨'}</span>
-          <small>{isAdmin ? '👑 ' : ''}{nickname || 'ผู้ฟัง'}</small>
+          <span>{text.trim() || 'ข้อความของคุณจะโชว์บนจอแบบนี้'}</span>
+          <small>{nickname || 'ผู้ฟัง'}</small>
         </div>
       </div>
 

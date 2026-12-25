@@ -1,0 +1,13 @@
+.shelf { margin-bottom: 18px; }
+.shelf h3 { display: flex; align-items: center; gap: 10px; margin: 6px 0 12px; font-size: 16px; }
+.shelf h3::before { content: ''; width: 5px; height: 18px; border-radius: 9px; background: var(--e3); }
+.row { display: flex; gap: 12px; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; }
+.card { flex: 0 0 220px; width: 220px; min-width: 0; display: flex; flex-direction: column; justify-content: flex-start; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; scroll-snap-align: start; animation: cardIn .6s cubic-bezier(.16,1,.3,1) backwards; transition: transform .2s; }
+.card:active { transform: scale(.94); }
+.cover { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 18px; background: #0006; }
+.cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; height: 2.8em; font-size: 13px; line-height: 1.4; white-space: normal; }
+.picked .cover { outline: 3px solid var(--e1, #fff); outline-offset: -3px; animation: pick .5s; }
+@keyframes cardIn { from { opacity: 0; translate: 40px 0; scale: .85; } }
+@keyframes pick { 40% { transform: scale(.92); } }
+@media (prefers-reduced-motion: reduce) { .card, .picked .cover { animation: none; } .row { scroll-behavior: auto; } }

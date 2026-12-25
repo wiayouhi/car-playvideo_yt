@@ -76,6 +76,14 @@ export function InviteStage({ url, roomId, roomName, pin, onClose }: {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const [out, setOut] = useState(false);
+  // ขยายออกจากปุ่มที่กด
+  const [origin] = useState(() => {
+    const r = typeof document === 'undefined' ? null : document.activeElement?.getBoundingClientRect();
+    return (r && r.width < window.innerWidth / 2 ? { '--ox': `${r.x + r.width / 2}px`, '--oy': `${r.y + r.height / 2}px` } : {}) as React.CSSProperties;
+  });
+  const close = onClose && (() => { setOut(true); setTimeout(onClose, 450); });
+
   const host = url ? new URL(url).host : '';
   const code = (label: string, value: string) => (
     <div className="inv-code">
@@ -85,18 +93,9 @@ export function InviteStage({ url, roomId, roomName, pin, onClose }: {
   );
 
   return (
-    <section className={`inv ${onClose ? 'inv-modal' : ''}`} onClick={onClose}>
-      <div className="inv-sky" aria-hidden="true">
-        <i /><i /><i />
-        <div className="inv-eq">
-          {Array.from({ length: 40 }, (_, i) => (
-            <s key={i} style={{ animationDuration: `${0.9 + ((i * 7) % 11) / 10}s`, animationDelay: `-${((i * 13) % 17) / 10}s` }} />
-          ))}
-        </div>
-      </div>
+    <section className={`inv plain ${onClose ? 'inv-modal' : ''} ${out ? 'out' : ''}`} style={origin} onClick={close}>
       <div className="inv-body">
         <div className="inv-qr">
-          <i /><i /><i />
           <div>{url && <QRCodeSVG value={url} size={512} level="M" fgColor="#0b1026" />}</div>
         </div>
         <div className="inv-info hud-glass">
@@ -107,7 +106,7 @@ export function InviteStage({ url, roomId, roomName, pin, onClose }: {
           {host && <p>หรือเปิด {host}/join แล้วใส่รหัส</p>}
         </div>
       </div>
-      {onClose && <button type="button" className="inv-close hud-glass" aria-label="ปิด" onClick={onClose}><X size={22} /></button>}
+      {onClose && <button type="button" className="inv-close hud-glass" aria-label="ปิด" onClick={close}><X size={22} /></button>}
     </section>
   );
 }

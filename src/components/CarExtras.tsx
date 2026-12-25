@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import PinBoard from './PinBoard';
+import { BreakSlides } from '@/components/BreakSlides';
 import { Image as ImageIcon, ListMusic, MessageCircleHeart } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
 import { defaultBreakContent, type BreakContent } from '@/lib/roomVote';
@@ -206,56 +206,15 @@ export function BreakScreen({
         </div>
       </div>
 
-      <div className="brk-stage pin-stage">
-        <div className="brk-main">
-          {dateLabel && <div className="brk-date">{dateLabel}</div>}
-          <div className="brk-clock" aria-label={clock}>
-            {(hourPart || '--').split('').map((d, i) => <Digit key={'h' + i} value={d} />)}
-            <i className="brk-colon">:</i>
-            {(minutePart || '--').split('').map((d, i) => <Digit key={'m' + i} value={d} />)}
-          </div>
-          {mode !== 'queue' && queue.length > 0 && (
-            <ol className="pin-next" aria-label="เพลงถัดไป">
-              {queue.slice(0, 3).map((t, i) => <li key={t.videoId + i}>{t.title}</li>)}
-            </ol>
-          )}
-        </div>
-
-        {mode === 'queue' ? (
-          <aside className="brk-side">
-            <div className="brk-side-head">
-              <ListMusic size={16} />
-              <h3>คิวเพลงที่รออยู่ ({queue.length})</h3>
-            </div>
-            {queue.length > 0 ? (
-              <div className="brk-queue-list">
-                {queue.slice(0, 5).map((t, i) => (
-                  <div className="brk-q-item" key={t.videoId + i} style={{ animationDelay: `${i * 0.09}s` }}>
-                    <em>{i + 1}</em>
-                    <img src={t.thumbnail} alt="" />
-                    <span>
-                      <b>{t.title}</b>
-                      <small>{t.addedBy || 'สมาชิก'}</small>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="brk-empty-q">
-                <MessageCircleHeart size={24} />
-                <span>เพิ่มเพลงรอไว้ในคิวได้เลย</span>
-              </div>
-            )}
-          </aside>
-        ) : (
-          <PinBoard posts={notes} messages={messages} />
-        )}
+      <div className="bs-box">
+        <BreakSlides slides={[...messages.map((text) => ({ text })), ...notes.map((p) => ({ text: p.text, photo: p.photo, name: p.author }))]} />
       </div>
-
-      {/* Bottom Auto-Slide Progress Bar */}
-      <div className="brk-footer">
-        <div className="brk-hint">
-          {content.allowMemberPosts ? 'เพิ่มเพลง · ส่งข้อความ · อัปรูปขึ้นจอได้จากมือถือ' : 'ตอนนี้เพิ่มเพลงเข้าคิวรอไว้ได้เลย'}
+      <div className="brk2-time">
+        {dateLabel && <div>{dateLabel}</div>}
+        <div className="brk-clock" aria-label={clock}>
+          {(hourPart || '--').split('').map((d, i) => <Digit key={'h' + i} value={d} />)}
+          <i className="brk-colon">:</i>
+          {(minutePart || '--').split('').map((d, i) => <Digit key={'m' + i} value={d} />)}
         </div>
       </div>
     </div>

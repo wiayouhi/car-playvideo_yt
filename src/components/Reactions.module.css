@@ -8,3 +8,5 @@
 @keyframes trayIn { from { opacity: 0; transform: translateY(18px) scale(.9); } }
 @keyframes itemIn { from { opacity: 0; transform: translateY(12px) scale(.4); } }
 @media (prefers-reduced-motion: reduce) { .tray, .tray button { animation: none; } }
+.fly { position: fixed; z-index: 210; translate: -50% -50%; pointer-events: none; animation: fly 1.3s cubic-bezier(.16,1,.3,1) forwards; }
+@keyframes fly { from { opacity: 0; transform: translateY(0) scale(.3); } 25% { opacity: 1; transform: translateY(-90px) scale(1.5) rotate(-12deg); } to { opacity: 0; transform: translateY(-300px) scale(1) rotate(10deg); } }

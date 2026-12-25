@@ -2442,3 +2442,38 @@ html:not([data-seen]) .page-in{animation-delay:2.2s}
 @keyframes sbhIn { from { opacity: 0; translate: 0 34px; scale: .94; filter: blur(8px); } }
 @keyframes sbhPulse { from { box-shadow: 0 0 0 0 #3ddc97aa; } to { box-shadow: 0 0 0 9px #3ddc9700; } }
 @media (prefers-reduced-motion: reduce) { .sbh > *, .sbh-mid > *, .sbh-sheet > .ytm-shell, .standby-banner-wrap > *, .sbh-on > i { animation: none !important; } }
+
+/* หน้าพักใหม่: ข้อความเต็มจอ นาฬิกาล่างซ้าย */
+.brk .brk-atmosphere > :not(.brk-bg):not(.brk-scrim) { display: none; }
+.brk .bs-box { position: absolute; inset: 70px 5% 24vmin; z-index: 2; }
+.bs-box { display: grid; place-items: center; text-align: center; min-height: 0; }
+.brk2-time { position: absolute; left: 5%; bottom: 24px; z-index: 3; text-align: left; }
+.brk .brk2-time .brk-clock { justify-content: flex-start; font-size: clamp(56px, 14vmin, 160px); font-weight: 800; }
+.bs { display: grid; justify-items: center; gap: 16px; max-width: 100%; animation: bsIn 1s cubic-bezier(.16,1,.3,1) backwards; }
+.bs.many { animation: bsInOut 7s cubic-bezier(.16,1,.3,1) both; }
+.bs p { margin: 0; font-weight: 800; line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: balance; }
+.bs img { max-width: 100%; max-height: 38vh; border-radius: 28px; object-fit: contain; }
+.bs small { opacity: .65; font-size: 16px; }
+@keyframes bsIn { from { opacity: 0; translate: 0 90px; scale: .7; filter: blur(16px); } }
+@keyframes bsInOut { 0% { opacity: 0; translate: 0 90px; scale: .7; filter: blur(16px); } 12%, 88% { opacity: 1; translate: 0 0; scale: 1; filter: blur(0); } 100% { opacity: 0; translate: 0 -90px; scale: 1.15; filter: blur(16px); } }
+.sbh { background: #0b0c12; padding-top: calc(24px + env(safe-area-inset-top, 0px)); animation: sbhOpen .8s cubic-bezier(.7,0,.2,1) backwards; }
+.sbh.out { animation: sbhOpen .45s cubic-bezier(.7,0,.2,1) reverse forwards; }
+.sbh > .sbh-mid { display: grid; place-items: center; -webkit-mask-image: none; mask-image: none; }
+.sbh-time { text-align: left; }
+.sbh .sbh-time .sbh-date { text-align: left; }
+.sbh .sbh-time .sbh-clock { justify-content: flex-start; }
+@keyframes sbhOpen { from { clip-path: circle(0 at 0 100%); } to { clip-path: circle(150% at 0 100%); } }
+/* หน้า QR แบบเรียบ ขยายจากปุ่ม */
+.inv.plain { background: #0d0e14; }
+.inv.plain .inv-info { background: none; border: 0; box-shadow: none; backdrop-filter: none; animation: none; }
+.inv.plain.inv-modal { animation: invOpen .7s cubic-bezier(.7,0,.2,1) both; }
+.inv.plain.out { animation: invOpen .45s cubic-bezier(.7,0,.2,1) reverse forwards; }
+.inv.plain .inv-qr, .inv.plain .inv-info > * { animation: invItem .7s cubic-bezier(.16,1,.3,1) .35s backwards; }
+.inv.plain .inv-info > :nth-child(1) { animation-delay: .5s; }
+.inv.plain .inv-info > :nth-child(2) { animation-delay: .62s; }
+.inv.plain .inv-info > :nth-child(3) { animation-delay: .74s; }
+.inv.plain .inv-info > :nth-child(4) { animation-delay: .86s; }
+.inv.plain .inv-info > :nth-child(n+5) { animation-delay: .98s; }
+@keyframes invOpen { from { clip-path: circle(0 at var(--ox, 50%) var(--oy, 100%)); } to { clip-path: circle(150% at var(--ox, 50%) var(--oy, 100%)); } }
+@keyframes invItem { from { opacity: 0; translate: 0 48px; scale: .8; } }
+@media (prefers-reduced-motion: reduce) { .bs, .bs.many, .sbh, .inv.plain, .inv.plain * { animation: none !important; } }

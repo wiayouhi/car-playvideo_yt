@@ -2,7 +2,7 @@
 
 import { FeedList } from '@/components/FeedList';
 import './room-theme.css';
-import { ReactionButton, reactionLabel } from '@/components/Reactions';
+import { ReactionButton } from '@/components/Reactions';
 import { CoverTheme, DockOnScroll } from '@/components/CoverFx';
 import { QuickPicks } from '@/components/QuickPicks';
 import { StandbyHero } from '@/components/StandbyHero';
@@ -464,9 +464,8 @@ export default function QueueRoomPage() {
   const sendReaction = useCallback(
     (emoji: string) => {
       getSocket().emit('reaction', { roomId, emoji, sender: nickname, color: avatarColor });
-      showToast(`ส่ง${reactionLabel(emoji)}ไปยังหน้าจอแล้ว`, 'info');
     },
-    [roomId, nickname, avatarColor, showToast]
+    [roomId, nickname, avatarColor]
   );
 
   const fetchMyGooglePlaylists = useCallback(async () => {

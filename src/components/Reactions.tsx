@@ -31,7 +31,14 @@ export function ReactionButton({ onSend }: { onSend: (id: string) => void }) {
   const [bottom, setBottom] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const held = useRef(false);
-  const armed = useRef(false); // กันการปล่อยนิ้วหลังกดค้างไปปิดเมนูทันที
+  const [fly, setFly] = useState<{ key: number; id: string; x: number; y: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const armed = useRef(false);
+  const send = (id: string) => {
+    const r = btn.current?.getBoundingClientRect();
+    if (r) setFly({ key: Date.now(), id, x: r.x + r.width / 2, y: r.y });
+    onSend(id);
+  }; // กันการปล่อยนิ้วหลังกดค้างไปปิดเมนูทันที
 
   const cancel = () => clearTimeout(timer.current);
   const open = (el: HTMLElement) => {
@@ -45,6 +52,7 @@ export function ReactionButton({ onSend }: { onSend: (id: string) => void }) {
   return (
     <>
       <button
+        ref={btn}
         type="button"
         className={`mp-love ${s.love}`}
         aria-label="ส่งหัวใจ กดค้างเพื่อเลือกรีแอคชันอื่น"
@@ -53,10 +61,14 @@ export function ReactionButton({ onSend }: { onSend: (id: string) => void }) {
         onPointerLeave={cancel}
         onPointerCancel={cancel}
         onContextMenu={(e) => { e.preventDefault(); open(e.currentTarget); }}
-        onClick={(e) => { e.stopPropagation(); if (!held.current) onSend('heart'); held.current = false; }}
+        onClick={(e) => { e.stopPropagation(); if (!held.current) send('heart'); held.current = false; }}
       >
         <ReactionIcon id="heart" size={20} />
       </button>
+      {fly && createPortal(
+        <span key={fly.key} className={s.fly} style={{ left: fly.x, top: fly.y }} onAnimationEnd={() => setFly(null)}><ReactionIcon id={fly.id} size={64} /></span>,
+        document.body,
+      )}
       {bottom !== null && createPortal(
         <div
           className={s.veil}
@@ -67,7 +79,7 @@ export function ReactionButton({ onSend }: { onSend: (id: string) => void }) {
         >
           <div className={s.tray} style={{ bottom }}>
             {LIST.map(({ id, label }, i) => (
-              <button key={id} type="button" style={{ animationDelay: `${i * 28}ms` }} onClick={() => { onSend(id); close(); }}>
+              <button key={id} type="button" style={{ animationDelay: `${i * 28}ms` }} onClick={() => { send(id); close(); }}>
                 <ReactionIcon id={id} size={28} />
                 <small>{label}</small>
               </button>

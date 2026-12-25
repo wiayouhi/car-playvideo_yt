@@ -63,9 +63,9 @@ body:has(.ytm-shell) .bg-ambient > * { display: none; }
 @media (prefers-reduced-motion: reduce) { .ytm-shell .mp, .ytm-shell .mp *, .fd-actions button, body:has(.ytm-shell) .bg-ambient { animation: none !important; transition: none !important; } }
 
 /* การ์ดทุกแถวกว้างเท่ากัน: แถวเพลง 1:1, แถวเพลย์ลิสต์วิดีโอ 16:9 */
-:root { --fd-w: min(164px, calc(50vw - 24px)); }
-.fd-strip > .fd-card, .ytm-shell .shelf button { flex: 0 0 var(--fd-w); }
-.fd-grid { grid-template-columns: repeat(auto-fill, var(--fd-w)); justify-content: space-between; }
+.fd-strip > .fd-card { flex: 0 0 164px; width: 164px; min-width: 0; }
+@media (max-width: 600px) { .fd-strip > .fd-card { flex-basis: calc(50vw - 23px); width: calc(50vw - 23px); } .fd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+.fd-grid { grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); }
 .fd-cover img { transform: none; }
 .fd-cover img[src*="/hqdefault"], .fd-cover img[src*="/sddefault"], .fd-cover img[src*="/default."] { transform: scale(1.34); }
 .ytm-shell .shelf .fd-cover { aspect-ratio: 16 / 9; }
