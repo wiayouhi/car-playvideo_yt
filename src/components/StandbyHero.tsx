@@ -3,7 +3,8 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { BreakSlides } from '@/components/BreakSlides';
+import { BreakBackdrop, BreakComments } from '@/components/BreakParts';
+import type { BreakContent, BreakPost } from '@/lib/roomVote';
 import { Digit } from '@/components/CarExtras';
 import { getSocket } from '@/lib/socket';
 
@@ -13,7 +14,8 @@ type Props = { roomId: string; message?: string; canControl: boolean; now?: Song
 export function StandbyHero({ roomId, message, canControl, onSearch, hidden, onControl, onOff, composer }: Props) {
   const [time, setTime] = useState(() => new Date());
   const [full, setFull] = useState(true);
-  const [notes, setNotes] = useState<{ text: string; photo?: string; name?: string }[]>([]);
+  const [posts, setPosts] = useState<BreakPost[]>([]);
+  const [photos, setPhotos] = useState<string[]>([]);
   const [out, setOut] = useState(false);
 
   const [sheet, setSheet] = useState(false);
@@ -35,17 +37,16 @@ export function StandbyHero({ roomId, message, canControl, onSearch, hidden, onC
 
   useEffect(() => {
     const socket = getSocket();
-    const onContent = (c?: { messages?: string[]; posts?: { text: string; photo?: string; author: string }[] }) => setNotes([
-      ...(c?.messages || []).filter(Boolean).map((text) => ({ text })),
-      ...(c?.posts || []).map((p) => ({ text: p.text, photo: p.photo, name: p.author })),
-    ]);
+    const onContent = (c?: Partial<BreakContent>) => {
+      setPosts(c?.posts || []);
+      setPhotos(c?.photos?.length ? c.photos : c?.photo ? [c.photo] : []);
+    };
     socket.on('break-content', onContent);
     socket.emit('get-break', { roomId });
     return () => { socket.off('break-content', onContent); };
   }, [roomId]);
 
   const clock = time.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  const slides = [{ text: message || 'แวะพักสักครู่ เดี๋ยวกลับมาฟังกันต่อ' }, ...notes];
 
   if (hidden) return null;
   if (!covering) return (
@@ -59,7 +60,11 @@ export function StandbyHero({ roomId, message, canControl, onSearch, hidden, onC
 
   return createPortal(
     <section className={`sbh ${out ? 'out' : ''}`} onTouchStart={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()}>
-      <div className="sbh-mid bs-box"><BreakSlides slides={slides} /></div>
+      <BreakBackdrop images={photos} />
+      <div className="sbh-mid cm-wrap">
+        <p className="sbh-head">{message || 'แวะพักสักครู่ เดี๋ยวกลับมาฟังกันต่อ'}</p>
+        <BreakComments posts={posts} max={5} />
+      </div>
       <div className="sbh-time">
         <p className="sbh-date">{time.toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
         <div className="sbh-clock" role="img" aria-label={clock}>

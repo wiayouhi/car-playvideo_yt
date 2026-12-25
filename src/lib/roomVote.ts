@@ -13,6 +13,7 @@ export type BreakPost = {
 };
 
 export type BreakContent = {
+  photos?: string[];
   mode: BreakMode;
   photo: string;
   messages: string[];

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Check, ImagePlus, MessageSquare, Sparkles, Trash2, Users } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
 import { defaultBreakContent, type BreakContent, type BreakMode } from '@/lib/roomVote';
@@ -22,7 +22,8 @@ export default function AdminBreak({
 }) {
   const [text, setText] = useState('');
   const [mode, setMode] = useState<BreakMode>('auto');
-  const [photo, setPhoto] = useState('');
+  const [photos, setPhotos] = useState<string[]>([]);
+  const restored = useRef(false);
   const [sent, setSent] = useState(false);
   const [content, setContent] = useState<BreakContent>(() => defaultBreakContent(allowMemberPosts));
 
@@ -30,6 +31,7 @@ export default function AdminBreak({
     const socket = getSocket();
     const onBreak = (next: Partial<BreakContent>) => {
       if (!next) return;
+      if (!restored.current) { restored.current = true; setPhotos(next.photos || []); }
       setContent({
         mode: next.mode || 'auto',
         photo: next.photo || '',
@@ -54,7 +56,8 @@ export default function AdminBreak({
       c.width = Math.max(1, Math.round(img.width * k));
       c.height = Math.max(1, Math.round(img.height * k));
       c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
-      setPhoto(c.toDataURL('image/jpeg', 0.72));
+      const url = c.toDataURL('image/jpeg', 0.72);
+      setPhotos((cur) => [...cur, url].slice(0, 5));
       URL.revokeObjectURL(img.src);
     };
     img.src = URL.createObjectURL(file);
@@ -65,7 +68,8 @@ export default function AdminBreak({
       roomId,
       hostSecret,
       mode,
-      photo,
+      photo: photos[0] || '',
+      photos,
       messages: text.split('\n'),
       allowMemberPosts: effectiveAllow,
     });
@@ -111,18 +115,17 @@ export default function AdminBreak({
         ))}
       </div>
 
-      <div className="ab-photo-row">
+      <div className="ab-photo-row" style={{ flexWrap: 'wrap' }}>
         <label>
-          <ImagePlus size={15} /> {photo ? 'เปลี่ยนรูปพื้นหลัง' : 'เลือกรูปพื้นหลัง'}
-          <input type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
+          <ImagePlus size={15} /> เพิ่มรูปพื้นหลัง ({photos.length}/5)
+          <input type="file" accept="image/*" multiple hidden onChange={(e) => { Array.from(e.target.files || []).forEach(pick); e.target.value = ''; }} />
         </label>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {photo && (
-          <>
-            <img src={photo} alt="" />
-            <button type="button" onClick={() => setPhoto('')}>เอารูปออก</button>
-          </>
-        )}
+        {photos.map((p, i) => (
+          <button type="button" key={p.slice(-40) + i} title="แตะเพื่อเอารูปออก" style={{ padding: 0 }} onClick={() => setPhotos((cur) => cur.filter((_, n) => n !== i))}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={p} alt={`เอารูปที่ ${i + 1} ออก`} />
+          </button>
+        ))}
       </div>
 
       <button type="button" className="ab-send" onClick={send}>

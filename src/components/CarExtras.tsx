@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { BreakSlides } from '@/components/BreakSlides';
+import { BreakBackdrop, BreakComments } from '@/components/BreakParts';
 import { Image as ImageIcon, ListMusic, MessageCircleHeart } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
 import { defaultBreakContent, type BreakContent } from '@/lib/roomVote';
@@ -59,7 +59,7 @@ export function BreakScreen({
   message: string;
   queue: Track[];
 }) {
-  const [bg, setBg] = useState('');
+  const [bg, setBg] = useState<string[]>([]);
   const [content, setContent] = useState<BreakContent>(() => defaultBreakContent(true));
   const [bursts, setBursts] = useState<{ id: number; x: number; y: number }[]>([]);
   const [dateLabel, setDateLabel] = useState('');
@@ -71,6 +71,7 @@ export function BreakScreen({
       setContent({
         mode: next.mode || 'auto',
         photo: next.photo || '',
+        photos: next.photos || [],
         messages: Array.isArray(next.messages) ? next.messages : [],
         allowMemberPosts: next.allowMemberPosts !== false,
         posts: Array.isArray(next.posts) ? next.posts : [],
@@ -102,7 +103,10 @@ export function BreakScreen({
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      try { setBg(localStorage.getItem('brk-bg') || ''); } catch {}
+      try {
+        const saved = localStorage.getItem('brk-bg') || '';
+        setBg(saved.startsWith('[') ? JSON.parse(saved) : saved ? [saved] : []);
+      } catch {}
     });
     return () => cancelAnimationFrame(frame);
   }, []);
@@ -117,8 +121,11 @@ export function BreakScreen({
       c.height = Math.max(1, Math.round(img.height * k));
       c.getContext('2d')?.drawImage(img, 0, 0, c.width, c.height);
       const url = c.toDataURL('image/jpeg', 0.8);
-      setBg(url);
-      try { localStorage.setItem('brk-bg', url); } catch {}
+      setBg((cur) => {
+        const next = [...cur, url].slice(-5);
+        try { localStorage.setItem('brk-bg', JSON.stringify(next)); } catch {}
+        return next;
+      });
       URL.revokeObjectURL(img.src);
     };
     img.src = URL.createObjectURL(file);
@@ -128,7 +135,7 @@ export function BreakScreen({
   const { mode } = content;
   const notes = mode === 'photo' ? posts.filter((x) => x.photo) : mode === 'message' ? posts.filter((x) => !x.photo) : posts;
   const messages = mode === 'photo' ? [] : content.messages.length ? content.messages : [message];
-  const bgPhoto = content.photo || bg || '';
+  const bgs = content.photos?.length ? content.photos : content.photo ? [content.photo] : bg;
 
   const [hourPart, minutePart] = (clock || '--:--').split(':');
 
@@ -146,7 +153,7 @@ export function BreakScreen({
     >
       {/* Looping Ambient Aurora & Floating Orbs */}
       <div className="brk-atmosphere" aria-hidden="true">
-        {bgPhoto && <img key={bgPhoto.slice(-32)} className="brk-bg" src={bgPhoto} alt="" />}
+        <BreakBackdrop images={bgs} />
         <div className="brk-aurora" />
         {ORBS.map((orb, i) => (
           <span
@@ -190,13 +197,13 @@ export function BreakScreen({
         <div className="brk-tools">
           <label>
             <ImageIcon size={14} /> รูปพื้นหลังจอ
-            <input type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
+            <input type="file" accept="image/*" multiple hidden onChange={(e) => { Array.from(e.target.files || []).forEach(pick); e.target.value = ''; }} />
           </label>
-          {bg && (
+          {bg.length > 0 && (
             <button
               type="button"
               onClick={() => {
-                setBg('');
+                setBg([]);
                 try { localStorage.removeItem('brk-bg'); } catch {}
               }}
             >
@@ -206,9 +213,8 @@ export function BreakScreen({
         </div>
       </div>
 
-      <div className="bs-box">
-        <BreakSlides slides={[...messages.map((text) => ({ text })), ...notes.map((p) => ({ text: p.text, photo: p.photo, name: p.author }))]} />
-      </div>
+      <div className="brk-head2">{messages.slice(0, 3).map((m) => <p key={m}>{m}</p>)}</div>
+      <BreakComments posts={notes} />
       <div className="brk2-time">
         {dateLabel && <div>{dateLabel}</div>}
         <div className="brk-clock" aria-label={clock}>

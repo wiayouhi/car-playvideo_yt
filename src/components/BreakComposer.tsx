@@ -1,9 +1,10 @@
 'use client';
 
+import { BreakBackdrop, BreakComments } from '@/components/BreakParts';
 import { useEffect, useState } from 'react';
 import { Check, ImagePlus, Lock, Send, Sparkles, X } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
-import { BREAK_STYLES, type BreakPost, type BreakStyle } from '@/lib/roomVote';
+import { type BreakPost, type BreakStyle } from '@/lib/roomVote';
 
 export default function BreakComposer({
   roomId,
@@ -21,7 +22,7 @@ export default function BreakComposer({
   standbyMode: boolean;
 }) {
   const [text, setText] = useState('');
-  const [style, setStyle] = useState<BreakStyle>('aurora');
+  const [style] = useState<BreakStyle>('aurora');
   const [photo, setPhoto] = useState('');
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -82,6 +83,7 @@ export default function BreakComposer({
           <span>{standbyMode ? 'แอดมินปิดการส่งข้อความและรูปชั่วคราว' : 'ปิดการส่งข้อความหน้าพัก'}</span>
         </div>
         <small>ตอนนี้สามารถเพิ่มเพลงเข้าคิวรอไว้ได้เลยครับ</small>
+        <BreakComments posts={posts} max={30} />
       </section>
     );
   }
@@ -90,38 +92,13 @@ export default function BreakComposer({
     <section className="brk-composer" aria-label="ส่งข้อความหรือรูปขึ้นจอพัก">
       <div className="brk-composer-head">
         <Sparkles size={16} />
-        <b>แปะข้อความ / รูปบนจอพัก</b>
+        <b>คอมเมนต์ขึ้นจอพัก</b>
       </div>
 
 
-      {/* Live Preview */}
-      <div className={`brk-mini-preview pin-${style}`}>
-        {photo && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={photo} alt="" />
-        )}
-        <div>
-          <span>{text.trim() || 'ข้อความของคุณจะโชว์บนจอแบบนี้'}</span>
-          <small>{nickname || 'ผู้ฟัง'}</small>
-        </div>
-      </div>
-
-      {/* Style Theme Picker */}
-      <div className="brk-style-row" role="radiogroup" aria-label="เลือกสไตล์การ์ด">
-        {BREAK_STYLES.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="radio"
-            aria-checked={style === item.id}
-            className={`brk-style-btn ${style === item.id ? 'is-on' : ''}`}
-            onClick={() => setStyle(item.id)}
-          >
-            <i style={{ background: item.preview }} />
-            <span>{item.label}</span>
-          </button>
-        ))}
-      </div>
+      <BreakComments posts={posts} max={30} />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {photo && <img src={photo} alt="รูปที่เลือก" style={{ maxHeight: 140, borderRadius: 16 }} />}
 
       <div className="brk-composer-input-row">
         <input

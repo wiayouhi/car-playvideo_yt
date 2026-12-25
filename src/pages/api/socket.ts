@@ -275,6 +275,7 @@ export default async function SocketHandler(
 
   const io = new SocketIOServer(res.socket.server, {
     path: '/api/socket',
+    maxHttpBufferSize: 6e6, // รองรับรูปพื้นหลังหลายรูปในครั้งเดียว
     addTrailingSlash: false,
     pingInterval: 15000,
     pingTimeout: 30000,
@@ -896,7 +897,7 @@ export default async function SocketHandler(
       }
     });
 
-    socket.on('set-break', async ({ roomId, hostSecret, mode, photo, messages, allowMemberPosts }) => {
+    socket.on('set-break', async ({ roomId, hostSecret, mode, photo, photos, messages, allowMemberPosts }) => {
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
@@ -914,6 +915,7 @@ export default async function SocketHandler(
           messages: (Array.isArray(messages) ? messages : []).map((m) => String(m).trim().slice(0, 90)).filter(Boolean).slice(0, 12),
           allowMemberPosts: nextAllow,
           posts: prev.posts,
+          photos: (Array.isArray(photos) ? photos : []).filter((p) => isValidImageDataUrl(p, 900_000)).slice(0, 5),
           updatedAt: Date.now(),
         };
         breakContent.set(room.roomId, content);
