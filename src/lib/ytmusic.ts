@@ -1,0 +1,86 @@
+export type MItem = { videoId?: string; browseId?: string; title: string; sub: string; thumbnail: string; duration?: string; artist?: boolean };
+export type Section = { title: string; items: MItem[] };
+export type Page = { header?: { title: string; sub: string; description: string; thumbnail: string }; sections: Section[] };
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const text = (t: any): string => t?.simpleText || t?.runs?.map((r: any) => r.text).join('') || '';
+function find(n: any, key: string): any {
+  if (!n || typeof n !== 'object') return;
+  if (n[key] !== undefined) return n[key];
+  for (const v of Object.values(n)) { const hit = find(v, key); if (hit !== undefined) return hit; }
+}
+const thumb = (n: any): string => String(find(n, 'thumbnails')?.at(-1)?.url || '').replace(/=w\d+-h\d+/, '=w544-h544');
+
+function item(node: any): MItem | null {
+  const r = node.musicResponsiveListItemRenderer || node.musicTwoRowItemRenderer;
+  if (!r) return null;
+  const cols = r.flexColumns?.map((c: any) => text(c.musicResponsiveListItemFlexColumnRenderer?.text));
+  const title = cols ? cols[0] : text(r.title);
+  const sub: string = cols ? cols.slice(1).filter(Boolean).join(' • ') : text(r.subtitle);
+  const browseId: string | undefined = r.navigationEndpoint?.browseEndpoint?.browseId;
+  const videoId: string | undefined = browseId ? undefined : r.playlistItemData?.videoId || find(r, 'watchEndpoint')?.videoId;
+  if (!title || (!browseId && !videoId)) return null;
+  return {
+    videoId, browseId, title, sub, artist: browseId?.startsWith('UC'),
+    thumbnail: thumb(r) || (videoId ? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` : ''),
+    duration: text(r.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text) || sub.match(/\b\d+(:\d\d)+\b/)?.[0],
+  };
+}
+
+function collect(n: any, out: Section[], current?: Section) {
+  if (!n || typeof n !== 'object') return;
+  const it = item(n);
+  if (it) {
+    if (!current) { current = out.find((s) => !s.title) || { title: '', items: [] }; if (!out.includes(current)) out.push(current); }
+    current.items.push(it);
+    return;
+  }
+  const shelf = n.musicShelfRenderer || n.musicCarouselShelfRenderer || n.musicPlaylistShelfRenderer;
+  if (shelf) {
+    current = { title: text(shelf.title) || text(find(shelf.header, 'title')), items: [] };
+    out.push(current);
+  }
+  for (const v of Object.values(shelf || n)) collect(v, out, current);
+}
+
+async function call(endpoint: 'search' | 'browse', body: object) {
+  const res = await fetch(`https://music.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://music.youtube.com' },
+    body: JSON.stringify({ context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.20250101.01.00', hl: 'th', gl: 'TH' } }, ...body }),
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!res.ok) throw new Error(`ytmusic ${res.status}`);
+  return res.json();
+}
+
+const F = 'agwQDhAKEAMQBBAJEAU%3D';
+const FILTERS: Record<string, string> = {
+  songs: 'EgWKAQIIAW' + F.slice(1), videos: 'EgWKAQIQAW' + F.slice(1),
+  albums: 'EgWKAQIYAW' + F.slice(1), artists: 'EgWKAQIgAW' + F.slice(1),
+  featured: 'EgeKAQQoADgB' + F, community: 'EgeKAQQoAEAB' + F,
+};
+
+export async function musicSearch(query: string, tab: string): Promise<MItem[]> {
+  if (!FILTERS[tab]) return [];
+  const out: Section[] = [];
+  collect(await call('search', { query, params: FILTERS[tab] }), out);
+  return out.flatMap((s) => s.items);
+}
+
+export async function musicBrowse(browseId: string): Promise<Page> {
+  const data = await call('browse', { browseId });
+  const h = find(data, 'musicImmersiveHeaderRenderer') || find(data, 'musicResponsiveHeaderRenderer') || find(data, 'musicVisualHeaderRenderer');
+  const sections: Section[] = [];
+  collect(data.contents, sections);
+  const subs = text(find(h, 'subscriberCountText'));
+  return {
+    header: h && {
+      title: text(h.title),
+      sub: [text(h.monthlyListenerCount), subs && `ผู้ติดตาม ${subs}`, text(h.subtitle), text(h.secondSubtitle)].filter(Boolean).join(' • '),
+      description: text(find(h.description, 'description') || h.description),
+      thumbnail: thumb(h),
+    },
+    sections: sections.filter((s) => s.items.length),
+  };
+}
