@@ -1,6 +1,7 @@
 'use client';
 
 import { CoverTheme } from '@/components/CoverFx';
+import { QuickPicks } from '@/components/QuickPicks';
 import { StandbyHero } from '@/components/StandbyHero';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -681,7 +682,7 @@ export default function QueueRoomPage() {
         <PullRefresh onRefresh={refreshFeed} />
         {isStandby && (
           <div className="standby-banner-wrap">
-            <StandbyHero message={room?.standbyMessage} canControl={canControl} />
+            <StandbyHero roomId={roomId} message={room?.standbyMessage} canControl={canControl} now={currentTrack} next={room && room.currentIndex >= 0 ? room.queue.slice(room.currentIndex + 1) : []} onSearch={() => setSearchOpen(true)} />
             <BreakComposer
               roomId={roomId}
               hostSecret={hostSecret}
@@ -695,6 +696,7 @@ export default function QueueRoomPage() {
         {/* TAB 1: FEED + BUILT-IN SEARCH (exact YT Music style!) */}
         {(activeTab === 'feed' || activeTab === 'now') && (
           <div className="animate-spring-up">
+            <QuickPicks items={feedItems} added={addedIds} onAdd={addToQueue} />
             <GoogleShelves onAdd={addToQueue} />
 
             {/* Category Mood Chips */}
@@ -1203,15 +1205,15 @@ export default function QueueRoomPage() {
       </main>
 
       {/* Mini Player Bar (sits cleanly above the fixed capsule nav) */}
-      {currentTrack && activeTab !== 'now' && (
+      {currentTrack && (searchOpen || activeTab !== 'now') && (
         <div
           style={{
             position: 'fixed',
-            bottom: 'calc(96px + env(safe-area-inset-bottom))',
+            bottom: searchOpen ? 'calc(12px + env(safe-area-inset-bottom, 0px))' : 'calc(96px + env(safe-area-inset-bottom))',
             left: '50%',
             transform: 'translateX(-50%)',
             width: 'min(94vw, 560px)',
-            zIndex: 68,
+            zIndex: searchOpen ? 101 : 68,
             borderRadius: '18px',
             background: 'rgba(16, 17, 26, 0.88)',
             border: '1px solid rgba(255,255,255,0.16)',
@@ -1223,7 +1225,7 @@ export default function QueueRoomPage() {
             cursor: 'pointer',
             boxShadow: '0 10px 30px rgba(0,0,0,0.45)',
           }}
-          onClick={() => goTab(() => setActiveTab('now'))}
+          onClick={() => { setSearchOpen(false); goTab(() => setActiveTab('now')); }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img loading="lazy" decoding="async" src={currentTrack.thumbnail} alt="" style={{ width: '40px', height: '40px', borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }} />
@@ -1231,7 +1233,7 @@ export default function QueueRoomPage() {
             <div style={{ fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentTrack.title}</div>
             <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>ขอโดย {currentTrack.addedBy}</div>
           </div>
-          <button type="button" className="btn-icon" aria-label="คิวเพลง" style={{ width: '34px', height: '34px' }} onClick={(e) => { e.stopPropagation(); setActiveTab('queue'); }}><ListMusic size={17} /></button>
+          <button type="button" className="btn-icon" aria-label="คิวเพลง" style={{ width: '34px', height: '34px' }} onClick={(e) => { e.stopPropagation(); setSearchOpen(false); setActiveTab('queue'); }}><ListMusic size={17} /></button>
           <button type="button" className="btn-icon" style={{ width: '34px', height: '34px', fontSize: '16px' }} onClick={(e) => { e.stopPropagation(); sendReaction('❤️'); }}>❤️</button>
           {!memberLockedByBreak && (
             <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={(e) => { e.stopPropagation(); skipCurrent(); }}>
@@ -1309,7 +1311,7 @@ export default function QueueRoomPage() {
         </div>
       )}
       <CoverTheme src={currentTrack?.thumbnail} />
-      {searchOpen && <SearchOverlay<VideoItem> now={currentTrack} onOpenNow={() => { setSearchOpen(false); setActiveTab('now'); }} onSkip={() => getSocket().emit('vote-skip', { roomId, voter: nickname })} onClose={() => setSearchOpen(false)} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
+      {searchOpen && <SearchOverlay<VideoItem> onClose={() => setSearchOpen(false)} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
 
       <VoteBurst count={room?.voteEnabled !== false ? skipVoteCount : 0} need={skipThreshold} mode={voteMode} percent={votePercent} />
       <ShareSheet
