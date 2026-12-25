@@ -1,6 +1,6 @@
 'use client';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ArrowLeft, Check, Plus, Search, SkipForward, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, Check, History, Plus, Search, SkipForward, X } from 'lucide-react';
 import { addRecentSearch, getRecentSearches } from '@/lib/cookies';
 import type { MItem, Page } from '@/lib/ytmusic';
 import './search-music.css';
@@ -33,7 +33,32 @@ async function searchPage(q: string, tab: string): Promise<Page> {
   let sections: Page['sections'] = keys.map((k, i) => ({ title: TABS.find((t) => t[0] === k)![1], items: tab === 'all' ? lists[i].slice(0, k === 'songs' ? 5 : 10) : lists[i] })).filter((s) => s.items.length);
   // YouTube Music ไม่ตอบ: ใช้ตัวค้นหาเดิม
   if (!sections.length && ['all', 'songs', 'videos'].includes(tab)) sections = [{ title: 'ผลการค้นหา', items: await legacy(q) }];
-  return { sections };
+  if (tab !== 'all') return { sections };
+  const norm = (v: string) => v.toLowerCase().replace(/\s+/g, '');
+  const n = norm(q);
+  const artist = lists[keys.indexOf('artists')]?.find((m) => norm(m.title).includes(n) || n.includes(norm(m.title)));
+  const top = artist || sections.find((x) => x.items[0]?.videoId)?.items[0] || sections[0]?.items[0];
+  return { top, sections: sections.map((x) => ({ ...x, items: x.items.filter((m) => m !== top) })).filter((x) => x.items.length) };
+}
+
+const covers: Record<string, string> = {};
+let queue: Promise<unknown> = Promise.resolve();
+function Genre({ name, onPick }: { name: string; onPick: (s: string) => void }) {
+  const [img, setImg] = useState(() => covers[name] || (typeof window === 'undefined' ? '' : localStorage.getItem('cover:' + name) || ''));
+  useEffect(() => {
+    let live = true;
+    if (!img) queue = queue.then(async () => {
+      if (!live) return;
+      const r = await legacy(name);
+      if (r[0]) { localStorage.setItem('cover:' + name, (covers[name] = r[0].thumbnail)); setImg(r[0].thumbnail); }
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [name, img]);
+  return (
+    <button type="button" className="so-genre" onClick={() => onPick(name)} style={img ? { backgroundImage: `linear-gradient(180deg, rgba(0,0,0,0.08) 15%, rgba(0,0,0,0.82) 100%),url(${img})` } : undefined}>
+      <span>{name}</span>
+    </button>
+  );
 }
 
 function useLoad(load: (() => Promise<Page>) | null, key: string) {
@@ -49,7 +74,32 @@ function useLoad(load: (() => Promise<Page>) | null, key: string) {
 
 const Skeleton = () => <div aria-label="กำลังโหลด">{Array.from({ length: 7 }, (_, i) => <div key={i} className="sv-skel" style={{ animationDelay: `${i * 70}ms` }}><i /><span /></div>)}</div>;
 
-type Actions = { open: (m: MItem) => void; add: (m: MItem) => void; next?: (m: MItem) => void; added: Record<string, boolean> };
+type Actions = { artist: (m: MItem) => void; open: (m: MItem) => void; add: (m: MItem) => void; next?: (m: MItem) => void; added: Record<string, boolean> };
+
+function By({ m, a }: { m: MItem; a: Actions }) {
+  if (!m.by) return <small>{m.sub}</small>;
+  const rest = m.sub.split(' • ').filter((x) => x !== m.by).join(' • ');
+  return <small><button type="button" className="sv-by" onClick={(e) => { e.stopPropagation(); a.artist(m); }}>{m.by}</button>{rest && ` • ${rest}`}</small>;
+}
+
+function Big({ m, a, label }: { m: MItem; a: Actions; label: string }) {
+  const go = () => (m.videoId ? a.add(m) : a.open(m));
+  return (
+    <section className={`sv-big ${m.artist ? 'artist' : ''}`} onClick={go}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={m.thumbnail} alt="" />
+      <div>
+        <em>{label}</em>
+        <h3>{m.title}</h3>
+        <By m={m} a={a} />
+        <span className="sv-big-btns">
+          <button type="button" className="add" onClick={(e) => { e.stopPropagation(); go(); }}>{!m.videoId ? (m.artist ? 'ดูศิลปิน' : 'เปิดดู') : a.added[m.videoId] ? 'เพิ่มเข้าคิวแล้ว' : 'เพิ่มเข้าคิว'}</button>
+          {m.videoId && a.next && <button type="button" onClick={(e) => { e.stopPropagation(); a.next!(m); }}>เล่นถัดไป</button>}
+        </span>
+      </div>
+    </section>
+  );
+}
 
 function Sections({ page, a, grid, fallback }: { page: Page; a: Actions; grid: boolean; fallback?: string }) {
   const reveal = useCallback((el: HTMLElement | null) => {
@@ -67,11 +117,11 @@ function Sections({ page, a, grid, fallback }: { page: Page; a: Actions; grid: b
         <div className={rows ? '' : grid ? 'sv-grid' : 'sv-rail'}>
           {s.items.map((m, i) => (
             <div ref={reveal} key={(m.videoId || m.browseId) + '-' + i} className={`sv-reveal ${rows ? 'sv-row' : 'sv-card'} ${m.artist ? 'artist' : ''}`}>
-              <button type="button" className="sv-main" onClick={() => (m.videoId ? a.add(m) : a.open(m))}>
+              <div role="button" tabIndex={0} className="sv-main" onClick={() => (m.videoId ? a.add(m) : a.open(m))}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={m.thumbnail || fallback} alt="" loading="lazy" />
-                <span><b>{m.title}</b><small>{m.sub}</small></span>
-              </button>
+                <span><b>{m.title}</b><By m={m} a={a} /></span>
+              </div>
               {m.videoId && (
                 <div className="sv-acts">
                   {a.next && <button type="button" onClick={() => a.next!(m)} aria-label="เล่นถัดไป"><SkipForward size={16} /></button>}
@@ -91,6 +141,9 @@ function Detail({ target, a, onBack }: { target: MItem; a: Actions; onBack: () =
   const [more, setMore] = useState(false);
   const { data, error } = useLoad(() => get<Page>(`/api/youtube/music?id=${target.browseId}`), target.browseId!);
   const h = data?.header;
+  const songs = data?.sections.flatMap((x) => x.items).filter((m) => m.videoId) || [];
+  const year = (m: MItem) => Number(m.sub.match(/(19|20)\d\d/)?.[0] || 0);
+  const latest = data?.sections.filter((x) => /อัลบั้ม|ซิงเกิล|album|single/i.test(x.title)).flatMap((x) => x.items).sort((x, y) => year(y) - year(x))[0];
   return (
     <div className={`so sv sv-layer ${closing ? 'bye' : ''}`}>
       <div className="so-inner">
@@ -99,6 +152,13 @@ function Detail({ target, a, onBack }: { target: MItem; a: Actions; onBack: () =
           <div><h2>{h?.title || target.title}</h2><p>{h?.sub || target.sub}</p></div>
         </header>
         {h?.description && <p className={`sv-desc ${more ? 'open' : ''}`} onClick={() => setMore(!more)}>{h.description}</p>}
+        {target.artist && songs.length > 0 && (
+          <div className="sv-big-btns">
+            <button type="button" className="add" onClick={() => a.add(songs[0])}>เพิ่มเพลงฮิต</button>
+            <button type="button" onClick={() => a.add(songs[Math.floor(Math.random() * songs.length)])}>สุ่มเพลง</button>
+          </div>
+        )}
+        {target.artist && latest && <Big m={latest} a={a} label="ผลงานล่าสุด" />}
         {error ? <div className="so-empty">{error}</div> : data ? <Sections page={data} a={a} grid={false} fallback={h?.thumbnail || target.thumbnail} /> : <Skeleton />}
       </div>
     </div>
@@ -108,7 +168,13 @@ function Detail({ target, a, onBack }: { target: MItem; a: Actions; onBack: () =
 function Results({ q, tab, a }: { q: string; tab: string; a: Actions }) {
   const { data, error } = useLoad(() => searchPage(q, tab), `${tab}|${q}`);
   if (error) return <div className="so-empty">{error}</div>;
-  return data ? <Sections page={data} a={a} grid={tab !== 'all'} /> : <Skeleton />;
+  if (!data) return <Skeleton />;
+  return (
+    <>
+      {data.top && <Big m={data.top} a={a} label="ผลลัพธ์ที่ตรงที่สุด" />}
+      {(!data.top || data.sections.length > 0) && <Sections page={data} a={a} grid={tab !== 'all'} />}
+    </>
+  );
 }
 
 export default function SearchOverlay<T extends Item>({ onClose, onAdd, onRequestNext, added }: { onClose: () => void; onAdd: (t: T) => void; onRequestNext?: (t: T) => void; added: Record<string, boolean> }) {
@@ -118,6 +184,13 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
   const [stack, setStack] = useState<MItem[]>([]);
   const [sug, setSug] = useState<string[]>([]);
   const [closing, setClosing] = useState(false);
+  const [live, setLive] = useState('');
+
+  // ผลลัพธ์ขึ้นระหว่างพิมพ์ เมื่อหยุดพิมพ์ครู่หนึ่ง
+  useEffect(() => {
+    const t = setTimeout(() => setLive(/^https?:/i.test(q.trim()) ? '' : q.trim()), 450);
+    return () => clearTimeout(t);
+  }, [q]);
 
   useEffect(() => {
     if (!q.trim() || q === sent) return;
@@ -130,41 +203,54 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
   const run = (v: string) => {
     const clean = v.trim();
     if (!clean) return;
-    setQ(clean); setSent(clean); setTab('all'); addRecentSearch(clean);
+    setQ(clean); setLive(clean); setSent(clean); setTab('all'); addRecentSearch(clean);
     (document.activeElement as HTMLElement | null)?.blur();
   };
   const track = (m: MItem) => ({ videoId: m.videoId!, title: m.title, thumbnail: m.thumbnail || stack.at(-1)?.thumbnail || '', channelTitle: m.sub.split(' • ').find((p) => !['เพลง', 'วิดีโอ'].includes(p)) || stack.at(-1)?.title || '', duration: m.duration }) as T;
-  const a: Actions = { added, open: (m) => setStack((s) => [...s, m]), add: (m) => onAdd(track(m)), next: onRequestNext && ((m) => onRequestNext(track(m))) };
-  const typing = q.trim() && q !== sent;
-  const words: string[] = typing ? sug : sent ? [] : getRecentSearches().slice(0, 6);
-
-  let body: ReactNode = null;
-  if (!typing && sent) body = <Results q={sent} tab={tab} a={a} />;
-  else if (!typing) body = (
-    <>
-      <h4 className="sv-title">สำรวจแนวเพลง</h4>
-      <div className="sv-genres">{GENRES.map((g) => <button type="button" key={g} onClick={() => run(g)}>{g}</button>)}</div>
-      <h4 className="sv-title">เพลย์ลิสต์แนะนำ</h4>
-      <Results q="เพลงไทยฮิต" tab="featured" a={a} />
-      <h4 className="sv-title">จากชุมชน</h4>
-      <Results q="เพลงไทยฮิต" tab="community" a={a} />
-    </>
-  );
+  const openArtist = async (m: MItem) => {
+    const hit = m.byId ? { browseId: m.byId, title: m.by!, sub: '', thumbnail: m.thumbnail, artist: true } : (await find(m.by!, 'artists').catch(() => []))[0];
+    if (hit) setStack((s) => [...s, hit]);
+  };
+  const a: Actions = { added, artist: openArtist, open: (m) => setStack((s) => [...s, m]), add: (m) => onAdd(track(m)), next: onRequestNext && ((m) => onRequestNext(track(m))) };
+  const typing = !!q.trim() && q !== sent;
+  const query = typing ? live : sent;
+  const searching = !!q.trim();
+  const words: string[] = typing ? sug.slice(0, 4) : sent ? [] : getRecentSearches().slice(0, 6);
 
   return (
     <>
-      <div className={`so sv ${closing ? 'bye' : ''}`}>
+      <div className={`so ${searching ? 'sv' : ''} ${closing ? 'bye' : ''}`}>
         <div className="so-inner">
-          <div className="sv-top">
-            <form className="sv-bar" onSubmit={(e) => { e.preventDefault(); run(q); }}>
-              <button type="button" aria-label="กลับ" onClick={() => { setClosing(true); setTimeout(onClose, 300); }}><ArrowLeft size={22} /></button>
-              <label><Search size={18} /><input type="search" autoFocus enterKeyHint="search" value={q} placeholder="เพลง ศิลปิน อัลบั้ม หรือลิงก์" onChange={(e) => { setQ(e.target.value); setSug([]); if (!e.target.value) setSent(''); }} /></label>
-              {q && <button type="button" aria-label="ล้าง" onClick={() => { setQ(''); setSent(''); }}><X size={18} /></button>}
-            </form>
-            {sent && !typing && <nav className="sv-tabs">{TABS.map(([k, label]) => <button type="button" key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>)}</nav>}
-          </div>
-          <div className="sv-words">{words.map((w) => <button type="button" key={w} onClick={() => run(w)}>{w}</button>)}</div>
-          {body}
+          <form className="so-bar" onSubmit={(e) => { e.preventDefault(); run(q); }}>
+            <button type="button" className="so-bar-btn" onClick={() => { setClosing(true); setTimeout(onClose, 300); }} aria-label="กลับ"><ArrowLeft size={22} /></button>
+            <div className="so-input-wrap">
+              <Search size={18} className="so-input-icon" aria-hidden="true" />
+              <input type="search" autoFocus enterKeyHint="search" value={q} placeholder="ค้นหาเพลง วิดีโอ หรือลิงก์ YouTube" onChange={(e) => { setQ(e.target.value); setSug([]); if (!e.target.value) { setSent(''); setTab('all'); } }} />
+              {q && <button type="button" className="so-clear" onClick={() => { setQ(''); setSent(''); setTab('all'); }} aria-label="ล้าง"><X size={18} /></button>}
+            </div>
+          </form>
+          {searching ? (
+            <>
+              <div className="sv-words">{words.map((w) => <button type="button" key={w} onClick={() => run(w)}>{w}</button>)}</div>
+              <nav className="sv-tabs">{TABS.map(([k, label]) => <button type="button" key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>)}</nav>
+              {query ? <Results q={query} tab={tab} a={a} /> : <Skeleton />}
+            </>
+          ) : (
+            <div className="so-discover">
+              {words.length > 0 && (
+                <div className="so-suggest-group">
+                  <h4 className="so-section-title">ค้นหาล่าสุด</h4>
+                  {words.map((w) => (
+                    <button type="button" key={w} className="so-suggest-row" onClick={() => run(w)}>
+                      <span className="so-suggest-icon"><History size={17} /></span><span>{w}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <h4 className="so-section-title">สำรวจแนวเพลง</h4>
+              <div className="so-grid">{GENRES.map((g) => <Genre key={g} name={g} onPick={run} />)}</div>
+            </div>
+          )}
         </div>
       </div>
       {stack.map((m, i) => <Detail key={`${i}-${m.browseId}`} target={m} a={a} onBack={() => setStack((s) => s.slice(0, i))} />)}

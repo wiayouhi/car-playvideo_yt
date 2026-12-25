@@ -52,3 +52,16 @@
 .sv-skel span { width: 55%; height: 14px; border-radius: 9px; background: rgba(255,255,255,.12); }
 @keyframes sv-pulse { to { opacity: .4; } }
 @media (prefers-reduced-motion: reduce) { .sv-layer, .sv-skel { animation: none !important; } .sv-reveal { transition: none; } }
+
+.so .sv-main { cursor: pointer; }
+.so .sv .sv-by, .so .sv-by { padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+.sv-big { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin: 16px 0; padding: 16px; border-radius: 28px; background: color-mix(in srgb, var(--accent) 34%, #101014); cursor: pointer; animation: sv-in .35s; }
+.sv-big img { width: min(100%, 320px); margin: 0 auto; aspect-ratio: 1; object-fit: cover; border-radius: 20px; }
+.sv-big.artist img { border-radius: 50%; }
+.sv-big > div { flex: 1 1 220px; min-width: 0; }
+.sv-big h3 { margin: 8px 0 4px; font-size: 24px; }
+.sv-big small { opacity: .75; }
+.sv-big em { padding: 3px 10px; border-radius: 99px; background: var(--s3); color: #101014; font-size: 12px; font-style: normal; font-weight: 700; }
+.sv-big-btns { display: flex; gap: 10px; margin-top: 12px; }
+.so .sv-big-btns button { flex: 1; padding: 12px; border-radius: 99px; background: rgba(255,255,255,.12); font-weight: 700; }
+.so .sv-big-btns .add { background: var(--s1); color: #101014; }

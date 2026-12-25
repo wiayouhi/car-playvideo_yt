@@ -1,6 +1,6 @@
-export type MItem = { videoId?: string; browseId?: string; title: string; sub: string; thumbnail: string; duration?: string; artist?: boolean };
+export type MItem = { videoId?: string; browseId?: string; title: string; sub: string; thumbnail: string; duration?: string; artist?: boolean; by?: string; byId?: string };
 export type Section = { title: string; items: MItem[] };
-export type Page = { header?: { title: string; sub: string; description: string; thumbnail: string }; sections: Section[] };
+export type Page = { top?: MItem; header?: { title: string; sub: string; description: string; thumbnail: string }; sections: Section[] };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const text = (t: any): string => t?.simpleText || t?.runs?.map((r: any) => r.text).join('') || '';
@@ -20,7 +20,11 @@ function item(node: any): MItem | null {
   const browseId: string | undefined = r.navigationEndpoint?.browseEndpoint?.browseId;
   const videoId: string | undefined = browseId ? undefined : r.playlistItemData?.videoId || find(r, 'watchEndpoint')?.videoId;
   if (!title || (!browseId && !videoId)) return null;
+  const runs: any[] = r.flexColumns ? r.flexColumns.slice(1).flatMap((c: any) => c.musicResponsiveListItemFlexColumnRenderer?.text?.runs || []) : r.subtitle?.runs || [];
+  const link = runs.find((x) => x.navigationEndpoint?.browseEndpoint?.browseId?.startsWith('UC'));
+  const by: string | undefined = link?.text || (videoId ? sub.split(' • ').find((x) => !['เพลง', 'วิดีโอ'].includes(x)) : undefined);
   return {
+    by, byId: link?.navigationEndpoint.browseEndpoint.browseId,
     videoId, browseId, title, sub, artist: browseId?.startsWith('UC'),
     thumbnail: thumb(r) || (videoId ? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` : ''),
     duration: text(r.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text) || sub.match(/\b\d+(:\d\d)+\b/)?.[0],
