@@ -28,6 +28,9 @@ import {
 import { ensureSocketEndpoint, getSocket } from '@/lib/socket';
 import { getRoomSession } from '@/lib/cookies';
 import { PortalLoader } from '@/components/PortalLoader';
+import { EndInvite } from '@/components/EndInvite';
+import { CarQueue } from '@/components/CarQueue';
+import { CoverMorph, CoverTheme } from '@/components/CoverFx';
 import { ShareSheet } from '@/components/ShareSheet';
 
 declare global {
@@ -127,7 +130,12 @@ export default function MonitorDisplayPage() {
   const [shareOpen, setShareOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [joinUrl, setJoinUrl] = useState('');
+  const [joinKey, setJoinKey] = useState('');
+  const [pin, setPin] = useState('');
+  const [endingId, setEndingId] = useState('');
+  const qrUrl = joinKey ? `${joinUrl}#k=${joinKey}` : joinUrl;
   const [playerError, setPlayerError] = useState<string | null>(null);
+  const triedRef = useRef({ id: '', used: [] as string[] });
   const [needsTapToPlay, setNeedsTapToPlay] = useState(false);
   const [clockStr, setClockStr] = useState('');
 
@@ -258,6 +266,8 @@ export default function MonitorDisplayPage() {
         }
         const cur = playerRef.current.getCurrentTime();
         const total = playerRef.current.getDuration();
+        const vid = r?.queue[r.currentIndex]?.videoId || '';
+        setEndingId(total > 60 && total - cur <= 35 ? vid : '');
         if (total > 20) {
           const left = Math.max(0, Math.ceil(total - cur));
           if (left <= 18 && r && r.currentIndex < r.queue.length - 1) {
@@ -323,6 +333,31 @@ export default function MonitorDisplayPage() {
           onError: (e) => {
             const code = e?.data;
             if (code === 101 || code === 150) {
+              const r = roomRef.current;
+              const track = r?.queue[r.currentIndex];
+              if (track) {
+                if (triedRef.current.id !== track.videoId) triedRef.current = { id: track.videoId, used: [track.videoId] };
+                const tried = triedRef.current;
+                if (tried.used.length <= 3) {
+                  const artist = (track.channelTitle || '').replace(/ - Topic$/, '');
+                  const secs = (v?: string) => String(v || '').split(':').reduce((a, p) => a * 60 + Number(p), 0);
+                  fetch(`/api/youtube/search?limit=8&q=${encodeURIComponent(`${track.title} ${artist} lyrics`)}`)
+                    .then((res) => res.json())
+                    .then((data: { results?: { videoId: string; duration?: string }[] }) => {
+                      const now = roomRef.current;
+                      if (now?.queue[now.currentIndex]?.videoId !== tried.id) return;
+                      const want = secs(track.duration);
+                      const alt = (data.results || [])
+                        .filter((v) => !tried.used.includes(v.videoId) && (!want || Math.abs(secs(v.duration) - want) <= 25))[0];
+                      if (!alt) return setPlayerError('เพลงนี้ถูกปิดการเล่นบนเว็บอื่น และไม่พบเวอร์ชันแทน');
+                      tried.used.push(alt.videoId);
+                      setPlayerError(null);
+                      playerRef.current?.loadVideoById(alt.videoId);
+                    })
+                    .catch(() => setPlayerError('ค้นหาเวอร์ชันที่เล่นได้ไม่สำเร็จ'));
+                  return;
+                }
+              }
               setPlayerError('YouTube บล็อกการเล่นวิดีโอต้นฉบับนี้ในหน้าเว็บบุคคลที่สาม (เจ้าของช่องปิดการฝัง iframe)');
             } else if (code === 100) {
               setPlayerError('ไม่พบวิดีโอต้นฉบับนี้บน YouTube (อาจถูกลบหรือตั้งเป็นส่วนตัว)');
@@ -397,6 +432,10 @@ export default function MonitorDisplayPage() {
       const doJoin = () => {
         setConnected(true);
         setInitialLoading(false);
+        socket.off('join-key').on('join-key', (d: { key: string }) => {
+          setJoinKey(d.key);
+          try { setPin(localStorage.getItem(`pin:${String(roomId).toUpperCase()}`) || ''); } catch {}
+        });
         socket.off('error').on('error', (e: { code?: string }) => { if (e.code === 'locked') window.location.assign(`/join?id=${roomId}`); });
       socket.emit('join-room', {
         access: session?.access,
@@ -597,6 +636,13 @@ export default function MonitorDisplayPage() {
             </div>
           )}
 
+          {currentTrack && joinUrl && (
+            <EndInvite on={endingId === currentTrack.videoId && !room?.standbyMode} url={qrUrl} roomId={String(roomId).toUpperCase()} pin={pin} quick={Boolean(joinKey)} />
+          )}
+
+          <CoverTheme src={currentTrack?.thumbnail} />
+          {currentTrack && <CoverMorph id={currentTrack.videoId} src={currentTrack.thumbnail} title={currentTrack.title} />}
+
           {/* Idle Screen */}
           {!currentTrack && (
             <div style={{ position: 'absolute', inset: 0, zIndex: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '24px', textAlign: 'center', background: '#08090d' }}>
@@ -605,7 +651,7 @@ export default function MonitorDisplayPage() {
               <p style={{ fontSize: '15px', color: 'var(--text-secondary)', marginTop: '6px', marginBottom: '20px' }}>Room ID: <strong>{roomId}</strong></p>
               {joinUrl && (
                 <div className="qr-card">
-                  <QRCodeSVG value={joinUrl} size={340} level="H" fgColor="#0b1026" style={{ width: 'min(42vh, 70vw, 340px)', height: 'auto' }} />
+                  <QRCodeSVG value={qrUrl} size={340} level="H" fgColor="#0b1026" style={{ width: 'min(42vh, 70vw, 340px)', height: 'auto' }} />
                 </div>
               )}
             </div>
@@ -673,37 +719,7 @@ export default function MonitorDisplayPage() {
           )}
         </div>
 
-        {/* Clean Glass Side Queue */}
-        {showQueue && currentTrack && (
-          <aside data-anim="q" style={{ width: '300px', maxWidth: '34vw', height: '100%', background: 'rgba(12,13,20,0.9)', borderLeft: '1px solid rgba(255,255,255,0.12)', backdropFilter: 'blur(22px)', display: 'flex', flexDirection: 'column', padding: '68px 14px 16px', zIndex: 30, minHeight: 0 }}>
-            <div style={{ padding: '12px', borderRadius: '14px', background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.12)', marginBottom: '14px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', fontSize: '11.5px', fontWeight: 700, color: '#ffb3c1' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}><Volume2 size={13} /> กำลังเล่น</span>
-                <div className="visualizer" style={{ height: '13px' }}>{[1, 2, 3, 4].map((n) => <span key={n} className="visualizer-bar" />)}</div>
-              </div>
-              <div style={{ fontSize: '13.5px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentTrack.title}</div>
-              <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', marginTop: '2px' }}>ขอโดย {currentTrack.addedBy}</div>
-            </div>
-
-            <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-secondary)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '5px' }}>
-              <ListMusic size={14} /> คิวถัดไป ({upcomingTracks.length})
-            </div>
-
-            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px' }}>
-              {upcomingTracks.map((item, i) => (
-                <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: '9px', padding: '7px', borderRadius: '10px', background: 'rgba(255,255,255,0.05)' }}>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', width: '16px', textAlign: 'center' }}>{i + 1}</span>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={item.thumbnail} alt="" style={{ width: '48px', height: '32px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }} />
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div style={{ fontSize: '12.5px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
-                    <div style={{ fontSize: '10.5px', color: 'var(--text-secondary)' }}>{item.addedBy}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </aside>
-        )}
+        <CarQueue open={Boolean(showQueue && currentTrack)} current={currentTrack} items={upcomingTracks} />
       </div>
 
       {showQR && (
@@ -713,7 +729,7 @@ export default function MonitorDisplayPage() {
               <span style={{ fontSize: '15px', fontWeight: 700 }}>สแกนเพื่อเพิ่มเพลง</span>
               <button type="button" className="btn-icon" onClick={() => setShowQR(false)}><X size={16} /></button>
             </div>
-            {joinUrl && <div className="qr-card" style={{ marginBottom: 10 }}><QRCodeSVG value={joinUrl} size={280} level="H" fgColor="#0b1026" /></div>}
+            {joinUrl && <div className="qr-card" style={{ marginBottom: 10 }}><QRCodeSVG value={qrUrl} size={280} level="H" fgColor="#0b1026" /></div>}
             <div style={{ fontSize: '14px', fontWeight: 700 }}>ROOM ID: {roomId}</div>
           </div>
         </div>

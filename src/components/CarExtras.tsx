@@ -35,13 +35,13 @@ const ORBS = [
 ];
 
 // เลื่อนแถบ 0-9 ไปยังเลขปัจจุบัน จึงมีอนิเมชันเฉพาะหลักที่เปลี่ยน
-function Digit({ value }: { value: string }) {
-  if (!/^\d$/.test(value)) return <span className="clk-d">-</span>;
+export function Digit({ value }: { value: string }) {
+  const [pair, setPair] = useState({ now: value, old: '' });
+  if (pair.now !== value) setPair({ now: value, old: pair.now });
   return (
     <span className="clk-d" aria-hidden="true">
-      <span className="clk-strip" style={{ transform: `translateY(-${Number(value) * 10}%)` }}>
-        {Array.from({ length: 10 }, (_, i) => <span key={i}>{i}</span>)}
-      </span>
+      {pair.old && <span key={'o' + pair.old + pair.now} className="clk-out">{pair.old}</span>}
+      <span key={pair.now} className={pair.old ? 'clk-in' : ''}>{pair.now}</span>
     </span>
   );
 }

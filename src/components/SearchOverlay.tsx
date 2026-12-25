@@ -83,7 +83,7 @@ function Genre({ name, onPick }: { name: string; onPick: (s: string) => void }) 
   );
 }
 
-export default function SearchOverlay<T extends Item>({ onClose, onAdd, onRequestNext, added }: { onClose: () => void; onAdd: (t: T) => void; onRequestNext?: (t: T) => void; added: Record<string, boolean> }) {
+export default function SearchOverlay<T extends Item>({ onClose, onAdd, onRequestNext, added, now, onOpenNow, onSkip }: { now?: { title: string; thumbnail: string; addedBy: string }; onOpenNow: () => void; onSkip: () => void; onClose: () => void; onAdd: (t: T) => void; onRequestNext?: (t: T) => void; added: Record<string, boolean> }) {
   const [q, setQ] = useState('');
   const [submittedQ, setSubmittedQ] = useState('');
   const [sug, setSug] = useState<string[]>([]);
@@ -153,6 +153,16 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
 
   return (
     <div className={`so ${closing ? 'bye' : ''}`}>
+      {now && (
+        <div className="so-mini" key={now.title}>
+          <button type="button" className="so-mini-main" onClick={onOpenNow}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={now.thumbnail} alt="" />
+            <span><b>{now.title}</b><small>ขอโดย {now.addedBy}</small></span>
+          </button>
+          <button type="button" className="so-mini-skip" onClick={onSkip}>โหวตข้าม</button>
+        </div>
+      )}
       <div className="so-inner">
         <form className="so-bar" onSubmit={(e) => { e.preventDefault(); run(q); }}>
           <button type="button" className="so-bar-btn" onClick={close} aria-label="กลับ"><ArrowLeft size={22} /></button>

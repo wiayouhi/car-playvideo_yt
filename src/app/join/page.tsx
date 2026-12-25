@@ -20,6 +20,12 @@ function JoinForm() {
   const [form, setForm] = useState({ roomId: defaultId, password: '', nickname: '', enterAs: defaultMode as 'queue' | 'car' });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [key, setKey] = useState('');
+
+  useEffect(() => {
+    const k = new URLSearchParams(window.location.hash.slice(1)).get('k');
+    if (k && defaultId) setKey(k); // eslint-disable-line react-hooks/set-state-in-effect
+  }, [defaultId]);
 
   useEffect(() => {
     const cookieUser = getUserSession();
@@ -30,7 +36,7 @@ function JoinForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!form.roomId.trim() || !form.password.trim()) {
+    if (!form.roomId.trim() || (!key && !form.password.trim())) {
       setError('กรุณากรอก Room ID และรหัสผ่าน');
       return;
     }
@@ -46,11 +52,12 @@ function JoinForm() {
       const res = await fetch(`/api/rooms/${cleanId}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: form.password, nickname: nickToUse }),
+        body: JSON.stringify({ password: form.password, access: key || undefined, nickname: nickToUse }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'เข้าร่วมห้องไม่สำเร็จ');
+        setError(key && res.status === 401 ? 'QR นี้ใช้ไม่ได้แล้ว กรุณาใส่รหัสห้อง' : data.error || 'เข้าร่วมห้องไม่สำเร็จ');
+        if (res.status === 401) setKey('');
         setLoading(false);
         return;
       }
@@ -58,6 +65,8 @@ function JoinForm() {
       if (form.enterAs === 'queue' && !getUserSession()) {
         saveUserSession({ id: `user_${Date.now()}`, name: nickToUse, avatarColor: '#ff0033', provider: 'guest', loggedInAt: new Date().toISOString() });
       }
+
+      if (form.password) { try { localStorage.setItem(`pin:${cleanId}`, form.password); } catch {} }
 
       // Preserve existing hostSecret if the real host is re-entering their own room!
       const existing = getRoomSession(cleanId);
@@ -92,10 +101,10 @@ function JoinForm() {
         <div className="card" style={{ padding: '30px 26px', borderRadius: '18px' }}>
           <h1 style={{ fontSize: '22px', fontWeight: 700, marginBottom: '4px' }}>เข้าร่วมห้อง</h1>
           <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '18px' }}>
-            เลือกเป็นรีโมทเพิ่มเพลง หรือเปิดเป็นจอภาพอัตโนมัติ
+            {key ? `ห้อง ${form.roomId} ใส่ชื่อแล้วเข้าได้เลย` : 'เลือกเป็นรีโมทเพิ่มเพลง หรือเปิดเป็นจอภาพอัตโนมัติ'}
           </p>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '18px' }}>
+          <div style={{ display: key ? 'none' : 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '18px' }}>
             <button type="button" className={`chip ${form.enterAs === 'queue' ? 'active' : ''}`} style={{ justifyContent: 'center', height: '40px' }} onClick={() => setForm((p) => ({ ...p, enterAs: 'queue' }))}>
               <Smartphone size={15} /> รีโมท / คิว
             </button>
@@ -105,7 +114,7 @@ function JoinForm() {
           </div>
 
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-            <MdTextField label="Room ID" placeholder="เช่น ABC123" value={form.roomId} onValueChange={(v) => setForm((p) => ({ ...p, roomId: v.toUpperCase() }))} maxLength={6} leadingIcon={<Hash size={16} />} />
+            {!key && <MdTextField label="Room ID" placeholder="เช่น ABC123" value={form.roomId} onValueChange={(v) => setForm((p) => ({ ...p, roomId: v.toUpperCase() }))} maxLength={6} leadingIcon={<Hash size={16} />} />}
 
             {form.enterAs === 'queue' ? (
               <MdTextField label="ชื่อเล่น" placeholder="ชื่อที่จะแสดงบนหน้าจอตอนขอเพลง" value={form.nickname} onValueChange={(v) => setForm((p) => ({ ...p, nickname: v }))} maxLength={24} leadingIcon={<User size={16} />} />
@@ -115,7 +124,7 @@ function JoinForm() {
               </div>
             )}
 
-            <MdTextField label="รหัสผ่านห้อง" type="password" placeholder="รหัสผ่านห้อง" value={form.password} onValueChange={(v) => setForm((p) => ({ ...p, password: v }))} leadingIcon={<KeyRound size={16} />} />
+            {!key && <MdTextField label="รหัสผ่านห้อง" type="password" placeholder="รหัสผ่านห้อง" value={form.password} onValueChange={(v) => setForm((p) => ({ ...p, password: v }))} leadingIcon={<KeyRound size={16} />} />}
 
             {error && <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#ff8a84', fontSize: '13px' }}><AlertCircle size={15} /> {error}</div>}
 

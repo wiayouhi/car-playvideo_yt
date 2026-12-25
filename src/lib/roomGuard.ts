@@ -27,6 +27,8 @@ export function guardSocket(socket: Socket) {
           return;
         }
         socket.data.host = host;
+        // already authorised: hand over the invite key used inside QR codes
+        if (room.password) socket.emit('join-key', { roomId: id, key: roomAccess(id, room.password) });
       } else if (room.locked && !socket.data.host && socket.id !== room.hostSocketId) {
         socket.emit('toast-notify', { message: 'เจ้าของห้องปิดรับเพลงอยู่', type: 'error' });
         return;

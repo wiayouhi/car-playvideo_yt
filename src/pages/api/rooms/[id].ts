@@ -30,11 +30,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === 'POST') {
     try {
-      const { password, nickname } = req.body || {};
+      const { password, nickname, access } = req.body || {};
       const room = await Room.findOne({ roomId: id });
       if (!room) return res.status(404).json({ error: 'ไม่พบห้องนี้' });
 
-      const valid = await bcrypt.compare(String(password || ''), room.password);
+      const valid = access === roomAccess(room.roomId, room.password) || await bcrypt.compare(String(password || ''), room.password);
       if (!valid) return res.status(401).json({ error: 'รหัสผ่านไม่ถูกต้อง' });
 
       return res.status(200).json({

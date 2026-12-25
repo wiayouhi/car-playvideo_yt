@@ -50,6 +50,7 @@ export default function CreatePage() {
       if (!getUserSession()) {
         saveUserSession({ id: `user_${Date.now()}`, name: form.hostNickname.trim(), avatarColor: '#ff0033', provider: 'guest', loggedInAt: new Date().toISOString() });
       }
+      try { localStorage.setItem(`pin:${String(data.roomId || data.room?.roomId).toUpperCase()}`, form.password); } catch {}
       saveRoomSession({
         roomId: data.roomId,
         name: data.name,

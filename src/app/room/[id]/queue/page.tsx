@@ -1,5 +1,7 @@
 'use client';
 
+import { CoverTheme } from '@/components/CoverFx';
+import { StandbyHero } from '@/components/StandbyHero';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { MY_CATEGORIES, isFrequent, myFeed, recordPlayed, tasteSeeds } from '@/lib/played';
@@ -679,13 +681,7 @@ export default function QueueRoomPage() {
         <PullRefresh onRefresh={refreshFeed} />
         {isStandby && (
           <div className="standby-banner-wrap">
-            <div className="standby-banner">
-              <span className="brk-live-dot" />
-              <div>
-                <b>ห้องกำลังพักหน้าจอชั่วคราว</b>
-                <small>{canControl ? 'แอดมินควบคุมได้ปกติ และส่งข้อความ/รูปขึ้นจอได้' : 'ระหว่างพัก สามารถเพิ่มเพลงเข้าคิวรอไว้ได้'}</small>
-              </div>
-            </div>
+            <StandbyHero message={room?.standbyMessage} canControl={canControl} />
             <BreakComposer
               roomId={roomId}
               hostSecret={hostSecret}
@@ -1061,6 +1057,16 @@ export default function QueueRoomPage() {
             queue={room?.queue || []} currentIndex={room?.currentIndex ?? -1} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} />
         )}
         {activeTab === 'admin' && canControl && (
+          <div className="adm-hero">
+            <h2>จัดการห้อง {room?.name || roomId}</h2>
+            <dl>
+              <div><dt>สมาชิก</dt><dd>{room?.members?.length || 0}</dd></div>
+              <div><dt>เพลงรอ</dt><dd>{Math.max(0, (room?.queue.length || 0) - (room?.currentIndex ?? -1) - 1)}</dd></div>
+              <div><dt>โหวตข้าม</dt><dd>{skipVoteCount}</dd></div>
+            </dl>
+          </div>
+        )}
+        {activeTab === 'admin' && canControl && (
           <AdminBreak roomId={roomId} hostSecret={hostSecret} allowMemberPosts={room?.breakAllowMemberPosts !== false} />
         )}
         {activeTab === 'admin' && (
@@ -1076,7 +1082,7 @@ export default function QueueRoomPage() {
           />
         )}
         {activeTab === 'admin' && (
-          <div className="animate-spring-up" style={{ maxWidth: '860px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
+          <div className="animate-spring-up adm-grid" style={{ maxWidth: '860px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
             <div className="card" style={{ padding: '20px', display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
               {([['shuffle', 'สุ่มคิวที่เหลือ'], ['dedupe', 'ลบเพลงซ้ำ'], ['clear', 'ล้างคิวที่เหลือ']] as const).map(([action, label]) => (
                 <button key={action} type="button" className="btn btn-secondary btn-sm" onClick={() => { if (action !== 'clear' || window.confirm('ล้างคิวที่เหลือทั้งหมด?')) getSocket().emit('admin-queue', { roomId, hostSecret, action }); }}>{label}</button>
@@ -1302,7 +1308,8 @@ export default function QueueRoomPage() {
           <button type="button" onClick={() => getSocket().emit('clear-votes', { roomId, hostSecret })}>ปฏิเสธ</button>
         </div>
       )}
-      {searchOpen && <SearchOverlay<VideoItem> onClose={() => setSearchOpen(false)} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
+      <CoverTheme src={currentTrack?.thumbnail} />
+      {searchOpen && <SearchOverlay<VideoItem> now={currentTrack} onOpenNow={() => { setSearchOpen(false); setActiveTab('now'); }} onSkip={() => getSocket().emit('vote-skip', { roomId, voter: nickname })} onClose={() => setSearchOpen(false)} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
 
       <VoteBurst count={room?.voteEnabled !== false ? skipVoteCount : 0} need={skipThreshold} mode={voteMode} percent={votePercent} />
       <ShareSheet
