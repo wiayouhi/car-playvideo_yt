@@ -707,7 +707,7 @@ export default function MonitorDisplayPage() {
 
         <CarQueue open={Boolean(showQueue && currentTrack && hudOn)} current={currentTrack} items={upcomingTracks} />
 
-        <TripMap roomId={roomId} mode="screen" />
+        <TripMap roomId={roomId} busy={Boolean(showQueue && currentTrack && hudOn)} />
       </div>
 
       {showQR && <InviteStage url={joinUrl ? qrUrl : ''} roomId={roomId} roomName={roomName} pin={pin} onClose={() => setShowQR(false)} />}

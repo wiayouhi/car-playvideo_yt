@@ -1,21 +1,20 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Minus, Route, Scan } from 'lucide-react';
+import { ArrowUp, ArrowUpLeft, ArrowUpRight, Bus, CornerUpLeft, CornerUpRight, Flag, Minus, RefreshCw, RotateCcw, Route, Scan, type LucideIcon } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
 import './trip-map.css';
 
 export type Point = { lat: number; lng: number; name?: string };
-export type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini' };
-const OFF: Trip = { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null, origin: null, view: 'always' };
-const CDN = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet';
-
+export type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini'; bar: boolean; eco: boolean };
+const OFF: Trip = { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null, origin: null, view: 'always', bar: false, eco: false };
 /* eslint-disable @typescript-eslint/no-explicit-any */
-let leaflet: Promise<any> | null = null;
-const loadLeaflet = () => leaflet ||= new Promise((ok, fail) => {
-  const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `${CDN}.min.css` });
-  const js = Object.assign(document.createElement('script'), { src: `${CDN}.min.js` });
-  js.onload = () => ok((window as any).L);
-  js.onerror = () => { leaflet = null; js.remove(); fail(new Error('leaflet')); };
+const CDN = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl';
+let glLib: Promise<any> | null = null;
+const loadGl = () => glLib ||= new Promise((ok, fail) => {
+  const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: `${CDN}.css` });
+  const js = Object.assign(document.createElement('script'), { src: `${CDN}.js` });
+  js.onload = () => ok((window as any).maplibregl);
+  js.onerror = () => { glLib = null; js.remove(); fail(new Error('maplibre')); };
   document.head.append(css, js);
 });
 
@@ -25,19 +24,49 @@ const meters = (a: Point, b: Point) => {
   return Math.hypot(x, (b.lat - a.lat) * r) * 6371000;
 };
 type Step = { distance: number; name: string; maneuver: { type: string; modifier?: string; location: number[] } };
-type Guide = { eta: string; step?: Step; first?: number };
-const turn = (st?: Step): [string, string] => {
-  if (!st) return ['↑', 'ตรงไป'];
+type Guide = { eta: string; step?: Step; toTurn?: number; ahead?: number[] };
+const turn = (st?: Step): [LucideIcon, string] => {
+  if (!st) return [ArrowUp, 'ตรงไป'];
   const { type, modifier: d = '' } = st.maneuver;
-  if (type === 'arrive') return ['◎', 'ถึงจุดหมาย'];
-  if (type.includes('round') || type === 'rotary') return ['↻', 'เข้าวงเวียน'];
-  if (d === 'uturn') return ['↶', 'กลับรถ'];
+  if (type === 'arrive') return [Flag, 'ถึงจุดแวะ'];
+  if (type.includes('round') || type === 'rotary') return [RefreshCw, 'เข้าวงเวียน'];
+  if (d === 'uturn') return [RotateCcw, 'กลับรถ'];
   const slight = d.includes('slight');
-  if (d.includes('left')) return [slight ? '↖' : '←', slight ? 'เบี่ยงซ้าย' : 'เลี้ยวซ้าย'];
-  if (d.includes('right')) return [slight ? '↗' : '→', slight ? 'เบี่ยงขวา' : 'เลี้ยวขวา'];
-  return ['↑', 'ตรงไป'];
+  if (d.includes('left')) return slight ? [ArrowUpLeft, 'เบี่ยงซ้าย'] : [CornerUpLeft, 'เลี้ยวซ้าย'];
+  if (d.includes('right')) return slight ? [ArrowUpRight, 'เบี่ยงขวา'] : [CornerUpRight, 'เลี้ยวขวา'];
+  return [ArrowUp, 'ตรงไป'];
 };
 const km = (m: number) => (m < 1000 ? `${Math.round(m)} ม.` : `${(m / 1000).toFixed(1)} กม.`);
+
+const svg = (d: string) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const FLAG = svg('<path d="M5 21V4m0 0h13l-3 4 3 4H5"/>');
+
+type Path = { line: number[][]; cum: number[]; total: number; steps: { at: number; step: Step }[]; ends: number[] };
+/** ตำแหน่งบนเส้นทางที่ใกล้รถที่สุด (ฉายลงบนแต่ละช่วง) */
+function locate(path: Path, p: Point) {
+  const k = Math.cos((p.lat * Math.PI) / 180);
+  let best = { off: Infinity, along: 0, i: 0, at: [p.lat, p.lng] };
+  for (let i = 1; i < path.line.length; i++) {
+    const [ay, ax] = path.line[i - 1], [by, bx] = path.line[i];
+    const dx = (bx - ax) * k, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((p.lng - ax) * k * dx + (p.lat - ay) * dy) / (dx * dx + dy * dy || 1)));
+    const at = [ay + (by - ay) * t, ax + (bx - ax) * t];
+    const off = meters(p, { lat: at[0], lng: at[1] });
+    if (off < best.off) best = { off, at, i, along: path.cum[i - 1] + (path.cum[i] - path.cum[i - 1]) * t };
+  }
+  return best;
+}
+
+/** จุดบนเส้นทางที่ระยะ d เมตรจากต้นทาง ในรูป [lat, lng] */
+function pointAt(path: Path, d: number) {
+  let i = 1;
+  while (i < path.cum.length - 1 && path.cum[i] < d) i++;
+  const t = Math.max(0, Math.min(1, (d - path.cum[i - 1]) / (path.cum[i] - path.cum[i - 1] || 1)));
+  const [a, b] = [path.line[i - 1], path.line[i]];
+  return { i, at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] };
+}
+const heading = (a: number[], b: number[]) => (Math.atan2((b[1] - a[1]) * Math.cos((a[0] * Math.PI) / 180), b[0] - a[0]) * 180) / Math.PI;
+const geo = (line: number[][]) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line.map(([y, x]) => [x, y]) } });
 
 function MapView({ trip, follow, onGuide }: { trip: Trip; follow: boolean; onGuide: (g: Guide) => void }) {
   const box = useRef<HTMLDivElement>(null);
@@ -47,57 +76,133 @@ function MapView({ trip, follow, onGuide }: { trip: Trip; follow: boolean; onGui
   useEffect(() => {
     let live = true;
     let watch: ResizeObserver | undefined;
-    loadLeaflet().then((L) => {
+    loadGl().then((gl) => {
       if (!live || !box.current) return;
-      const map = L.map(box.current).setView([13.7563, 100.5018], 11);
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
-      m.current = { L, map, marks: L.layerGroup().addTo(map), line: L.polyline([], { weight: 6, color: '#2f80ff' }).addTo(map), bus: null, last: null, key: '' };
-      watch = new ResizeObserver(() => map.invalidateSize());
+      const map = new gl.Map({ container: box.current, style: 'https://tiles.openfreemap.org/styles/liberty', center: [100.5018, 13.7563], zoom: 11, maxPitch: 65, fadeDuration: trip.eco ? 0 : 150, ...(trip.eco ? { pixelRatio: 1, antialias: false } : {}) });
+      const s: any = { gl, map, marks: [], bus: null, path: null, key: '', at: 0, fix: null, shown: 0, pos: null, bearing: 0, follow: false, frame: 0 };
+      m.current = s;
+      map.on('load', () => {
+        map.addSource('route', { type: 'geojson', data: geo([]) });
+        const label = map.getStyle().layers.find((l: any) => l.type === 'symbol')?.id;
+        for (const [id, color, width] of [['casing', '#0b3d91', 15], ['route', '#3d8bff', 10]] as const)
+          map.addLayer({ id, type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': width } }, label);
+        if (trip.eco) for (const l of map.getStyle().layers) if (l.type === 'fill-extrusion') map.setLayoutProperty(l.id, 'visibility', 'none');
+        setReady(true);
+      });
+      watch = new ResizeObserver(() => map.resize());
       watch.observe(box.current);
-      setReady(true);
     }, () => onGuide({ eta: 'โหลดแผนที่ไม่สำเร็จ' }));
-    return () => { live = false; watch?.disconnect(); m.current?.map.remove(); m.current = null; };
+    return () => { live = false; watch?.disconnect(); cancelAnimationFrame(m.current?.frame); m.current?.map.remove(); m.current = null; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // วาดต่อเนื่องทุกเฟรม: เกาะเส้นทาง ทำนายตำแหน่งระหว่างรอ GPS และหมุนแผนที่ตามหัวรถ
+  useEffect(() => {
+    const s = m.current;
+    if (!ready || !s) return;
+    let last = performance.now(), drawn = 0, told = 0;
+    const tick = (now: number) => {
+      s.frame = requestAnimationFrame(tick);
+      if (trip.eco && now - last < 66) return; // ราว 15 เฟรมต่อวินาที
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      const f = s.fix;
+      if (!f || !s.bus) return;
+      const ease = 1 - Math.exp(-dt * 3);
+      let want = f.raw, face: number | null = null, i = 0;
+      if (s.path && f.on) {
+        const ahead = Math.min(s.path.total, f.along + f.speed * Math.min(2.5, (now - f.time) / 1000));
+        s.shown += (ahead - s.shown) * ease;
+        const here = pointAt(s.path, s.shown);
+        want = here.at; i = here.i;
+        face = heading(want, pointAt(s.path, s.shown + 30).at);
+      }
+      const prev = s.pos || want;
+      s.pos = s.path && f.on ? want : [prev[0] + (want[0] - prev[0]) * ease, prev[1] + (want[1] - prev[1]) * ease];
+      if (face !== null) s.bearing += (((face - s.bearing + 540) % 360) - 180) * (1 - Math.exp(-dt * 2.5));
+      const at = [s.pos[1], s.pos[0]];
+      s.bus.setLngLat(at).setRotation(s.bearing);
+      if (s.follow) s.map.jumpTo({ center: at, bearing: s.bearing, pitch: trip.eco ? 0 : 58, padding: { top: s.map.getContainer().clientHeight * 0.35, bottom: 0, left: 0, right: 0 } });
+      if (!s.path || !f.on) return;
+      if (now - drawn > (trip.eco ? 1000 : 200)) { drawn = now; s.map.getSource('route').setData(geo([want, ...s.path.line.slice(i)])); }
+      if (now - told > 1000) {
+        told = now;
+        const path: Path = s.path;
+        const next = path.steps.find((x) => x.at > s.shown + 15);
+        onGuide({ eta: km(Math.max(0, path.total - s.shown)), step: next?.step, toTurn: next && next.at - s.shown, ahead: path.ends.map((e) => Math.max(0, e - s.shown)) });
+      }
+    };
+    s.frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(s.frame);
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const s = m.current;
     if (!ready || !s) return;
-    const { L, map, marks } = s;
+    const { gl, map } = s;
     const points = [...trip.stops, ...(trip.dest ? [trip.dest] : [])];
-    marks.clearLayers();
-    points.forEach((p, i) => L.circleMarker([p.lat, p.lng], { radius: 9, color: '#fff', fillOpacity: 1, fillColor: p === trip.dest ? '#ff453a' : '#ffb020' }).bindTooltip(String(i + 1), { permanent: true }).addTo(marks));
     const from = trip.pos || trip.origin;
-    if (from) {
-      if (!s.bus) s.bus = L.marker([from.lat, from.lng], { icon: L.divIcon({ className: 'tm-bus', html: '🚌', iconSize: [36, 36] }) }).addTo(map);
-      s.bus.setLatLng([from.lat, from.lng]);
-    } else if (s.bus) { s.bus.remove(); s.bus = null; }
-    const fit = () => {
-      if (follow && trip.pos) map.setView([trip.pos.lat, trip.pos.lng], 17, { animate: true });
-      else {
-        const all = [...(from ? [from] : []), ...points].map((p) => [p.lat, p.lng]);
-        if (all.length) map.fitBounds(all, { padding: [36, 36], maxZoom: 16 });
-      }
-    };
-    fit();
-
-    // ขอเส้นทางใหม่เมื่อจุดเปลี่ยน หรือรถขยับเกิน 50 ม. (ไม่ถี่กว่า 8 วินาที)
-    const path = [...(from ? [from] : []), ...points];
+    const all = [...(from ? [from] : []), ...points];
     const key = JSON.stringify([points, trip.pos ? 'gps' : trip.origin]);
-    const moved = trip.pos && s.last && meters(s.last.pos, trip.pos) > 50 && Date.now() - s.last.at > 8000;
-    if (key === s.key && !moved) return;
+    const changed = key !== s.key;
+    const draw = (line: number[][]) => map.getSource('route').setData(geo(line));
+    const overview = () => {
+      if (!all.length) return;
+      const bounds = new gl.LngLatBounds();
+      all.forEach((p) => bounds.extend([p.lng, p.lat]));
+      map.fitBounds(bounds, { padding: 40, maxZoom: 16, pitch: 0, bearing: 0, duration: 900 });
+    };
+    if (changed) {
+      s.path = null;
+      s.marks.forEach((x: any) => x.remove());
+      s.marks = points.map((p, i) => {
+        const el = document.createElement('div');
+        el.className = `tm-pin ${p === trip.dest ? 'end' : ''}`;
+        el.innerHTML = p === trip.dest ? FLAG : String(i + 1);
+        return new gl.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(map);
+      });
+    }
+    let off = 0;
+    if (from) {
+      if (!s.bus) {
+        const el = document.createElement('div');
+        el.className = 'tm-car';
+        el.innerHTML = '<svg viewBox="0 0 48 48" width="46" height="46"><circle cx="24" cy="24" r="22" fill="#fff"/><path d="M24 9l12 29-12-7-12 7z" fill="#1a6dff"/></svg>';
+        s.bus = new gl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([from.lng, from.lat]).addTo(map);
+        s.pos = [from.lat, from.lng];
+      }
+      const hit = s.path && locate(s.path, from);
+      off = hit ? hit.off : 0;
+      const now = performance.now();
+      const speed = hit && s.fix?.on ? Math.max(0, Math.min(35, (hit.along - s.fix.along) / Math.max(0.5, (now - s.fix.time) / 1000))) : 0;
+      s.fix = { raw: [from.lat, from.lng], on: !!hit && hit.off < 60, along: hit?.along || 0, speed, time: now };
+    } else if (s.bus) { s.bus.remove(); s.bus = null; s.fix = null; }
+
+    const following = follow && !!trip.pos;
+    if (following && !s.follow) map.jumpTo({ zoom: 17 });
+    if (!following && (changed || s.follow)) overview();
+    s.follow = following;
+
+    // ขอเส้นทางใหม่เฉพาะตอนจุดเปลี่ยนหรือรถออกนอกเส้น
+    if (!changed && (off < 60 || Date.now() - s.at < 6000)) return;
     s.key = key;
-    s.last = from && { pos: from, at: Date.now() };
-    if (path.length < 2) { s.line.setLatLngs([]); onGuide({ eta: points.length ? 'รอ GPS หรือกำหนดต้นทาง' : '' }); return; }
-    // เส้นตรงชั่วคราวระหว่างรอเส้นทางจริง
-    if (!moved) s.line.setStyle({ dashArray: '6 10' }).setLatLngs(path.map((p) => [p.lat, p.lng]));
-    fetch(`https://router.project-osrm.org/route/v1/driving/${path.map((p) => `${p.lng},${p.lat}`).join(';')}?overview=full&geometries=geojson&steps=true`)
+    s.at = Date.now();
+    if (all.length < 2) { draw([]); onGuide({ eta: points.length ? 'รอ GPS หรือกำหนดต้นทาง' : '' }); return; }
+    if (changed) draw(all.map((p) => [p.lat, p.lng]));
+    fetch(`https://router.project-osrm.org/route/v1/driving/${all.map((p) => `${p.lng},${p.lat}`).join(';')}?overview=full&geometries=geojson&steps=true`)
       .then((r) => r.json()).then((d) => {
         const route = d.routes?.[0];
         if (m.current !== s || s.key !== key) return;
         if (!route) throw new Error('route');
-        s.line.setStyle({ dashArray: null }).setLatLngs(route.geometry.coordinates.map(([x, y]: number[]) => [y, x]));
-        const steps: Step[] = route.legs[0].steps;
-        onGuide({ eta: `${km(route.distance)} • ${Math.ceil(route.duration / 60)} นาที`, step: steps[1], first: steps[0]?.distance });
+        const line: number[][] = route.geometry.coordinates.map(([x, y]: number[]) => [y, x]);
+        const cum = [0];
+        for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + meters({ lat: line[i - 1][0], lng: line[i - 1][1] }, { lat: line[i][0], lng: line[i][1] }));
+        let at = 0, end = 0;
+        const steps = route.legs.flatMap((l: any) => l.steps.map((step: Step) => { const x = { at, step }; at += step.distance; return x; }));
+        s.path = { line, cum, total: route.distance, steps: steps.slice(1), ends: route.legs.map((l: any) => (end += l.distance)) };
+        const hit = s.fix && locate(s.path, { lat: s.fix.raw[0], lng: s.fix.raw[1] });
+        if (hit) { s.shown = hit.along; s.fix = { ...s.fix, on: hit.off < 60, along: hit.along, time: performance.now() }; }
+        draw(line);
+        onGuide({ eta: km(route.distance), step: steps[1]?.step, toTurn: steps[1]?.at, ahead: s.path.ends });
       }).catch(() => { if (s.key === key) { s.key = ''; onGuide({ eta: 'คำนวณเส้นทางไม่ได้ จะลองใหม่' }); } });
   }, [trip, ready, follow]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -108,7 +213,7 @@ function useTrip(roomId: string) {
   const [trip, setTrip] = useState<Trip>(OFF);
   useEffect(() => {
     const socket = getSocket();
-    const on = (t: Trip) => setTrip(t);
+    const on = (t: Trip) => setTrip((old) => (JSON.stringify(old) === JSON.stringify(t) ? old : t));
     socket.on('trip-state', on);
     const ask = () => socket.emit('trip-get', { roomId });
     ask();
@@ -127,7 +232,7 @@ function useGps(trip: Trip, roomId: string, mode: 'screen' | 'admin', hostSecret
     let at = 0;
     const id = navigator.geolocation.watchPosition(({ coords }) => {
       setNote('');
-      if (Date.now() - at < 3000) return;
+      if (Date.now() - at < 1000) return;
       at = Date.now();
       getSocket().emit('trip-gps', { roomId, hostSecret, from: mode, pos: { lat: coords.latitude, lng: coords.longitude } });
     }, () => setNote('ดึง GPS ไม่ได้ กรุณาอนุญาตตำแหน่ง (ต้องใช้ HTTPS)'), { enableHighAccuracy: true });
@@ -142,30 +247,64 @@ export function TripGps({ roomId, hostSecret }: { roomId: string; hostSecret?: s
   return note ? <div className="tm-warn">{note}</div> : null;
 }
 
-export default function TripScreen({ roomId }: { roomId: string; mode?: 'screen' }) {
+function LineBar({ trip, ahead, head, sub, Icon, onOpen, onHide }: { trip: Trip; ahead: number[]; head: string; sub: string; Icon: LucideIcon; onOpen: () => void; onHide: () => void }) {
+  const names = [...trip.stops, ...(trip.dest ? [trip.dest] : [])];
+  const max = ahead.at(-1) || 1;
+  return (
+    <div className="tm-bar" onClick={onOpen}>
+      <span className="tm-bar-head"><i><Icon size={22} /></i><b>{head}</b><small>{sub}</small><button type="button" aria-label="ปิดแถบ" onClick={(e) => { e.stopPropagation(); onHide(); }}><Minus size={16} /></button></span>
+      <span className="tm-track">
+        <span className="tm-node bus" style={{ left: 0 }}><Bus size={14} /></span>
+        {names.map((p, i) => {
+          const d = ahead[i];
+          return (
+            <span key={i} className={`tm-node ${i === names.length - 1 ? 'end' : ''}`} style={{ left: `${d === undefined ? ((i + 1) / names.length) * 100 : (d / max) * 100}%` }}>
+              {i === names.length - 1 ? <Flag size={13} /> : i + 1}
+              <small>{d === undefined ? p.name : km(d)}</small>
+            </span>
+          );
+        })}
+      </span>
+    </div>
+  );
+}
+
+export default function TripScreen({ roomId, busy }: { roomId: string; mode?: 'screen'; busy?: boolean }) {
   const trip = useTrip(roomId);
   const note = useGps(trip, roomId, 'screen');
   const [guide, setGuide] = useState<Guide>({ eta: '' });
   const [manual, setManual] = useState<boolean | null>(null);
   const [follow, setFollow] = useState(true);
+  const [hidden, setHidden] = useState(false);
   useEffect(() => setManual(null), [trip.view]);
+  useEffect(() => setHidden(false), [trip.bar]);
+  useEffect(() => {
+    document.documentElement.classList.toggle('tm-eco', trip.eco);
+    return () => document.documentElement.classList.remove('tm-eco');
+  }, [trip.eco]);
   if (!trip.enabled) return null;
 
   const next = trip.stops[0] || trip.dest;
   const from = trip.pos || trip.origin;
   const away = next && from ? meters(from, next) : null;
   const near = away !== null && away < 1000;
-  const open = manual ?? (trip.view === 'always' || (trip.view === 'near' && near));
-  const [arrow, label] = turn(guide.step);
-  const toTurn = guide.step && trip.pos ? meters(trip.pos, { lng: guide.step.maneuver.location[0], lat: guide.step.maneuver.location[1] }) : guide.first;
+  const wanted = manual ?? (trip.view === 'always' || (trip.view === 'near' && near));
+  // คิวเปิดอยู่: ยุบแผงข้างเป็นแถบล่าง จอจะได้ไม่แน่น
+  const open = wanted && !busy;
+  const hasBar = trip.bar || Boolean(wanted && busy);
+  const bar = hasBar && !hidden;
+  const [Icon, label] = turn(guide.step);
+  const toTurn = guide.toTurn;
   const head = guide.step ? `${label} ในอีก ${km(toTurn || 0)}` : next ? 'กำลังรอเส้นทาง' : 'ยังไม่ได้ตั้งปลายทาง';
   const sub = note || [next?.name, away !== null && `เหลือ ${km(away)}`].filter(Boolean).join(' • ');
 
   return (
     <>
-      {!open && (trip.view !== 'near' || near || manual === false) && (
+      {bar && <LineBar trip={trip} ahead={guide.ahead || []} head={head} sub={sub} Icon={Icon} onOpen={() => setManual(true)} onHide={() => setHidden(true)} />}
+      {hasBar && hidden && <button type="button" className="tm-show" onClick={() => setHidden(false)}><Route size={16} /> แถบเส้นทาง</button>}
+      {!open && !bar && (trip.view !== 'near' || near || manual === false) && (
         <button type="button" className={`tm-mini ${near ? 'near' : ''}`} onClick={() => setManual(true)}>
-          <i>{arrow}</i><span><b>{head}</b><small>{sub}</small></span>
+          <i><Icon size={28} /></i><span><b>{head}</b><small>{sub}</small></span>
         </button>
       )}
       <aside className={`tm-side ${open ? 'on' : ''}`} aria-hidden={!open}>
@@ -175,10 +314,10 @@ export default function TripScreen({ roomId }: { roomId: string; mode?: 'screen'
             <button type="button" onClick={() => setFollow(!follow)} aria-label="สลับมุมมอง"><Scan size={16} /> {follow ? 'ดูทั้งเส้นทาง' : 'ตามรถ'}</button>
             <button type="button" onClick={() => setManual(false)} aria-label="ย่อ"><Minus size={16} /></button>
           </header>
-          <div className={`tm-turn ${near ? 'near' : ''}`} key={arrow + next?.name}><i>{arrow}</i><span><b>{head}</b><small>{sub}</small></span></div>
-          <MapView trip={trip} follow={follow} onGuide={setGuide} />
+          <div className={`tm-turn ${near ? 'near' : ''}`} key={label + next?.name}><i><Icon size={28} /></i><span><b>{head}</b><small>{sub}</small></span></div>
+          <MapView key={trip.eco ? 'eco' : 'full'} trip={trip} follow={follow} onGuide={setGuide} />
           {guide.eta && <small>ทั้งเส้นทาง {guide.eta}</small>}
-          <ol>{[...trip.stops, ...(trip.dest ? [trip.dest] : [])].map((p, i) => <li key={i}><em>{i + 1}</em><span>{p.name}</span></li>)}</ol>
+          <ol>{[...trip.stops, ...(trip.dest ? [trip.dest] : [])].slice(0, 2).map((p, i) => <li key={p.name + String(i)}><em>{i + 1}</em><span>{p.name}</span>{guide.ahead?.[i] !== undefined && <small>{km(guide.ahead[i])}</small>}</li>)}</ol>
         </div>
       </aside>
     </>
@@ -196,6 +335,15 @@ export function TripSettings({ roomId, hostSecret }: { roomId: string; hostSecre
     if (!q.trim()) return;
     setNote('กำลังค้นหา…');
     try {
+      const text = q.trim();
+      const link = text.match(/https:\/\/\S+/)?.[0];
+      const xy = text.match(/^(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)$/);
+      if (link || xy) {
+        const p = xy ? { lat: Number(xy[1]), lng: Number(xy[2]), name: text } : await (await fetch(`/api/maps-link?url=${encodeURIComponent(link!)}`)).json();
+        setFound(p.error ? [] : [p]);
+        setNote(p.error || '');
+        return;
+      }
       const d = await (await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=4&countrycodes=th&accept-language=th&q=${encodeURIComponent(q.trim())}`)).json();
       setFound(d.map((x: any) => ({ lat: Number(x.lat), lng: Number(x.lon), name: x.display_name.split(',').slice(0, 2).join(',') })));
       setNote(d.length ? '' : 'ไม่พบสถานที่');
@@ -221,17 +369,19 @@ export function TripSettings({ roomId, hostSecret }: { roomId: string; hostSecre
         <>
           <small>การแสดงบนจอรถ</small>
           {choice('view', [['always', 'เปิดตลอด'], ['near', 'เมื่อใกล้ถึง'], ['mini', 'วิดเจ็ตเล็ก']])}
+          <div className="tm-line tm-item"><span>แถบเส้นทางด้านล่างจอ</span><button type="button" role="switch" aria-checked={trip.bar} aria-label="เปิดปิดแถบเส้นทาง" className={`tm-switch ${trip.bar ? 'on' : ''}`} onClick={() => set({ bar: !trip.bar })}><i /></button></div>
+          <div className="tm-line tm-item"><span>โหมดประหยัด (สำหรับจอรุ่นเก่า)</span><button type="button" role="switch" aria-checked={trip.eco} aria-label="เปิดปิดโหมดประหยัด" className={`tm-switch ${trip.eco ? 'on' : ''}`} onClick={() => set({ eco: !trip.eco })}><i /></button></div>
           <small>ดึง GPS จาก</small>
           {choice('gpsSource', [['screen', 'จอรถ'], ['admin', 'เครื่องแอดมิน']])}
           <form className="tm-line" onSubmit={(e) => { e.preventDefault(); search(); }}>
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาสถานที่" /><button type="submit">ค้นหา</button>
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ชื่อสถานที่ ลิงก์แมพ หรือพิกัด" /><button type="submit">ค้นหา</button>
           </form>
           {note && <small>{note}</small>}
           {found.map((p) => (
             <div className="tm-line tm-item" key={`${p.lat},${p.lng}`}><span>{p.name}</span><button type="button" onClick={() => pick({ origin: p })}>ต้นทาง</button><button type="button" onClick={() => pick({ stops: [...trip.stops, p] })}>แวะ</button><button type="button" onClick={() => pick({ dest: p })}>ปลายทาง</button></div>
           ))}
           {rows.map(([label, p, patch]) => <div className="tm-line tm-item" key={label}><span>{label}: {p.name}</span><button type="button" onClick={() => set(patch)}>ลบ</button></div>)}
-          <MapView trip={trip} follow={false} onGuide={setGuide} />
+          <MapView key={trip.eco ? 'eco' : 'full'} trip={trip} follow={false} onGuide={setGuide} />
           <small>{guide.eta}</small>
         </>
       )}
