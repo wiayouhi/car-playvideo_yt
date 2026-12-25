@@ -224,6 +224,13 @@ function verifyHostOrMod(
 const breakContent = new Map<string, BreakContent>();
 const breakPostCooldown = new Map<string, number>();
 
+// แผนที่รถ: เก็บในหน่วยความจำ ค่าเริ่มต้นปิด
+type Point = { lat: number; lng: number; name?: string };
+type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null };
+const trips = new Map<string, Trip>();
+const tripOf = (id: string): Trip => trips.get(id) || { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null };
+const point = (p?: Point | null): Point | null => (p && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 ? { lat: Number(p.lat), lng: Number(p.lng), name: String(p.name || '').slice(0, 100) } : null);
+
 function readBreakContent(roomId: string, allowMemberPosts = true): BreakContent {
   const existing = breakContent.get(roomId);
   if (existing) {
@@ -1019,6 +1026,45 @@ export default async function SocketHandler(
         socket.emit('break-content', readBreakContent(normalized, allow));
       } catch {
         socket.emit('break-content', readBreakContent(normalized, true));
+      }
+    });
+
+    socket.on('trip-get', ({ roomId } = {}) => {
+      const id = String(roomId).trim().toUpperCase();
+      socket.emit('trip-state', tripOf(id));
+    });
+    const tripAdmin = async (id: string, hostSecret?: string) => {
+      await connectDB();
+      const room = await Room.findOne({ roomId: id });
+      return Boolean(room && verifyHostOrMod(room, socket.id, hostSecret));
+    };
+    socket.on('trip-set', async ({ roomId, hostSecret, patch } = {}) => {
+      try {
+        const id = String(roomId).trim().toUpperCase();
+        if (!patch || !(await tripAdmin(id, hostSecret))) return;
+        const t = { ...tripOf(id) };
+        if ('enabled' in patch) t.enabled = Boolean(patch.enabled);
+        if (patch.gpsSource === 'screen' || patch.gpsSource === 'admin') { t.gpsSource = patch.gpsSource; t.pos = null; }
+        if ('dest' in patch) t.dest = point(patch.dest);
+        if (Array.isArray(patch.stops)) t.stops = patch.stops.slice(0, 10).map(point).filter(Boolean) as Point[];
+        if (!t.enabled) t.pos = null;
+        trips.set(id, t);
+        io.to(id).emit('trip-state', t);
+      } catch (err) {
+        console.error('trip-set error:', err);
+      }
+    });
+    socket.on('trip-gps', async ({ roomId, hostSecret, from, pos } = {}) => {
+      try {
+        const id = String(roomId).trim().toUpperCase();
+        const t = tripOf(id);
+        if (!t.enabled || from !== t.gpsSource || !point(pos)) return;
+        if (from === 'admin' && !(await tripAdmin(id, hostSecret))) return;
+        const next = { ...tripOf(id), pos: point(pos) };
+        trips.set(id, next);
+        io.to(id).emit('trip-state', next);
+      } catch (err) {
+        console.error('trip-gps error:', err);
       }
     });
 

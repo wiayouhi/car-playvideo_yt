@@ -1,0 +1,21 @@
+.tm-widget { position: fixed; z-index: 90; left: 16px; top: 84px; width: 320px; max-width: calc(100vw - 32px); height: 260px; display: flex; flex-direction: column; overflow: hidden; border-radius: 24px; background: #111318; color: #fff; box-shadow: 0 16px 48px rgba(0,0,0,.5); transition: width .45s cubic-bezier(.2,.8,.2,1), height .45s cubic-bezier(.2,.8,.2,1); animation: tm-in .45s; }
+.tm-widget.side { width: min(46vw, 620px); height: calc(100dvh - 180px); }
+.tm-widget.near { animation: tm-pulse 1.2s infinite alternate; }
+.tm-widget header, .tm-sheet header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tm-widget header { padding: 10px 14px; }
+.tm-widget header div { display: flex; flex-direction: column; min-width: 0; }
+.tm-widget header b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tm-widget button, .tm-sheet button { border: 0; border-radius: 99px; padding: 8px 14px; background: rgba(255,255,255,.12); color: #fff; font: inherit; cursor: pointer; }
+.tm-sheet button.on { background: #fff; color: #101014; font-weight: 700; }
+.tm-map { flex: 1; min-height: 180px; }
+.tm-bus { font-size: 30px; line-height: 36px; text-align: center; transition: transform 1s linear; }
+.leaflet-zoom-anim .tm-bus { transition: none; }
+.tm-fab { position: fixed; z-index: 90; left: 12px; bottom: calc(96px + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 6px; padding: 10px 16px; border: 0; border-radius: 99px; background: #fff; color: #101014; font: inherit; font-weight: 700; cursor: pointer; }
+.tm-sheet { position: fixed; z-index: 95; inset: auto 0 0; max-height: 88dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; margin: 0 auto; max-width: 620px; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 28px 28px 0 0; background: #15171d; color: #fff; animation: tm-in .35s cubic-bezier(.2,.8,.2,1); }
+.tm-sheet .tm-map { flex: none; height: 260px; border-radius: 18px; }
+.tm-line { display: flex; align-items: center; gap: 8px; }
+.tm-line input { flex: 1; min-width: 0; padding: 10px 14px; border: 0; border-radius: 99px; background: rgba(255,255,255,.1); color: #fff; font: inherit; }
+.tm-item span { flex: 1; min-width: 0; }
+@keyframes tm-in { from { opacity: 0; transform: translateY(30px); } }
+@keyframes tm-pulse { to { box-shadow: 0 0 0 6px #ffb020; } }
+@media (prefers-reduced-motion: reduce) { .tm-widget, .tm-sheet { animation: none; transition: none; } }

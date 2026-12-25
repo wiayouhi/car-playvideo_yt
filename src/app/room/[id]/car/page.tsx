@@ -23,6 +23,7 @@ import {
   Volume2,
   Vote,
 } from 'lucide-react';
+import TripMap from '@/components/TripMap';
 import { ensureSocketEndpoint, getSocket } from '@/lib/socket';
 import { getRoomSession } from '@/lib/cookies';
 import { PortalLoader } from '@/components/PortalLoader';
@@ -705,6 +706,8 @@ export default function MonitorDisplayPage() {
         </div>
 
         <CarQueue open={Boolean(showQueue && currentTrack && hudOn)} current={currentTrack} items={upcomingTracks} />
+
+        <TripMap roomId={roomId} mode="screen" />
       </div>
 
       {showQR && <InviteStage url={joinUrl ? qrUrl : ''} roomId={roomId} roomName={roomName} pin={pin} onClose={() => setShowQR(false)} />}
