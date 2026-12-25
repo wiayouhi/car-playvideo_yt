@@ -195,7 +195,7 @@ export default function NowPlaying({
   const [closing, setClosing] = useState(false);
 
   const trackKey = JSON.stringify([track.videoId, track.title, track.channelTitle, track.duration]);
-  const versionKey = 'lyric-version:' + (track.videoId || track.title);
+  const versionKey = 'lyric-version2:' + (track.videoId || track.title);
   const offsetKey = 'lyric-offset:' + (track.videoId || track.title);
 
   // Scoped per-track state so changing tracks never remounts or bounces the sheet.
@@ -671,7 +671,8 @@ export default function NowPlaying({
   const plainText = lyr?.plain || lines.map((l) => [l.main, l.back && `(${l.back})`].filter(Boolean).join(' ')).join('\n');
 
   const resolvedCanvas = canvasState?.key === trackKey ? canvasState.data : null;
-  const coverArtUrl = resolvedCanvas?.artworkUrl || track.thumbnail;
+  const artwork = resolvedCanvas?.artworkUrl;
+  const coverArtUrl = artwork && !failedMedia[artwork] ? artwork : track.thumbnail;
 
   const isPlayable = (url?: string) => Boolean(url && !failedMedia[url] && (!isHlsUrl(url) || nativeHls));
   const explicitCanvasUrl = isPlayable(track.canvasUrl) ? (track.canvasUrl || '') : '';
@@ -730,6 +731,7 @@ export default function NowPlaying({
           mediaClassName="np-bg-blur-img"
           fadeMs={1150}
           onAspectDetected={handleAspectDetected}
+          onMediaError={handleMediaError}
         />
         <AmbientCanvas src={coverArtUrl} trackKey={trackKey} />
         <CrossfadeMedia

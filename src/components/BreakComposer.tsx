@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import PinBoard from './PinBoard';
 import { Check, ImagePlus, Lock, Send, Sparkles, X } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
-import { BREAK_STYLES, type BreakStyle } from '@/lib/roomVote';
+import { BREAK_STYLES, type BreakPost, type BreakStyle } from '@/lib/roomVote';
 
 export default function BreakComposer({
   roomId,
@@ -27,6 +28,16 @@ export default function BreakComposer({
   const [busy, setBusy] = useState(false);
 
   const canPost = allowed || isAdmin;
+
+  // ให้มือถือเห็นกระดานเดียวกับบนจอ
+  const [posts, setPosts] = useState<BreakPost[]>([]);
+  useEffect(() => {
+    const socket = getSocket();
+    const onContent = (next?: { posts?: BreakPost[] }) => setPosts(next?.posts || []);
+    socket.on('break-content', onContent);
+    socket.emit('get-break', { roomId });
+    return () => { socket.off('break-content', onContent); };
+  }, [roomId]);
 
   const pickPhoto = (file?: File) => {
     if (!file) return;
@@ -72,6 +83,7 @@ export default function BreakComposer({
           <span>{standbyMode ? 'แอดมินปิดการส่งข้อความและรูปชั่วคราว' : 'ปิดการส่งข้อความหน้าพัก'}</span>
         </div>
         <small>ตอนนี้สามารถเพิ่มเพลงเข้าคิวรอไว้ได้เลยครับ</small>
+        <PinBoard posts={posts} />
       </section>
     );
   }
@@ -80,11 +92,13 @@ export default function BreakComposer({
     <section className="brk-composer" aria-label="ส่งข้อความหรือรูปขึ้นจอพัก">
       <div className="brk-composer-head">
         <Sparkles size={16} />
-        <b>ส่งข้อความ / รูปเล่นบนหน้าจอพัก</b>
+        <b>แปะข้อความ / รูปบนกระดานจอพัก</b>
       </div>
 
+      <PinBoard posts={posts} />
+
       {/* Live Preview */}
-      <div className={`brk-mini-preview style-${style}`}>
+      <div className={`brk-mini-preview pin-${style}`}>
         {photo && (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={photo} alt="" />

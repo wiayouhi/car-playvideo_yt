@@ -1,25 +1,12 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import { extractTrackSongName, normalizeMatchText } from '@/lib/lyrics';
 import {
   extractEditorialVideosFromHtml,
   extractMp4FromM3u8,
-  toHighResArtworkUrl,
   type CanvasApiResponse,
   type CanvasAspect,
 } from '@/lib/canvas';
-
-type ItunesResult = {
-  trackName?: string;
-  artistName?: string;
-  artworkUrl100?: string;
-  artworkUrl60?: string;
-  trackTimeMillis?: number;
-  collectionViewUrl?: string;
-};
-
-type ItunesPayload = {
-  results?: ItunesResult[];
-};
+import { findStoreSong, type StoreSong } from '@/lib/storeSong';
+import { fold, matchSong, parseTitle, sameSongName, type ParsedTitle } from '@/lib/trackMatch';
 
 type BoiduArtworkResponse = {
   name?: string;
@@ -101,39 +88,47 @@ async function fetchJsonWithStatus<T>(url: string, timeoutMs = 5500): Promise<{ 
   }
 }
 
-async function fetchBoiduSources(song: string, artist: string, durationSec: number) {
-  if (!song || Date.now() < boiduCooldownUntil) {
-    return { artwork: null as BoiduArtworkResponse | null, canvas: null as BoiduCanvasResponse | null };
-  }
-  const params = new URLSearchParams({ s: song });
-  if (artist && artist !== song) params.set('a', artist);
-  if (durationSec > 0) params.set('d', String(Math.round(durationSec)));
+async function fetchBoiduSources(parsed: ParsedTitle, store: StoreSong | null, durationSec: number) {
+  let failed = false;
+  const none = { artwork: null as BoiduArtworkResponse | null, canvasUrl: '' };
+  if (Date.now() < boiduCooldownUntil) return { ...none, failed: true };
 
-  const [artRes, canvasRes] = await Promise.all([
-    fetchJsonWithStatus<BoiduArtworkResponse>('https://artwork.boidu.dev/?' + params.toString(), 5500),
-    fetchJsonWithStatus<BoiduCanvasResponse>('https://artwork.boidu.dev/canvas?' + params.toString(), 5500),
-  ]);
-
-  if (artRes.status === 429 || canvasRes.status === 429) {
-    boiduCooldownUntil = Date.now() + 60_000;
-  }
-
-  return {
-    artwork: artRes.data && !artRes.data.error ? artRes.data : null,
-    canvas: canvasRes.data && !canvasRes.data.error ? canvasRes.data : null,
+  const get = async <T extends { error?: string }>(path: string, params: Record<string, string>): Promise<T | null> => {
+    const url = 'https://artwork.boidu.dev/' + path + '?' + new URLSearchParams(params).toString();
+    const { status, data } = await fetchJsonWithStatus<T>(url, 8000);
+    if (status === 429) boiduCooldownUntil = Date.now() + 60_000;
+    if (status === 0 || status === 429 || status >= 500) failed = true;
+    return data && !data.error ? data : null;
   };
-}
 
-async function queryItunes(term: string, country?: string): Promise<ItunesResult[]> {
-  if (!term.trim()) return [];
-  const params = new URLSearchParams({
-    term,
-    entity: 'song',
-    limit: '6',
-  });
-  if (country) params.set('country', country);
-  const { data } = await fetchJsonWithStatus<ItunesPayload>('https://itunes.apple.com/search?' + params.toString(), 5000);
-  return Array.isArray(data?.results) ? data.results : [];
+  const guess = store ? { song: store.title, artist: store.artist } : parsed.guesses[0];
+  const names = guess.artist ? { s: guess.song, a: guess.artist } : null;
+
+  const findCanvas = async (): Promise<string> => {
+    if (!names) return '';
+    // ส่งความยาวของเพลงจากสโตร์ ไม่ใช่ความยาวคลิป (MV ยาวกว่าเพลง ทำให้จับคู่ไม่ติด)
+    const timing: Record<string, string> = store?.duration ? { d: String(Math.round(store.duration)) } : {};
+    // สโตร์กับ Spotify อาจสะกดศิลปินคนละภาษา จึงลองชื่อจากคลิปเป็นรอบที่สอง
+    const other = store && parsed.guesses.find((g) =>
+      g.artist && fold(g.artist) !== fold(store.artist) && sameSongName(g.song, store.title))?.artist;
+    for (const artist of [names.a, ...(other ? [other] : [])]) {
+      const data = await get<BoiduCanvasResponse>('canvas', { s: names.s, a: artist, ...timing });
+      const url = cleanHttpsUrl(data?.videoUrl || data?.canvasUrl);
+      if (url) return url;
+    }
+    return '';
+  };
+
+  // รู้ albumId แล้ว ให้ดึงอัลบั้มนั้นตรง ๆ ไม่ต้องให้ API เดาเพลง
+  const artworkParams: Record<string, string> | null = store?.albumId ? { id: store.albumId } : names;
+  const [artwork, canvasUrl] = await Promise.all([
+    artworkParams ? get<BoiduArtworkResponse>('', artworkParams) : null,
+    findCanvas(),
+  ]);
+  // ถ้าค้นด้วยชื่อ API อาจคืนเพลงอื่นของศิลปินเดียวกัน ต้องตรวจก่อนใช้
+  const verified = artwork && (store?.albumId ||
+    matchSong(parsed, { title: artwork.name || '', artist: artwork.artist || '' }, durationSec)?.artist === 'same');
+  return { artwork: verified ? artwork : null, canvasUrl, failed };
 }
 
 async function resolveAppleMusicPageMotion(albumUrl: string): Promise<{
@@ -184,6 +179,13 @@ async function resolveAppleMusicPageMotion(albumUrl: string): Promise<{
   }
 }
 
+function sendCanvas(res: NextApiResponse, payload: CanvasApiResponse) {
+  // แคชยาวเฉพาะผลที่มีวิดีโอ ผลที่ยังไม่เจอให้ลองใหม่ได้เร็ว
+  const hasMedia = Boolean(payload.canvasUrl || payload.hlsUrl);
+  res.setHeader('Cache-Control', hasMedia ? 'public, max-age=3600, s-maxage=3600' : 'public, max-age=60, s-maxage=60');
+  return res.status(200).json(payload);
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -196,68 +198,35 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ artworkUrl: '', aspect: 'landscape', source: 'none' });
   }
 
-  const { title, song, artist, channel, pieces } = extractTrackSongName(rawTitle, rawArtist);
-  const cacheKey = `${normalizeMatchText(song)}|${normalizeMatchText(artist)}|${durationSec}`;
+  const parsed = parseTitle(rawTitle, rawArtist, durationSec);
+  const cacheKey = `${fold(rawTitle)}|${fold(rawArtist)}|${durationSec}`;
   const cached = readCache(cacheKey);
-  if (cached) {
-    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
-    return res.status(200).json(cached);
+  if (cached) return sendCanvas(res, cached);
+
+  // เพลงคัฟเวอร์/คลิปรวมเพลง: ใช้รูปของคลิปเอง ไม่เอาปกของต้นฉบับ
+  if (parsed.isCover || parsed.isCompilation) {
+    return sendCanvas(res, { artworkUrl: '', aspect: 'landscape', source: 'none' });
   }
 
-  const titleCandidates = [...new Set([song, title, ...pieces].map(normalizeMatchText).filter(Boolean))];
-  const artistCandidates = [...new Set([artist, channel].map(normalizeMatchText).filter(Boolean))];
-  const hasThai = /\p{Script=Thai}/u.test(title + channel);
-  const searchTerm = [song, artist && artist !== song ? artist : ''].filter(Boolean).join(' ');
+  const { song: store, failed: storeFailed } = await findStoreSong(parsed, durationSec);
+  const boidu = await fetchBoiduSources(parsed, store, durationSec);
 
-  // Query Better Lyrics' free public Artwork & Canvas API and iTunes Search in parallel.
-  const [boidu, initialItunes] = await Promise.all([
-    fetchBoiduSources(song, artist, durationSec),
-    queryItunes(searchTerm, hasThai ? 'th' : undefined),
-  ]);
-
-  let pool = initialItunes;
-  if (!pool.length && song !== searchTerm) {
-    pool = await queryItunes(song, hasThai ? 'th' : undefined);
-  }
-  if (!pool.length && hasThai) {
-    pool = await queryItunes(searchTerm);
-  }
-
-  const scored = pool
-    .filter((item) => item && (item.artworkUrl100 || item.artworkUrl60) && item.trackName)
-    .map((item) => {
-      const trackNorm = normalizeMatchText(item.trackName || '');
-      const artistNorm = normalizeMatchText(item.artistName || '');
-      const exactTitle = titleCandidates.indexOf(trackNorm);
-      const titleScore = exactTitle === 0 ? 100 : exactTitle > 0 ? 85 - exactTitle * 8
-        : titleCandidates.some((c) => c.length >= 3 && (trackNorm.includes(c) || c.includes(trackNorm))) ? 52 : 0;
-      const artistScore = artistCandidates.some((a) => a === artistNorm || (a.length > 2 && (artistNorm.includes(a) || a.includes(artistNorm)))) ? 30 : 0;
-      const durScore = durationSec && typeof item.trackTimeMillis === 'number'
-        ? Math.max(0, 12 - Math.abs(durationSec - item.trackTimeMillis / 1000) / 2.5)
-        : 0;
-      return { item, score: titleScore + artistScore + durScore };
-    })
-    .filter((entry) => entry.score >= 50)
-    .sort((a, b) => b.score - a.score);
-
-  const best = scored[0]?.item;
   const boiduStatic = cleanHttpsUrl(boidu.artwork?.static);
-  const itunesArt = toHighResArtworkUrl(best?.artworkUrl100 || best?.artworkUrl60 || '', 1000);
-  const artworkUrl = boiduStatic || itunesArt;
+  const artworkUrl = store?.artworkUrl || boiduStatic;
 
-  let portraitVideoUrl = cleanHttpsUrl(boidu.canvas?.videoUrl || boidu.canvas?.canvasUrl || boidu.artwork?.videoUrlVertical);
+  let portraitVideoUrl = cleanHttpsUrl(boidu.canvasUrl || boidu.artwork?.videoUrlVertical);
   let squareVideoUrl = cleanHttpsUrl(boidu.artwork?.videoUrl);
   const boiduHlsTall = cleanHttpsUrl(boidu.artwork?.animatedVertical);
   const boiduHlsSquare = cleanHttpsUrl(boidu.artwork?.animated);
   let hlsUrl = boiduHlsTall || boiduHlsSquare;
   let hlsAspect: CanvasAspect = boiduHlsTall ? 'portrait' : 'square';
-  let source: CanvasApiResponse['source'] = (portraitVideoUrl || squareVideoUrl || hlsUrl || boiduStatic)
+  let source: CanvasApiResponse['source'] = (portraitVideoUrl || squareVideoUrl || hlsUrl)
     ? 'artwork.boidu.dev'
-    : (itunesArt ? 'itunes' : 'none');
+    : store ? 'itunes' : boiduStatic ? 'artwork.boidu.dev' : 'none';
 
   // If artwork.boidu.dev returned no video, fall back to the public Apple Music album page.
-  if (!portraitVideoUrl && !squareVideoUrl && !hlsUrl && best?.collectionViewUrl) {
-    const pageMotion = await resolveAppleMusicPageMotion(best.collectionViewUrl);
+  if (!portraitVideoUrl && !squareVideoUrl && !hlsUrl && store?.albumUrl) {
+    const pageMotion = await resolveAppleMusicPageMotion(store.albumUrl);
     if (pageMotion.portraitVideoUrl || pageMotion.squareVideoUrl || pageMotion.hlsUrl) {
       portraitVideoUrl = pageMotion.portraitVideoUrl;
       squareVideoUrl = pageMotion.squareVideoUrl;
@@ -281,14 +250,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     hlsUrl: hlsUrl || undefined,
     hlsAspect: hlsUrl ? hlsAspect : undefined,
     source,
-    trackName: boidu.artwork?.name || best?.trackName || '',
-    artistName: boidu.artwork?.artist || best?.artistName || '',
+    trackName: store?.title || boidu.artwork?.name || '',
+    artistName: store?.artist || boidu.artwork?.artist || '',
   };
 
   const hasMedia = Boolean(canvasUrl || hlsUrl);
-  const ttlMs = hasMedia ? 6 * 60 * 60_000 : artworkUrl ? 30 * 60_000 : 2 * 60_000;
+  // ต้นทางล่มชั่วคราว: เก็บสั้น ๆ ไม่ให้ Canvas หายค้างครึ่งชั่วโมง
+  const ttlMs = hasMedia ? 6 * 60 * 60_000 : storeFailed || boidu.failed ? 45_000 : artworkUrl ? 30 * 60_000 : 2 * 60_000;
   writeCache(cacheKey, payload, ttlMs);
 
-  res.setHeader('Cache-Control', hasMedia ? 'public, max-age=3600, s-maxage=3600' : 'public, max-age=600, s-maxage=600');
-  return res.status(200).json(payload);
+  return sendCanvas(res, payload);
 }

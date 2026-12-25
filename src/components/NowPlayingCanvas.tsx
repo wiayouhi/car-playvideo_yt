@@ -228,8 +228,8 @@ export function CrossfadeMedia({
     probe.onerror = () => {
       if (cancelled || currentSrcRef.current !== effectiveSrc) return;
       onErrorRef.current?.(effectiveSrc);
-      const id = nextIdRef.current++;
-      setLayers((prev) => (prev.length ? prev : [{ id, src: effectiveSrc, kind: 'image', shown: true }]));
+      // อย่าค้างรูปของเพลงก่อนหน้าไว้ เมื่อรูปของเพลงนี้โหลดไม่ได้
+      setLayers([]);
     };
     probe.src = effectiveSrc;
 

@@ -1,6 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { JSON_SCHEMA, load } from 'js-yaml';
 import { parseLyricsFile } from '@/lib/lyrics';
+import { findStoreSong } from '@/lib/storeSong';
+import { parseTitle, rankLyricsMatches, titleNames } from '@/lib/trackMatch';
 
 type RecordFromLibrary = {
   trackName?: string;
@@ -23,13 +25,6 @@ async function getJson(url: string): Promise<unknown> {
   } catch {
     return null;
   }
-}
-
-function cleanTitle(value: string) {
-  return value
-    .replace(/[\[(【（][^\])】）]*(?:official|music video|lyric|audio|\bmv\b|เนื้อเพลง|Official|เวอร์ชัน)[^\])】）]*[\])】）]/gi, '')
-    .replace(/\s*(?:\bofficial\s*(?:music\s*)?(?:video|audio|lyrics?)|\b(?:music video|lyric video|lyrics|mv|4k|hd))\s*$/gi, '')
-    .trim();
 }
 
 function normalize(value: string) {
@@ -78,60 +73,72 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ? (req.body.texts as unknown[]).filter((t): t is string => typeof t === 'string' && t.length <= 300).slice(0, 200) : [];
     return res.status(200).json({ tr: texts.length ? await translate(texts) : {} });
   }
-  const title = cleanTitle(String(req.query.title || ''));
-  const channel = String(req.query.artist || '').replace(/- Topic|official|VEVO/gi, '').trim();
-  if (!title) return res.status(400).json({ synced: '', plain: '' });
+  const rawTitle = String(req.query.title || '').trim();
+  const rawChannel = String(req.query.artist || '').trim();
+  if (!rawTitle) return res.status(400).json({ synced: '', plain: '' });
 
-  const pieces = title.split(/\s+[-–—|]\s+/).map(cleanTitle).filter(Boolean);
-  const channelName = normalize(channel);
-  const reversed = pieces.length === 2 && channelName && normalize(pieces[1]) === channelName;
-  const song = pieces.length > 1 ? (reversed ? pieces[0] : pieces[pieces.length - 1]) : title;
-  const artist = pieces.length > 1 ? (reversed ? pieces[1] : pieces[0]) : channel;
-  const titles = [...new Set([song, title, ...pieces])].map(normalize);
-  const artists = [artist, channel].map(normalize).filter(Boolean);
   const durationText = String(req.query.duration || '');
   const duration = /^\d+(?::\d{1,2}){1,2}$/.test(durationText)
     ? durationText.split(':').reduce((total, part) => total * 60 + Number(part), 0) : 0;
+  const parsed = parseTitle(rawTitle, rawChannel, duration);
+  if (parsed.isCompilation) return res.status(200).json({ synced: '', plain: '', lines: [], total: 0 });
+  const [primary, ...alternatives] = parsed.guesses;
 
-  const search = async (name: string) => {
-    const url = 'https://lrclib.net/api/search?track_name=' + encodeURIComponent(name);
-    const data = await Promise.all([url, ...(artist ? [url + '&artist_name=' + encodeURIComponent(artist)] : [])].map(getJson));
-    return data.flatMap((d) => Array.isArray(d) ? d as RecordFromLibrary[] : []);
+  const asked = new Set<string>();
+  const records: RecordFromLibrary[] = [];
+  const search = async (queries: Record<string, string>[]) => {
+    const urls = queries.map((q) => 'https://lrclib.net/api/search?' + new URLSearchParams(q).toString())
+      .filter((url) => !asked.has(url) && Boolean(asked.add(url)));
+    const found = await Promise.all(urls.map(getJson));
+    records.push(...found.flatMap((d) => (Array.isArray(d) ? d as RecordFromLibrary[] : [])));
   };
+  const byName = (song: string, artist: string): Record<string, string>[] => [
+    ...(artist ? [{ track_name: song, artist_name: artist }] : []),
+    { track_name: song },
+  ];
+
+  // iTunes ช่วยบอกชื่อทางการ เพราะชื่อคลิปมักสะกดคนละแบบกับคลังเนื้อเพลง
+  const storeLookup = parsed.isCover ? null : findStoreSong(parsed, duration);
+  // q= ค้นได้โดยไม่ต้องรู้ว่าคำไหนคือเพลง คำไหนคือศิลปิน
+  await search([...byName(primary.song, primary.artist), ...(primary.artist ? [{ q: `${primary.song} ${primary.artist}` }] : [])]);
+  const store = (await storeLookup)?.song ?? null;
+  const wanted = store ? { ...parsed, guesses: [{ song: store.title, artist: store.artist }, ...parsed.guesses] } : parsed;
+  if (store) await search(titleNames(store.title).slice(0, 2).flatMap((name) => byName(name, store.artist)));
+
   const content = (r: RecordFromLibrary) => r.syncedLyrics || r.plainLyrics || r.lyricsfile || '';
-  const rank = (records: RecordFromLibrary[]) => {
-    const found = records
-      .filter((r) => r && typeof r.trackName === 'string' && content(r) && titles.includes(normalize(r.trackName)))
-      .map((r) => {
-        const artistName = normalize(r.artistName || '');
-        return { r, script: scriptOf(content(r)), mine: artists.some((a) => a === artistName || (a.length > 3 && artistName.includes(a))) };
-      });
+  const rank = () => {
+    const found = rankLyricsMatches(wanted, records
+      .filter((r) => r && typeof r.trackName === 'string' && content(r))
+      .map((record) => ({ title: record.trackName || '', artist: record.artistName || '', duration: record.duration, record })), duration);
+    const scripts = new Map(found.map(({ item }) => [item.record, scriptOf(content(item.record))]));
     // ภาษาต้นฉบับ: ดูจากชื่อเพลง/ช่องก่อน ไม่งั้นใช้ภาษาที่พบมากสุดของศิลปินนี้
-    const name = title + channel;
-    const pool = found.some((f) => f.mine) ? found.filter((f) => f.mine) : found;
-    const count = (s: string) => pool.filter((f) => f.script === s).length;
+    const name = parsed.clean + rawChannel;
+    const mine = found.filter((f) => f.match.artist === 'same');
+    const pool = (mine.length ? mine : found).map(({ item }) => scripts.get(item.record)!);
+    const count = (s: string) => pool.filter((value) => value === s).length;
     const original = /\p{Script=Thai}/u.test(name) ? 'th' : /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(name) ? 'ja'
-      : /\p{Script=Hangul}/u.test(name) ? 'ko' : count('th') ? 'th'
-        : pool.map((f) => f.script).sort((a, b) => count(b) - count(a))[0];
+      : /\p{Script=Hangul}/u.test(name) ? 'ko' : count('th') ? 'th' : [...pool].sort((a, b) => count(b) - count(a))[0];
     const seen = new Set<string>();
     return found
-      .map(({ r, script, mine }) => ({
-        r,
-        score: 100 - titles.indexOf(normalize(r.trackName || '')) * 10 + (mine ? 25 : 0) + (script === original ? 20 : 0) +
-          (duration && typeof r.duration === 'number' ? Math.max(0, 8 - Math.abs(duration - r.duration) / 2) : 0) +
-          (r.hasWordSync ? 14 : r.syncedLyrics ? 12 : 0),
+      .map(({ item: { record }, match }) => ({
+        record,
+        tier: match.artist === 'same' ? 2 : match.artist === 'different' ? 0 : 1,
+        score: match.score + (scripts.get(record) === original ? 20 : 0) + (record.hasWordSync ? 14 : record.syncedLyrics ? 12 : 0),
       }))
-      .sort((a, b) => b.score - a.score)
-      .map((f) => f.r)
+      .sort((a, b) => b.tier - a.tier || b.score - a.score)
+      .map((f) => f.record)
       .filter((r) => !seen.has(content(r)) && !!seen.add(content(r)));
   };
 
-  let ranked = rank(await search(song));
-  if (!ranked.length && pieces.length === 2) {
-    const other = reversed ? pieces[1] : pieces[0];
-    if (other !== song) ranked = rank(await search(other));
+  let ranked = rank();
+  if (!ranked.length) {
+    await search([
+      { q: parsed.clean },
+      ...alternatives.slice(0, 2).flatMap((g) => byName(g.song, g.artist)),
+      ...titleNames(primary.song).slice(0, 3).map((name) => ({ track_name: name })),
+    ]);
+    ranked = rank();
   }
-  if (!ranked.length && song !== title) ranked = rank(await search(title));
   const hit = ranked[(Math.max(0, Math.trunc(Number(req.query.skip))) || 0) % (ranked.length || 1)];
 
   let lines: ReturnType<typeof parseLyricsFile> = [];
@@ -144,8 +151,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
   let plain = hit?.plainLyrics || '';
+  const artist = store?.artist || primary.artist;
   if (!plain && !hit?.syncedLyrics && !lines.length && artist) {
-    const fallback = await getJson('https://api.lyrics.ovh/v1/' + encodeURIComponent(artist) + '/' + encodeURIComponent(song));
+    const fallback = await getJson('https://api.lyrics.ovh/v1/' + encodeURIComponent(artist) + '/' + encodeURIComponent(store?.title || primary.song));
     if (fallback && typeof fallback === 'object' && 'lyrics' in fallback && typeof fallback.lyrics === 'string') {
       plain = fallback.lyrics;
     }

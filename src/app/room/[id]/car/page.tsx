@@ -213,7 +213,7 @@ export default function MonitorDisplayPage() {
       setClockStr(now.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }));
     };
     updateClock();
-    const t = setInterval(updateClock, 15000);
+    const t = setInterval(updateClock, 1000);
     return () => clearInterval(t);
   }, []);
 

@@ -1,8 +1,9 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
-import { Crown, Image as ImageIcon, ListMusic, MessageCircleHeart, Sparkles } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import PinBoard from './PinBoard';
+import { Image as ImageIcon, ListMusic, MessageCircleHeart } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
-import { defaultBreakContent, type BreakContent, type BreakPost } from '@/lib/roomVote';
+import { defaultBreakContent, type BreakContent } from '@/lib/roomVote';
 
 type Track = { videoId: string; title: string; thumbnail: string; addedBy?: string };
 type Note = { title: string; subtitle?: string; thumbnail?: string };
@@ -26,13 +27,24 @@ export function Island({ note: v, leaving }: { note: Note | null; leaving: boole
   );
 }
 
-const SLIDE_MS = 6500;
 const ORBS = [
   { x: '12%', y: '18%', size: 280, delay: '0s', dur: '16s', color: 'rgba(56, 189, 248, 0.34)' },
   { x: '78%', y: '14%', size: 320, delay: '-4s', dur: '19s', color: 'rgba(168, 85, 247, 0.32)' },
   { x: '62%', y: '72%', size: 260, delay: '-8s', dur: '15s', color: 'rgba(244, 63, 94, 0.28)' },
   { x: '22%', y: '76%', size: 240, delay: '-11s', dur: '21s', color: 'rgba(34, 211, 238, 0.24)' },
 ];
+
+// เลื่อนแถบ 0-9 ไปยังเลขปัจจุบัน จึงมีอนิเมชันเฉพาะหลักที่เปลี่ยน
+function Digit({ value }: { value: string }) {
+  if (!/^\d$/.test(value)) return <span className="clk-d">-</span>;
+  return (
+    <span className="clk-d" aria-hidden="true">
+      <span className="clk-strip" style={{ transform: `translateY(-${Number(value) * 10}%)` }}>
+        {Array.from({ length: 10 }, (_, i) => <span key={i}>{i}</span>)}
+      </span>
+    </span>
+  );
+}
 
 export function BreakScreen({
   roomId,
@@ -49,7 +61,6 @@ export function BreakScreen({
 }) {
   const [bg, setBg] = useState('');
   const [content, setContent] = useState<BreakContent>(() => defaultBreakContent(true));
-  const [tick, setTick] = useState(0);
   const [bursts, setBursts] = useState<{ id: number; x: number; y: number }[]>([]);
   const [dateLabel, setDateLabel] = useState('');
 
@@ -83,10 +94,8 @@ export function BreakScreen({
       }
     };
     updateDate();
-    const t = setInterval(() => setTick((n) => n + 1), SLIDE_MS);
     const d = setInterval(updateDate, 60_000);
     return () => {
-      clearInterval(t);
       clearInterval(d);
     };
   }, [on]);
@@ -115,36 +124,17 @@ export function BreakScreen({
     img.src = URL.createObjectURL(file);
   };
 
-  const posts = useMemo(() => content.posts || [], [content.posts]);
-  const photoPosts = useMemo(() => posts.filter((p) => Boolean(p.photo)), [posts]);
-  const fallbackTexts = useMemo(
-    () => (content.messages.length ? content.messages : [message, 'เพิ่มเพลงรอไว้ในคิวได้เลย', 'ส่งข้อความหรือรูปสนุกๆ ขึ้นจอได้']),
-    [content.messages, message]
-  );
-
-  const views = useMemo(() => {
-    if (content.mode !== 'auto') return [content.mode];
-    const seq: string[] = ['message'];
-    if (queue.length > 0) seq.push('queue');
-    if (photoPosts.length > 0 || content.photo || bg) seq.push('photo');
-    return seq;
-  }, [content.mode, queue.length, photoPosts.length, content.photo, bg]);
-
-  const view = views[tick % views.length] || 'message';
-  const activePost: BreakPost | null = posts.length
-    ? posts[posts.length - 1 - (tick % Math.min(posts.length, 10))]
-    : null;
-  const activePhotoPost: BreakPost | null = photoPosts.length
-    ? photoPosts[photoPosts.length - 1 - (tick % photoPosts.length)]
-    : null;
-  const activeText = fallbackTexts[tick % fallbackTexts.length];
-  const bgPhoto = (view === 'photo' && activePhotoPost?.photo) || content.photo || bg || '';
+  const posts = content.posts || [];
+  const { mode } = content;
+  const notes = mode === 'photo' ? posts.filter((x) => x.photo) : mode === 'message' ? posts.filter((x) => !x.photo) : posts;
+  const messages = mode === 'photo' ? [] : content.messages.length ? content.messages : [message];
+  const bgPhoto = content.photo || bg || '';
 
   const [hourPart, minutePart] = (clock || '--:--').split(':');
 
   return (
     <div
-      className={`brk v-${view} ${on ? 'on' : ''}`}
+      className={`brk ${on ? 'on' : ''}`}
       aria-hidden={!on}
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest('button,label,input')) return;
@@ -216,69 +206,22 @@ export function BreakScreen({
         </div>
       </div>
 
-      {/* Center / Left Main Stage */}
-      <div className="brk-stage">
+      <div className="brk-stage pin-stage">
         <div className="brk-main">
           {dateLabel && <div className="brk-date">{dateLabel}</div>}
           <div className="brk-clock" aria-label={clock}>
-            <span>{hourPart || '--'}</span>
+            {(hourPart || '--').split('').map((d, i) => <Digit key={'h' + i} value={d} />)}
             <i className="brk-colon">:</i>
-            <span>{minutePart || '--'}</span>
+            {(minutePart || '--').split('').map((d, i) => <Digit key={'m' + i} value={d} />)}
           </div>
-
-          <div className="brk-eq" aria-hidden="true">
-            {Array.from({ length: 7 }, (_, i) => (
-              <span key={i} style={{ animationDelay: `${i * 0.11}s` }} />
-            ))}
-          </div>
-
-          {/* Animated Message / Decorated Post Card */}
-          {activePost ? (
-            <div key={activePost.id + '-' + tick} className={`brk-post-card style-${activePost.style}`}>
-              {activePost.photo && (
-                <div className="brk-post-photo">
-                  <img src={activePost.photo} alt="" />
-                </div>
-              )}
-              <div className="brk-post-body">
-                {activePost.text && <h2>{activePost.text}</h2>}
-                <div className="brk-post-meta">
-                  {activePost.isAdmin && <Crown size={13} />}
-                  <span>{activePost.author}</span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div key={'msg-' + tick} className="brk-quote-card">
-              <Sparkles size={18} className="brk-quote-icon" />
-              <h2>{activeText}</h2>
-            </div>
-          )}
-
-          {/* Subtle floating pills for recent messages */}
-          {posts.length > 1 && (
-            <div className="brk-ticker" aria-hidden="true">
-              {posts.slice(-4).map((p, idx) => (
-                <span key={p.id} className={`brk-chip style-${p.style}`} style={{ animationDelay: `${idx * 0.12}s` }}>
-                  {p.photo ? '📷 ' : ''}{p.text || 'แชร์รูปขึ้นจอ'} <small>· {p.author}</small>
-                </span>
-              ))}
-            </div>
+          {mode !== 'queue' && queue.length > 0 && (
+            <ol className="pin-next" aria-label="เพลงถัดไป">
+              {queue.slice(0, 3).map((t, i) => <li key={t.videoId + i}>{t.title}</li>)}
+            </ol>
           )}
         </div>
 
-        {/* Right Panel: Photo Showcase OR Up-Next Queue */}
-        {view === 'photo' && activePhotoPost?.photo ? (
-          <div key={'photo-' + activePhotoPost.id} className="brk-photo-spotlight">
-            <div className={`brk-photo-frame style-${activePhotoPost.style}`}>
-              <img src={activePhotoPost.photo} alt="" />
-              <div className="brk-photo-caption">
-                {activePhotoPost.text && <b>{activePhotoPost.text}</b>}
-                <small>{activePhotoPost.isAdmin ? '👑 ' : ''}{activePhotoPost.author}</small>
-              </div>
-            </div>
-          </div>
-        ) : (
+        {mode === 'queue' ? (
           <aside className="brk-side">
             <div className="brk-side-head">
               <ListMusic size={16} />
@@ -304,6 +247,8 @@ export function BreakScreen({
               </div>
             )}
           </aside>
+        ) : (
+          <PinBoard posts={notes} messages={messages} />
         )}
       </div>
 
@@ -312,30 +257,7 @@ export function BreakScreen({
         <div className="brk-hint">
           {content.allowMemberPosts ? 'เพิ่มเพลง · ส่งข้อความ · อัปรูปขึ้นจอได้จากมือถือ' : 'ตอนนี้เพิ่มเพลงเข้าคิวรอไว้ได้เลย'}
         </div>
-        {views.length > 1 && (
-          <div className="brk-progress-dots" aria-hidden="true">
-            {views.map((v, i) => (
-              <span key={v} className={v === view ? 'is-on' : ''}>
-                {v === view && <i key={tick + '-' + i} style={{ animationDuration: `${SLIDE_MS}ms` }} />}
-              </span>
-            ))}
-          </div>
-        )}
       </div>
-
-      {/* Smooth Looping Wave Ribbons */}
-      <svg className="brk-wave" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true">
-        {[0.36, 0.22, 0.14].map((o, i) => (
-          <path
-            key={o}
-            fill={i === 1 ? '#c084fc' : i === 2 ? '#38bdf8' : '#818cf8'}
-            opacity={o}
-            d="M0 64Q150 6 300 64T600 64T900 64T1200 64T1500 64T1800 64V120H0Z"
-          >
-            <animateTransform attributeName="transform" type="translate" from="0 0" to="-600 0" dur={`${8 + i * 4.5}s`} repeatCount="indefinite" />
-          </path>
-        ))}
-      </svg>
     </div>
   );
 }
