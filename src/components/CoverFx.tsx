@@ -18,18 +18,25 @@ export function CoverTheme({ src }: { src?: string }) {
         const g = c.getContext('2d')!;
         g.drawImage(img, 0, 0, 24, 24);
         const d = g.getImageData(0, 0, 24, 24).data;
-        const sum = [0, 0, 0];
-        let total = 0;
+        // group pixels by hue and keep the three strongest groups
+        const bins = Array.from({ length: 12 }, () => ({ w: 0, x: 0, y: 0 }));
         for (let i = 0; i < d.length; i += 4) {
-          const rgb = [d[i], d[i + 1], d[i + 2]];
-          const w = (Math.max(...rgb) - Math.min(...rgb)) ** 2 + 1;
-          rgb.forEach((v, k) => { sum[k] += v * w; });
-          total += w;
+          const r = d[i], gr = d[i + 1], bl = d[i + 2];
+          const max = Math.max(r, gr, bl), c = max - Math.min(r, gr, bl);
+          if (c < 24 || max < 40) continue;
+          const hue = (60 * (max === r ? (gr - bl) / c : max === gr ? 2 + (bl - r) / c : 4 + (r - gr) / c) + 360) % 360;
+          const bin = bins[Math.floor(hue / 30)];
+          const rad = (hue * Math.PI) / 180;
+          bin.w += c; bin.x += Math.cos(rad) * c; bin.y += Math.sin(rad) * c;
         }
-        const rgb = sum.map((v) => v / total);
-        // lift dark covers, but keep white text readable
-        const k = 190 / Math.max(...rgb, 1);
-        document.documentElement.style.setProperty('--accent', `rgb(${rgb.map((v) => Math.round(v * k)).join(',')})`);
+        const top = bins.filter((n) => n.w > 0).sort((m, n) => n.w - m.w).slice(0, 3)
+          .map((n) => Math.round((Math.atan2(n.y, n.x) * 180) / Math.PI + 360) % 360);
+        const grey = !top.length;
+        const first = grey ? 220 : top[0];
+        const hues = [first, top[1] ?? first + 45, top[2] ?? first - 55];
+        ['--accent', '--accent2', '--accent3'].forEach((name, i) => {
+          document.documentElement.style.setProperty(name, `hsl(${(hues[i] + 360) % 360} ${grey ? 12 : 72}% 60%)`);
+        });
         document.documentElement.classList.add('covered');
       } catch {
         // cover without CORS: keep the current colour
@@ -40,7 +47,7 @@ export function CoverTheme({ src }: { src?: string }) {
   }, [src]);
 
   useEffect(() => () => {
-    document.documentElement.style.removeProperty('--accent');
+    ['--accent', '--accent2', '--accent3'].forEach((n) => document.documentElement.style.removeProperty(n));
     document.documentElement.classList.remove('covered');
   }, []);
 
@@ -62,4 +69,26 @@ export function CoverMorph({ id, src, title }: { id: string; src: string; title:
       <b>{title}</b>
     </div>
   );
+}
+
+/** Marks the page while the person scrolls down, so the player can tuck in. */
+export function DockOnScroll() {
+  useEffect(() => {
+    const root = document.documentElement;
+    const last = new WeakMap<EventTarget, number>();
+    const onScroll = (e: Event) => {
+      const el = e.target === document ? document.scrollingElement! : (e.target as HTMLElement);
+      const y = el.scrollTop;
+      const before = last.get(el) ?? 0;
+      if (Math.abs(y - before) < 8) return; // ignores sideways strips and jitter
+      root.classList.toggle('dock-low', y > before && y > 80);
+      last.set(el, y);
+    };
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => {
+      document.removeEventListener('scroll', onScroll, { capture: true });
+      root.classList.remove('dock-low');
+    };
+  }, []);
+  return null;
 }
