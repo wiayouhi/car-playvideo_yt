@@ -29,11 +29,15 @@ export function CoverTheme({ src }: { src?: string }) {
           const rad = (hue * Math.PI) / 180;
           bin.w += c; bin.x += Math.cos(rad) * c; bin.y += Math.sin(rad) * c;
         }
-        const top = bins.filter((n) => n.w > 0).sort((m, n) => n.w - m.w).slice(0, 3)
+        const top = bins.filter((n) => n.w > 0).sort((m, n) => n.w - m.w)
           .map((n) => Math.round((Math.atan2(n.y, n.x) * 180) / Math.PI + 360) % 360);
         const grey = !top.length;
         const first = grey ? 220 : top[0];
-        const hues = [first, top[1] ?? first + 45, top[2] ?? first - 55];
+        // สีรองต้องห่างกันอย่างน้อย 60 องศา ชิ้นส่วนจะได้ตัดกัน
+        const hues = [first];
+        for (const h of [...top.slice(1), first + 150, first + 210, first + 90]) {
+          if (hues.length < 3 && hues.every((p) => Math.abs(((h - p + 540) % 360) - 180) >= 60)) hues.push(h % 360);
+        }
         ['--accent', '--accent2', '--accent3'].forEach((name, i) => {
           document.documentElement.style.setProperty(name, `hsl(${(hues[i] + 360) % 360} ${grey ? 12 : 72}% 60%)`);
         });

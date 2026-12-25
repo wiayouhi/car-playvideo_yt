@@ -1,5 +1,7 @@
 'use client';
 
+import { FeedList } from '@/components/FeedList';
+import './room-theme.css';
 import { CoverTheme, DockOnScroll } from '@/components/CoverFx';
 import { QuickPicks } from '@/components/QuickPicks';
 import { StandbyHero } from '@/components/StandbyHero';
@@ -727,124 +729,13 @@ export default function QueueRoomPage() {
             </div>
 
             {feedLoading && !searchQuery.trim() ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(165px, 1fr))', gap: '12px' }}>
-                {Array.from({ length: 12 }).map((_, i) => (
-                  <div key={i} className="skeleton" style={{ height: '190px', borderRadius: '16px' }} />
-                ))}
+              <div className="fd-grid">
+                {Array.from({ length: 12 }).map((_, i) => <div key={i} className="skeleton fd-skel" />)}
               </div>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div>
                 {!displayedGrid.length && <p style={{ opacity: 0.7 }}>ยังไม่มีเพลงในหมวดนี้ เพลงที่คุณเพิ่มเข้าคิวจะถูกจำไว้ในเครื่องนี้</p>}
-                {/* Spotlight Featured Card (top track) */}
-                {displayedGrid[0] && (
-                  <div
-                    className="glass glass-hover"
-                    onClick={(e) => { if (!(e.target as HTMLElement).closest('button')) addToQueue(displayedGrid[0]); }}
-                    style={{
-                      cursor: 'pointer',
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                      overflow: 'hidden',
-                      borderRadius: '22px',
-                    }}
-                  >
-                    <div style={{ position: 'relative', minHeight: '170px', background: '#111' }}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img loading="lazy" decoding="async" src={displayedGrid[0].thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-                      {displayedGrid[0].duration && (
-                        <span style={{ position: 'absolute', bottom: '10px', right: '10px', padding: '3px 8px', borderRadius: '6px', background: 'rgba(0,0,0,0.75)', fontSize: '11.5px', fontWeight: 600 }}>
-                          {displayedGrid[0].duration}
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: '8px' }}>
-                      <span className="pill-badge pill-red" style={{ alignSelf: 'flex-start' }}>แนะนำเด่น</span>
-                      <div style={{ fontSize: '18px', fontWeight: 700, lineHeight: 1.3 }}>{displayedGrid[0].title}</div>
-                      <div style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>{displayedGrid[0].channelTitle}</div>
-                      <div style={{ marginTop: '6px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                        <button type="button" className="btn btn-white btn-sm" onClick={() => addToQueue(displayedGrid[0])}>
-                          {addedIds[displayedGrid[0].videoId] ? <Check size={15} /> : <Plus size={15} />}
-                          {addedIds[displayedGrid[0].videoId] ? 'เพิ่มเข้าคิวแล้ว' : 'เพิ่มเข้าคิวทันที'}
-                        </button>
-                        {!memberLockedByBreak && (
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => addToQueue(displayedGrid[0], 'next')}>
-                            <SkipForward size={15} /> ขอเล่นถัดไป
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Horizontal Quick Picks Carousel */}
-                {displayedGrid.length > 1 && (
-                  <div>
-                    <div style={{ fontSize: '14.5px', fontWeight: 700, marginBottom: '10px', color: 'rgba(255,255,255,0.88)' }}>หยิบฟังเร็วๆ</div>
-                    <div style={{ display: 'flex', gap: '12px', overflowX: 'auto', paddingBottom: '8px' }}>
-                      {displayedGrid.slice(1, 9).map((item) => {
-                        const added = Boolean(addedIds[item.videoId]);
-                        return (
-                          <button
-                            key={item.videoId}
-                            type="button"
-                            className="glass glass-hover"
-                            style={{ width: '160px', flexShrink: 0, overflow: 'hidden', padding: 0, textAlign: 'left', color: '#fff', cursor: 'pointer', display: 'flex', flexDirection: 'column', borderRadius: '14px' }}
-                            onClick={() => addToQueue(item)}
-                          >
-                            <div style={{ position: 'relative', aspectRatio: '16/10', width: '100%', background: '#111' }}>
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img loading="lazy" decoding="async" src={item.thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                              <div style={{ position: 'absolute', bottom: '6px', right: '6px', width: '28px', height: '28px', borderRadius: '50%', background: added ? '#30d158' : 'rgba(0,0,0,0.72)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                {added ? <Check size={14} /> : <Plus size={15} />}
-                              </div>
-                            </div>
-                            <div style={{ padding: '9px 10px' }}>
-                              <div style={{ fontSize: '12.5px', fontWeight: 600, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.title}</div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Full Varied Feed Grid (longer!) */}
-                {displayedGrid.length > 9 && (
-                  <div>
-                    <div style={{ fontSize: '14.5px', fontWeight: 700, marginBottom: '10px', color: 'rgba(255,255,255,0.88)' }}>เลือกเพิ่มอีกเพียบ</div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' }}>
-                      {displayedGrid.slice(9).map((item) => {
-                        const added = Boolean(addedIds[item.videoId]);
-                        return (
-                          <div key={item.videoId} className="glass glass-hover" onClick={(e) => { if (!(e.target as HTMLElement).closest('button')) addToQueue(item); }} style={{ cursor: 'pointer', overflow: 'hidden', borderRadius: '16px', display: 'flex', flexDirection: 'column' }}>
-                            <div style={{ position: 'relative', aspectRatio: '16/9', background: '#111' }}>
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img loading="lazy" decoding="async" src={item.thumbnail} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                              {item.duration && (
-                                <span style={{ position: 'absolute', bottom: '6px', right: '6px', padding: '2px 6px', borderRadius: '5px', background: 'rgba(0,0,0,0.78)', fontSize: '10.5px', fontWeight: 600 }}>
-                                  {item.duration}
-                                </span>
-                              )}
-                            </div>
-                            <div style={{ padding: '12px', display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
-                              <div style={{ fontSize: '13px', fontWeight: 600, lineHeight: 1.35, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{item.title}</div>
-                              <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', marginTop: 'auto' }}>{item.channelTitle}</div>
-                              <button type="button" className={`btn btn-sm ${added ? 'btn-white' : 'btn-secondary'}`} style={{ width: '100%', marginTop: '4px' }} onClick={() => addToQueue(item)}>
-                                {added ? <Check size={14} /> : <Plus size={14} />}
-                                {added ? 'เพิ่มแล้ว' : 'เพิ่มเข้าคิว'}
-                              </button>
-                              {!memberLockedByBreak && (
-                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => addToQueue(item, 'next')}>
-                                  <SkipForward size={14} /> ขอเล่นถัดไป
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                <FeedList items={displayedGrid} added={addedIds} onAdd={addToQueue} onNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} />
                 <LoadMore onMore={moreFeed} />
               </div>
             )}
@@ -1216,30 +1107,22 @@ export default function QueueRoomPage() {
             transform: 'translateX(-50%)',
             width: 'min(94vw, 560px)',
             zIndex: searchOpen ? 101 : 68,
-            borderRadius: '18px',
-            background: 'rgba(16, 17, 26, 0.88)',
-            border: '1px solid rgba(255,255,255,0.16)',
-            backdropFilter: 'blur(14px)',
-            padding: '8px 12px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            cursor: 'pointer',
-            boxShadow: '0 10px 30px rgba(0,0,0,0.45)',
           }}
           onClick={() => { setSearchOpen(false); goTab(() => setActiveTab('now')); }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img loading="lazy" decoding="async" src={currentTrack.thumbnail} alt="" style={{ width: '40px', height: '40px', borderRadius: '8px', objectFit: 'cover', flexShrink: 0 }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: '13px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentTrack.title}</div>
-            <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>ขอโดย {currentTrack.addedBy}</div>
+          <span className="mp-art">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={currentTrack.thumbnail} alt="" decoding="async" />
+          </span>
+          <div className="mp-text">
+            <div className="mp-title">{currentTrack.title}</div>
+            <div className="mp-by">ขอโดย {currentTrack.addedBy}</div>
           </div>
-          <button type="button" className="btn-icon" aria-label="คิวเพลง" style={{ width: '34px', height: '34px' }} onClick={(e) => { e.stopPropagation(); setSearchOpen(false); setActiveTab('queue'); }}><ListMusic size={17} /></button>
-          <button type="button" className="btn-icon" style={{ width: '34px', height: '34px', fontSize: '16px' }} onClick={(e) => { e.stopPropagation(); sendReaction('❤️'); }}>❤️</button>
+          <button type="button" className="mp-queue" aria-label="คิวเพลง" onClick={(e) => { e.stopPropagation(); setSearchOpen(false); setActiveTab('queue'); }}><ListMusic size={18} /></button>
+          <button type="button" className="mp-love" aria-label="ส่งหัวใจ" onClick={(e) => { e.stopPropagation(); sendReaction('❤️'); }}>❤️</button>
           {!memberLockedByBreak && (
-            <button type="button" className="btn-icon" style={{ width: '34px', height: '34px' }} onClick={(e) => { e.stopPropagation(); skipCurrent(); }}>
-              <SkipForward size={17} />
+            <button type="button" className="mp-skip" aria-label="ข้ามเพลง" onClick={(e) => { e.stopPropagation(); skipCurrent(); }}>
+              <SkipForward size={18} />
             </button>
           )}
         </div>
