@@ -1,33 +1,31 @@
 'use client';
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Crown, Flame, Heart, HeartCrack, Laugh, Music, PartyPopper, Rocket, Sparkles, Star, ThumbsUp, Zap } from 'lucide-react';
 import s from './Reactions.module.css';
 
 // id ต้องไม่เกิน 8 ตัวอักษร เพราะ server ตัดข้อความที่ 8
 const LIST = [
-  { id: 'heart', label: 'หัวใจ', Icon: Heart, color: '#ff4d6d' },
-  { id: 'fire', label: 'ไฟลุก', Icon: Flame, color: '#ff8a3d' },
-  { id: 'like', label: 'ถูกใจ', Icon: ThumbsUp, color: '#4da3ff' },
-  { id: 'party', label: 'ปาร์ตี้', Icon: PartyPopper, color: '#c77dff' },
-  { id: 'music', label: 'เพลงเพราะ', Icon: Music, color: '#3ddc97' },
-  { id: 'star', label: 'ดาว', Icon: Star, color: '#ffd23f' },
-  { id: 'laugh', label: 'ขำ', Icon: Laugh, color: '#ffb703' },
-  { id: 'zap', label: 'มันส์', Icon: Zap, color: '#f9f871' },
-  { id: 'sparkle', label: 'ว้าว', Icon: Sparkles, color: '#7ae7ff' },
-  { id: 'rocket', label: 'สุดยอด', Icon: Rocket, color: '#ff6fb5' },
-  { id: 'crown', label: 'ตัวแม่', Icon: Crown, color: '#f4c04e' },
-  { id: 'sad', label: 'เศร้า', Icon: HeartCrack, color: '#9db4ff' },
+  { id: 'heart', char: '❤️', label: 'หัวใจ', color: '#ff4d6d' },
+  { id: 'fire', char: '🔥', label: 'ไฟลุก', color: '#ff8a3d' },
+  { id: 'like', char: '👍', label: 'ถูกใจ', color: '#4da3ff' },
+  { id: 'party', char: '🥳', label: 'ปาร์ตี้', color: '#c77dff' },
+  { id: 'music', char: '🎶', label: 'เพลงเพราะ', color: '#3ddc97' },
+  { id: 'star', char: '🌟', label: 'ดาว', color: '#ffd23f' },
+  { id: 'laugh', char: '😂', label: 'ขำ', color: '#ffb703' },
+  { id: 'zap', char: '⚡', label: 'มันส์', color: '#f9f871' },
+  { id: 'sparkle', char: '🤩', label: 'ว้าว', color: '#7ae7ff' },
+  { id: 'rocket', char: '🚀', label: 'สุดยอด', color: '#ff6fb5' },
+  { id: 'crown', char: '👑', label: 'ตัวแม่', color: '#f4c04e' },
+  { id: 'sad', char: '🥹', label: 'เศร้า', color: '#9db4ff' },
 ];
 const find = (id: string) => LIST.find((r) => r.id === id) || LIST[0];
 export const reactionLabel = (id: string) => find(id).label;
 
 export function ReactionIcon({ id, size }: { id: string; size: number }) {
-  const { Icon, color } = find(id);
-  return <Icon size={size} color={color} fill={color} fillOpacity={0.3} />;
+  return <span style={{ fontSize: size, lineHeight: 1 }}>{find(id).char}</span>;
 }
 
-export function ReactionButton({ onSend }: { onSend: (id: string) => void }) {
+export function ReactionButton({ onSend }: { onSend: (id: string, text?: string) => void }) {
   const [bottom, setBottom] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const held = useRef(false);
@@ -40,9 +38,12 @@ export function ReactionButton({ onSend }: { onSend: (id: string) => void }) {
     onSend(id);
   }; // กันการปล่อยนิ้วหลังกดค้างไปปิดเมนูทันที
 
+  const [text, setText] = useState('');
+  const say = () => { const t = text.trim(); if (!t) return; onSend('heart', t); setText(''); close(); };
   const cancel = () => clearTimeout(timer.current);
   const open = (el: HTMLElement) => {
     cancel();
+    window.getSelection()?.removeAllRanges();
     held.current = true;
     armed.current = false;
     setBottom(window.innerHeight - el.getBoundingClientRect().top + 14);
@@ -84,6 +85,10 @@ export function ReactionButton({ onSend }: { onSend: (id: string) => void }) {
                 <small>{label}</small>
               </button>
             ))}
+            <form onSubmit={(e) => { e.preventDefault(); say(); }}>
+              <input value={text} onChange={(e) => setText(e.target.value)} maxLength={60} placeholder="พิมพ์ข้อความขึ้นจอ" aria-label="ข้อความ" />
+              <button type="submit">ส่ง</button>
+            </form>
           </div>
         </div>,
         document.body,

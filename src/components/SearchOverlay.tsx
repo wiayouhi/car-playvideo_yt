@@ -113,9 +113,30 @@ function By({ m, a }: { m: MItem; a: Actions }) {
   return <small>{m.by!.split(/\s*(?:,|&| และ | feat\.? | ft\.? )\s*/).filter(Boolean).map((name, i) => <button type="button" key={name} className="sv-by" onClick={(e) => { e.stopPropagation(); a.artist({ ...m, by: name, byId: name === m.by ? m.byId : undefined }); }}>{i > 0 && ', '}{name}</button>)}{rest && ` • ${rest}`}</small>;
 }
 
-function Big({ m, a, label }: { m: MItem; a: Actions; label: string }) {
+function Big({ m, a, label, preview }: { m: MItem; a: Actions; label: string; preview?: boolean }) {
   const go = () => (m.videoId ? a.add(m) : a.open(m));
+  const [mv, setMv] = useState<{ key: string; id: string } | null>(null);
+  const key = m.artist ? `${m.title} official MV` : `${m.title} ${m.by || ''} official MV`;
+  const [closed, setClosed] = useState('');
+  useEffect(() => {
+    const stop = () => setClosed(key);
+    window.addEventListener('mv-stop', stop);
+    return () => window.removeEventListener('mv-stop', stop);
+  }, [key]);
+  useEffect(() => {
+    if (!preview) return;
+    let live = true;
+    legacy(key).then((list) => {
+      const name = m.title.toLowerCase().split(/[([]/)[0].trim();
+      const same = list.filter((v) => v.videoId && v.title.toLowerCase().includes(name));
+      const hit = same.find((v) => /\bmv\b|official (music )?video|music video/i.test(v.title)) || same[0];
+      if (live && hit?.videoId) setMv({ key, id: hit.videoId });
+    }, () => {});
+    return () => { live = false; };
+  }, [key, m.title, preview]);
   return (
+    <>
+    {preview && closed !== key && mv?.key === key && <iframe className="sv-mv" title="MV" src={`https://www.youtube.com/embed/${mv.id}?autoplay=1&mute=1&playsinline=1&rel=0`} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />}
     <section className={`sv-big ${m.artist ? 'artist' : ''}`} onClick={go}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={m.thumbnail} alt="" />
@@ -129,6 +150,7 @@ function Big({ m, a, label }: { m: MItem; a: Actions; label: string }) {
         </span>
       </div>
     </section>
+    </>
   );
 }
 
@@ -227,7 +249,7 @@ function Results({ q, tab, a, limit }: { q: string; tab: string; a: Actions; lim
   if (limit) return <Sections page={{ sections: data.sections.map((x) => ({ title: tab === 'featured' ? 'เพลย์ลิสต์แนวนี้' : 'เพลงแนวนี้', items: x.items.slice(0, limit) })) }} a={a} grid={false} />;
   return (
     <div className={data.top && data.sections.length ? 'sv-all' : ''}>
-      {data.top && <Big m={data.top} a={a} label="ผลลัพธ์ที่ตรงที่สุด" />}
+      {data.top && <div className="sv-hit"><Big m={data.top} a={a} label="ผลลัพธ์ที่ตรงที่สุด" preview /></div>}
       {(!data.top || data.sections.length > 0) && <div className="sv-col"><Sections page={data} a={a} grid={tab !== 'all'} /></div>}
     </div>
   );
@@ -268,7 +290,8 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
   };
   const track = (m: MItem) => ({ videoId: m.videoId!, title: m.title, thumbnail: m.thumbnail || stack.at(-1)?.thumbnail || '', channelTitle: m.sub.split(' • ').find((p) => !['เพลง', 'วิดีโอ'].includes(p)) || stack.at(-1)?.title || '', duration: m.duration }) as T;
   const openArtist = (m: MItem) => setStack((s) => [...s, artistTarget(m.by!, m.byId, m.thumbnail)]);
-  const a: Actions = { added, nextLabel, artist: openArtist, open: (m) => setStack((s) => [...s, m]), add: (m) => onAdd(track(m)), next: onRequestNext && ((m) => onRequestNext(track(m))) };
+  const stopMv = () => window.dispatchEvent(new Event('mv-stop')); // เลือกอะไรก็ตาม ให้ MV ปิดทันที
+  const a: Actions = { added, nextLabel, artist: (m) => { stopMv(); openArtist(m); }, open: (m) => { stopMv(); setStack((s) => [...s, m]); }, add: (m) => { stopMv(); onAdd(track(m)); }, next: onRequestNext && ((m) => { stopMv(); onRequestNext(track(m)); }) };
   const typing = !!q.trim() && q !== sent;
   const query = typing ? live : sent;
   const searching = !!q.trim();

@@ -111,6 +111,7 @@ interface ScreenNotif {
 interface FloatingReaction {
   id: string;
   emoji: string;
+  text?: string;
   sender: string;
   color: string;
   x: number;
@@ -518,7 +519,7 @@ export default function MonitorDisplayPage() {
 
       socket.on('reaction', (r: FloatingReaction) => {
         setReactions((prev) => [...prev.slice(-18), r]);
-        setTimeout(() => setReactions((prev) => prev.filter((item) => item.id !== r.id)), 3600);
+        setTimeout(() => setReactions((prev) => prev.filter((item) => item.id !== r.id)), r.text ? 7000 : 3600);
       });
 
       socket.on('room-deleted', () => router.push('/'));
@@ -671,7 +672,13 @@ export default function MonitorDisplayPage() {
 
           {/* Floating Emoji Reactions */}
           <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 60 }}>
-            {reactions.map((r) => (
+            {reactions.filter((r) => r.text).slice(-3).map((r, i) => (
+              <div key={r.id} className="say" style={{ bottom: `${18 + i * 17}%`, borderColor: r.color }}>
+                <small style={{ color: r.color }}>{r.sender}</small>
+                <p>{r.text}</p>
+              </div>
+            ))}
+            {reactions.filter((r) => !r.text).map((r) => (
               <div key={r.id} style={{ position: 'absolute', bottom: '56px', left: `${r.x}%`, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', animation: 'reactionFloat 3.4s cubic-bezier(0.22, 1, 0.36, 1) forwards' }}>
                 <ReactionIcon id={r.emoji} size={46} />
                 <span style={{ padding: '2px 9px', borderRadius: '999px', background: 'rgba(0,0,0,0.82)', border: `1px solid ${r.color}`, fontSize: '12px', fontWeight: 700, whiteSpace: 'nowrap' }}>{r.sender}</span>

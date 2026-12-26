@@ -96,9 +96,10 @@
   .so.sv .sv-tabs button:hover { background: #ffffff1a !important; }
   .so.sv .sv-tabs button.on { background: #fff !important; color: #111 !important; }
   .sv-all { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 32px; align-items: start; }
-  .sv-all > .sv-big { position: sticky; top: 92px; flex-direction: column; align-items: stretch; margin: 22px 0 0; padding: 24px; }
-  .sv-all > .sv-big img { width: 100%; }
-  .sv-all > .sv-big > div { flex: none; }
+  .sv-all > .sv-hit { position: sticky; top: 92px; }
+  .sv-all .sv-big { flex-direction: column; align-items: stretch; margin: 22px 0 0; padding: 24px; }
+  .sv-all .sv-big img { width: 100%; }
+  .sv-all .sv-big > div { flex: none; }
   .so.sv .sv-row { background: transparent !important; border-color: transparent !important; padding: 8px 12px; margin: 2px 0; }
   .so.sv .sv-row:hover { background: #ffffff14 !important; }
   .sv .sv-rail, .sv .sv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 16px; overflow: visible; }
@@ -125,3 +126,6 @@
 .sv-detail section:nth-of-type(n+3) { animation-delay: .16s; }
 @keyframes slide-in { from { opacity: 0; translate: 40px 0; } }
 .so .sv .sv-acts .sv-next, .so.sv .sv-acts .sv-next { display: flex; width: auto; gap: 5px; padding: 0 12px; border-radius: 99px; font-size: 12px; white-space: nowrap; }
+
+.sv-hit { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.sv-mv { width: 100%; aspect-ratio: 16/9; border: 0; border-radius: 18px; background: #000; }

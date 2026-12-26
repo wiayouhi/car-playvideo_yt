@@ -20,6 +20,7 @@ import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
 import QueueList from '@/components/QueueList';
 import VotePrompt from '@/components/VotePrompt';
+import AdminAsk from '@/components/AdminAsk';
 import VoteSettingsCard from '@/components/VoteSettingsCard';
 import QueueTools from '@/components/QueueTools';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from '@/components/SongRequests';
@@ -433,6 +434,11 @@ export default function QueueRoomPage() {
         alert(d?.message || 'คุณถูกเชิญออกจากห้อง');
         router.push('/');
       });
+      socket.off('admin-approved');
+      socket.on('admin-approved', (d: { action: string; title: string; by: string[] }) => {
+        const what = d.action === 'skip' ? 'ข้ามเพลง' : 'แซงคิว';
+        showToast(d.by.includes(nickname) ? `แอดมินอนุมัติคำขอ${what}ของคุณแล้ว: ${d.title}` : `แอดมินอนุมัติให้${what}: ${d.title}`, 'success');
+      });
       socket.on('toast-notify', (d: { title: string; subtitle?: string }) => {
         showToast(d.subtitle ? `${d.title}: ${d.subtitle}` : d.title, 'info');
       });
@@ -473,8 +479,8 @@ export default function QueueRoomPage() {
   );
 
   const sendReaction = useCallback(
-    (emoji: string) => {
-      getSocket().emit('reaction', { roomId, emoji, sender: nickname, color: avatarColor });
+    (emoji: string, text?: string) => {
+      getSocket().emit('reaction', { roomId, emoji, text, sender: nickname, color: avatarColor });
     },
     [roomId, nickname, avatarColor]
   );
@@ -1221,7 +1227,11 @@ export default function QueueRoomPage() {
         />
       )}
       <div className="vp-stack">
-      <VotePrompt
+      {canControl && skipVotes.length > 0 && <AdminAsk head="คำขอข้ามเพลง" title={currentTrack?.title} who={skipVotes.join(', ')}
+        onYes={() => getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id })}
+        onNo={() => getSocket().emit('clear-votes', { roomId, hostSecret })} />}
+      {!canControl && room?.voteEnabled === false && hasVoted && <AdminAsk head="ส่งคำขอข้ามแล้ว รอแอดมินอนุมัติ" title={currentTrack?.title} />}
+      {!canControl && room?.voteEnabled !== false && <VotePrompt
         names={skipVotes}
         count={skipVoteCount}
         need={skipThreshold}
@@ -1229,22 +1239,21 @@ export default function QueueRoomPage() {
         title={currentTrack?.title}
         voted={hasVoted}
         onVote={canControl ? undefined : () => getSocket().emit('vote-skip', { roomId, voter: nickname, itemId: currentTrack?.id })}
-        onApprove={canControl ? () => getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id }) : undefined}
-        onReject={canControl ? () => getSocket().emit('clear-votes', { roomId, hostSecret }) : undefined}
-      />
+      />}
       {(() => {
         const list = (room?.pendingRequests || []).filter((r) => r.position !== 'end');
         const r = list[0];
         if (!r) return null;
         const votes = [...new Set(r.votes || [])].filter((id) => requestVoting.memberIds.includes(id));
+        const head = r.action === 'jump' ? 'ข้ามไปเพลงนี้' : 'แซงคิว';
+        if (canControl) return <AdminAsk head={`คำขอ${head}`} title={r.title} who={r.addedBy} onYes={() => decideRequest(r.id, true)} onNo={() => decideRequest(r.id, false)} />;
+        if (!requestVoting.enabled) return r.addedBy === nickname ? <AdminAsk head={`ส่งคำขอ${head}แล้ว รอแอดมินอนุมัติ`} title={r.title} /> : null;
         return <VotePrompt
           heading={r.action === 'jump' ? 'โหวตข้ามไปเพลงนี้' : 'โหวตแซงคิว'}
           names={[r.addedBy]} count={votes.length} need={requestVoting.threshold}
           startedAt={(r as { addedAt?: string }).addedAt}
           title={list.length > 1 ? `${r.title} (รออีก ${list.length - 1} คำขอ)` : r.title}
           onVote={!canControl && requestVoting.enabled && !votes.includes(mySocketId) ? () => requestVoting.onVote(r.id) : undefined}
-          onApprove={canControl ? () => decideRequest(r.id, true) : undefined}
-          onReject={canControl ? () => decideRequest(r.id, false) : undefined}
         />;
       })()}
       </div>

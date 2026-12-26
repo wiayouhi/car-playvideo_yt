@@ -792,7 +792,7 @@ export default async function SocketHandler(
         if (approved) {
           if (!await applySongRequest(room.roomId, requestId)) {
             socket.emit('error', { message: 'คำขอเปลี่ยนไปหรือหมดอายุแล้ว' });
-          }
+          } else io.to(room.roomId).emit('admin-approved', { action: request.action === 'jump' ? 'skip' : 'next', title: request.title, by: [request.addedBy] });
           return;
         }
         const updated = await Room.findOneAndUpdate(
@@ -1263,7 +1263,10 @@ export default async function SocketHandler(
           socket.emit('error', { message: 'เพลงเปลี่ยนไปแล้ว กรุณาลองอีกครั้ง' });
           return;
         }
+        const asked = [...(room.skipVotes || [])];
+        const title = room.queue[room.currentIndex]?.title || '';
         await advanceToNextTrack(room, 'skip');
+        if (asked.length) io.to(room.roomId).emit('admin-approved', { action: 'skip', title, by: asked });
       } catch (err) {
         console.error('skip-track error:', err);
       }
@@ -1291,11 +1294,12 @@ export default async function SocketHandler(
     });
 
     // Reactions
-    socket.on('reaction', ({ roomId, emoji, sender, color }) => {
+    socket.on('reaction', ({ roomId, emoji, sender, color, text }) => {
       if (!roomId || !emoji) return;
       io.to(String(roomId).trim().toUpperCase()).emit('reaction', {
         id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         emoji: String(emoji).slice(0, 8),
+        text: typeof text === 'string' ? text.trim().slice(0, 60) : '',
         sender: String(sender || 'ผู้ฟัง').slice(0, 24),
         color: color || '#ff0033',
         x: Math.floor(10 + Math.random() * 78),

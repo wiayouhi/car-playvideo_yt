@@ -584,6 +584,7 @@ export default function NowPlaying({
       lastTrackKeyRef.current !== trackKey ||
       lastScrollFocusRef.current === -2;
     const targetChanged = lastScrollFocusRef.current !== targetIndex;
+    if (tools) return; // ระหว่างปรับซิงค์ให้เลื่อนเองได้ ไม่ดึงตามเพลง
     lastViewRef.current = view;
     lastTrackKeyRef.current = trackKey;
     lastScrollFocusRef.current = targetIndex;
@@ -689,7 +690,7 @@ export default function NowPlaying({
       container.removeEventListener('touchstart', stopUser);
       container.removeEventListener('wheel', stopUser);
     };
-  }, [focus, current, view, hasSyncClock, lines, reading, trackKey]);
+  }, [focus, current, view, hasSyncClock, lines, reading, trackKey, tools]);
 
   const plainText = lyr?.plain || lines.map((l) => [l.main, l.back && `(${l.back})`].filter(Boolean).join(' ')).join('\n');
 

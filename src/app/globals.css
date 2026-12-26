@@ -2719,3 +2719,18 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
 /* การ์ดโหวตหลายใบเรียงกัน */
 .vp-stack { position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 0; right: 0; z-index: 8500; display: flex; flex-direction: column; align-items: center; gap: 10px; max-height: 80vh; overflow-y: auto; pointer-events: none; }
 .vp-stack .vp { position: static; flex: none; margin: 0; pointer-events: auto; }
+
+/* เอฟเฟกต์เนื้อเพลงแบบสะอาด: ไม่มีเงาซ้อน/ฝุ่น เหลือแสงขาวนุ่มชั้นเดียว */
+.np .np-word[data-echo]::before, .np .np-word[data-echo]::after, .np .np-word.is-echoing::before, .np .np-word.is-echoing::after,
+.np .np-back.is-echo .np-word::before, .np .np-back.is-echo .np-word::after, .np .np-word-fx::before { display: none !important; }
+.np .np-line .np-word.is-glow { animation: none !important; filter: none !important; text-shadow: 0 0 12px rgba(255,255,255,.35) !important; }
+
+.say { position: absolute; left: 4%; max-width: 70%; padding: 14px 26px; border-left: 6px solid; border-radius: 6px 26px 26px 6px; background: rgba(8,8,12,.82); color: #fff; overflow: hidden; animation: sayIn .8s cubic-bezier(.16,1,.3,1) both, sayOut .5s 6.4s ease-in forwards; }
+.say small { font-size: 15px; font-weight: 700; }
+.say p { margin: 0; font-size: clamp(22px, 3.4vw, 46px); font-weight: 800; overflow-wrap: anywhere; animation: sayText .7s .25s cubic-bezier(.16,1,.3,1) both; }
+.say::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, #ffffff59 50%, transparent 60%); translate: -100% 0; animation: shine 1s .5s ease-out forwards; }
+@keyframes sayIn { from { opacity: 0; transform: translateX(-120%) skewX(-18deg); clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes sayText { from { opacity: 0; transform: translateY(100%); filter: blur(8px); } }
+@keyframes shine { to { translate: 100% 0; } }
+@keyframes sayOut { to { opacity: 0; transform: translateX(-40px) scale(.94); } }
+@media (prefers-reduced-motion: reduce) { .say p, .say::after { animation: none; } }
