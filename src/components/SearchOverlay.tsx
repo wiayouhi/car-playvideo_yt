@@ -6,7 +6,7 @@ import type { MItem, Page } from '@/lib/ytmusic';
 import './search-music.css';
 
 type Item = { videoId: string; title: string; thumbnail: string; channelTitle: string; duration?: string };
-const TABS = [['all', 'ทั้งหมด'], ['songs', 'เพลง'], ['videos', 'วิดีโอ'], ['albums', 'อัลบั้ม'], ['artists', 'ศิลปิน'], ['featured', 'เพลย์ลิสต์แนะนำ'], ['community', 'เพลย์ลิสต์ชุมชน']] as const;
+const TABS = [['all', 'ทั้งหมด'], ['songs', 'เพลง'], ['mv', 'MV'], ['videos', 'วิดีโอ'], ['albums', 'อัลบั้ม'], ['artists', 'ศิลปิน'], ['featured', 'เพลย์ลิสต์แนะนำ'], ['community', 'เพลย์ลิสต์ชุมชน']] as const;
 const GENRES = ['เพลงไทยป๊อป', 'ลูกทุ่ง', 'เพลงร็อกไทย', 'ฮิปฮอปไทย', 'T-Pop', 'K-Pop', 'อินดี้ไทย', 'Lo-fi', 'EDM', 'เพลงสากลฮิต'];
 
 const cache = new Map<string, Promise<unknown>>();
@@ -22,7 +22,7 @@ function get<T>(url: string): Promise<T> {
   }
   return hit as Promise<T>;
 }
-const find = (q: string, tab: string) => get<{ items: MItem[] }>(`/api/youtube/music?tab=${tab}&q=${encodeURIComponent(q)}`).then((d) => d.items);
+const find = (q: string, tab: string) => get<{ items: MItem[] }>(`/api/youtube/music?tab=${tab === 'mv' ? 'videos' : tab}&q=${encodeURIComponent(tab === 'mv' ? `${q} official music video` : q)}`).then((d) => d.items);
 const legacy = (q: string) => get<{ results: Item[] }>(`/api/youtube/search?limit=30&q=${encodeURIComponent(q)}`)
   .then((d) => d.results.map((v): MItem => ({ ...v, by: cleanName(v.channelTitle), sub: cleanName(v.channelTitle) })));
 const cleanName = (n = '') => n.replace(/\s*-\s*Topic$|VEVO$|\s+official.*$/i, '').trim() || n;
@@ -126,20 +126,22 @@ function Big({ m, a, label, preview }: { m: MItem; a: Actions; label: string; pr
   useEffect(() => {
     if (!preview) return;
     let live = true;
-    legacy(key).then((list) => {
-      const name = m.title.toLowerCase().split(/[([]/)[0].trim();
-      const same = list.filter((v) => v.videoId && v.title.toLowerCase().includes(name));
-      const hit = same.find((v) => /\bmv\b|official (music )?video|music video/i.test(v.title)) || same[0];
-      if (live && hit?.videoId) setMv({ key, id: hit.videoId });
-    }, () => {});
+    const name = m.artist ? '' : m.title.toLowerCase().split(/[([]/)[0].trim();
+    const singer = (m.artist ? m.title : m.by || m.sub.split(' • ')[0] || '').toLowerCase().split(/,|&/)[0].trim();
+    const match = (list: MItem[]) => list.find((v) => v.videoId && v.title.toLowerCase().includes(name)
+      && `${v.title} ${v.sub || ''} ${v.by || ''}`.toLowerCase().includes(singer));
+    // หาในหมวดวิดีโอของ YouTube Music ก่อน ไม่เจอค่อยค้น YouTube ทั่วไป
+    find(key, 'videos').then(match, () => undefined)
+      .then(async (hit) => hit || match(await legacy(key)))
+      .then((hit) => { if (live && hit?.videoId) setMv({ key, id: hit.videoId }); }, () => {});
     return () => { live = false; };
-  }, [key, m.title, preview]);
+  }, [key, m.title, m.artist, m.by, m.sub, preview]);
   return (
-    <>
-    {preview && closed !== key && mv?.key === key && <iframe className="sv-mv" title="MV" src={`https://www.youtube.com/embed/${mv.id}?autoplay=1&mute=1&playsinline=1&rel=0`} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />}
     <section className={`sv-big ${m.artist ? 'artist' : ''}`} onClick={go}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={m.thumbnail} alt="" />
+      {preview && closed !== key && mv?.key === key
+        ? <iframe className="sv-mv" title="MV" src={`https://www.youtube.com/embed/${mv.id}?autoplay=1&mute=1&playsinline=1&rel=0`} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
+        : <img src={m.thumbnail} alt="" />}
       <div>
         <em>{label}</em>
         <h3>{m.title}</h3>
@@ -150,7 +152,6 @@ function Big({ m, a, label, preview }: { m: MItem; a: Actions; label: string; pr
         </span>
       </div>
     </section>
-    </>
   );
 }
 

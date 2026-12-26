@@ -2720,10 +2720,23 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
 .vp-stack { position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 0; right: 0; z-index: 8500; display: flex; flex-direction: column; align-items: center; gap: 10px; max-height: 80vh; overflow-y: auto; pointer-events: none; }
 .vp-stack .vp { position: static; flex: none; margin: 0; pointer-events: auto; }
 
-/* เอฟเฟกต์เนื้อเพลงแบบสะอาด: ไม่มีเงาซ้อน/ฝุ่น เหลือแสงขาวนุ่มชั้นเดียว */
-.np .np-word[data-echo]::before, .np .np-word[data-echo]::after, .np .np-word.is-echoing::before, .np .np-word.is-echoing::after,
-.np .np-back.is-echo .np-word::before, .np .np-back.is-echo .np-word::after, .np .np-word-fx::before { display: none !important; }
-.np .np-line .np-word.is-glow { animation: none !important; filter: none !important; text-shadow: 0 0 12px rgba(255,255,255,.35) !important; }
+/* ออร่าแสงสะท้อนสีขาวบนตัวอักษร ไม่ใช้สีจากปก */
+.np .np-word[data-echo]::before, .np .np-word[data-echo]::after, .np .np-back.is-echo .np-word::before, .np .np-back.is-echo .np-word::after,
+.np .np-word-fx::before { display: none !important; }
+.np-lyrics.np-lyrics:not(.is-unsynced) .np-line.is-active .np-main .np-word.is-glow,
+.np-lyrics.np-lyrics:not(.is-unsynced) .np-line .np-back.is-in .np-word.is-glow {
+  --lit: #c9d1de;
+  filter: drop-shadow(0 0 calc(var(--glow, .5) * 3px) #fff) drop-shadow(0 0 calc(var(--glow, .5) * 12px) rgba(255,255,255,.5));
+}
+/* ช่วง reverb: แสงวาบกระจายออก และมีเงาสะท้อนใต้ตัวอักษร */
+.np-lyrics.np-lyrics .np-line.is-active .np-main .np-word.is-echoing,
+.np-lyrics.np-lyrics .np-line .np-back.is-echo.is-in .np-word.is-sung { animation: npReverb 1.1s ease-out infinite; -webkit-box-reflect: below -.35em linear-gradient(transparent 55%, rgba(255,255,255,.3)); }
+.np-lyrics.np-lyrics .np-line.is-active .np-main .np-word.is-echoing.is-glow,
+.np-lyrics.np-lyrics .np-line .np-back.is-echo.is-in .np-word.is-sung.is-glow { animation: npGlint 1.1s linear infinite, npReverb 1.1s ease-out infinite; }
+@keyframes npReverb {
+  0% { filter: brightness(1.5) drop-shadow(0 0 2px #fff) drop-shadow(0 0 6px #fff); }
+  100% { filter: brightness(1) drop-shadow(0 0 14px rgba(255,255,255,.35)) drop-shadow(0 0 30px rgba(255,255,255,0)); }
+}
 
 .say { position: absolute; left: 4%; max-width: 70%; padding: 14px 26px; border-left: 6px solid; border-radius: 6px 26px 26px 6px; background: rgba(8,8,12,.82); color: #fff; overflow: hidden; animation: sayIn .8s cubic-bezier(.16,1,.3,1) both, sayOut .5s 6.4s ease-in forwards; }
 .say small { font-size: 15px; font-weight: 700; }
