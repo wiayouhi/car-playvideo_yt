@@ -24,7 +24,21 @@ function get<T>(url: string): Promise<T> {
 }
 const find = (q: string, tab: string) => get<{ items: MItem[] }>(`/api/youtube/music?tab=${tab}&q=${encodeURIComponent(q)}`).then((d) => d.items);
 const legacy = (q: string) => get<{ results: Item[] }>(`/api/youtube/search?limit=30&q=${encodeURIComponent(q)}`)
-  .then((d) => d.results.map((v): MItem => ({ ...v, sub: v.channelTitle })));
+  .then((d) => d.results.map((v): MItem => ({ ...v, by: cleanName(v.channelTitle), sub: cleanName(v.channelTitle) })));
+const cleanName = (n = '') => n.replace(/\s*-\s*Topic$|VEVO$|\s+official.*$/i, '').trim() || n;
+const artistTarget = (name: string, browseId?: string, thumbnail = ''): MItem => ({ title: cleanName(name), browseId, thumbnail, sub: 'ศิลปิน', artist: true });
+
+// หาหน้าศิลปินจาก YouTube Music ถ้าไม่ได้ ให้รวมเพลงจากการค้นหาปกติแทน
+async function loadDetail(t: MItem): Promise<Page> {
+  const id = t.browseId || (await find(t.title, 'artists').catch(() => [] as MItem[]))[0]?.browseId;
+  if (id) {
+    try {
+      const page = await get<Page>(`/api/youtube/music?id=${id}`);
+      if (page.sections.length || !t.artist) return page;
+    } catch (e) { if (!t.artist) throw e; }
+  }
+  return { sections: [{ title: 'เพลงของ ' + t.title, items: await legacy(t.title) }] };
+}
 
 async function searchPage(q: string, tab: string): Promise<Page> {
   if (/^https?:/i.test(q)) return { sections: [{ title: 'จากลิงก์', items: await legacy(q) }] };
@@ -156,7 +170,7 @@ function Sections({ page, a, grid, fallback }: { page: Page; a: Actions; grid: b
 function Detail({ target, a, onBack }: { target: MItem; a: Actions; onBack: () => void }) {
   const [closing, setClosing] = useState(false);
   const [more, setMore] = useState(false);
-  const { data, error } = useLoad(() => get<Page>(`/api/youtube/music?id=${target.browseId}`), target.browseId!);
+  const { data, error } = useLoad(() => loadDetail(target), target.browseId || target.title);
   const h = data?.header;
   const songs = data?.sections.flatMap((x) => x.items).filter((m) => m.videoId) || [];
   const year = (m: MItem) => Number(m.sub.match(/(19|20)\d\d/)?.[0] || 0);
@@ -165,7 +179,7 @@ function Detail({ target, a, onBack }: { target: MItem; a: Actions; onBack: () =
     <div className={`so sv sv-layer ${closing ? 'bye' : ''}`}>
       <div className="so-inner">
         <button type="button" className="sv-back" aria-label="กลับ" onClick={() => { setClosing(true); setTimeout(onBack, 260); }}><ArrowLeft size={22} /></button>
-        <header className={`sv-hero ${target.artist ? 'artist' : ''}`} style={{ backgroundImage: `url("${h?.thumbnail || target.thumbnail}")` }}>
+        <header className={`sv-hero ${target.artist ? 'artist' : ''}`} style={{ backgroundImage: `url("${h?.thumbnail || target.thumbnail || songs[0]?.thumbnail || ''}")` }}>
           <div><h2>{h?.title || target.title}</h2><p>{h?.sub || target.sub}</p></div>
         </header>
         {h?.description && <p className={`sv-desc ${more ? 'open' : ''}`} onClick={() => setMore(!more)}>{h.description}</p>}
@@ -212,10 +226,10 @@ function Results({ q, tab, a, limit }: { q: string; tab: string; a: Actions; lim
   if (!data) return <Skeleton />;
   if (limit) return <Sections page={{ sections: data.sections.map((x) => ({ title: tab === 'featured' ? 'เพลย์ลิสต์แนวนี้' : 'เพลงแนวนี้', items: x.items.slice(0, limit) })) }} a={a} grid={false} />;
   return (
-    <>
+    <div className={data.top && data.sections.length ? 'sv-all' : ''}>
       {data.top && <Big m={data.top} a={a} label="ผลลัพธ์ที่ตรงที่สุด" />}
-      {(!data.top || data.sections.length > 0) && <Sections page={data} a={a} grid={tab !== 'all'} />}
-    </>
+      {(!data.top || data.sections.length > 0) && <div className="sv-col"><Sections page={data} a={a} grid={tab !== 'all'} /></div>}
+    </div>
   );
 }
 
@@ -223,7 +237,7 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
   const [q, setQ] = useState('');
   const [sent, setSent] = useState('');
   const [tab, setTab] = useState('all');
-  const [stack, setStack] = useState<MItem[]>([]);
+  const [stack, setStack] = useState<MItem[]>(() => (initialArtist ? [artistTarget(initialArtist)] : []));
   const [sug, setSug] = useState<string[]>([]);
   const [closing, setClosing] = useState(false);
   const [live, setLive] = useState('');
@@ -252,12 +266,8 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
     (document.activeElement as HTMLElement | null)?.blur();
   };
   const track = (m: MItem) => ({ videoId: m.videoId!, title: m.title, thumbnail: m.thumbnail || stack.at(-1)?.thumbnail || '', channelTitle: m.sub.split(' • ').find((p) => !['เพลง', 'วิดีโอ'].includes(p)) || stack.at(-1)?.title || '', duration: m.duration }) as T;
-  const openArtist = async (m: MItem) => {
-    const hit = m.byId ? { browseId: m.byId, title: m.by!, sub: '', thumbnail: m.thumbnail, artist: true } : (await find(m.by!, 'artists').catch(() => []))[0];
-    if (hit) setStack((s) => [...s, hit]);
-  };
+  const openArtist = (m: MItem) => setStack((s) => [...s, artistTarget(m.by!, m.byId, m.thumbnail)]);
   const a: Actions = { added, artist: openArtist, open: (m) => setStack((s) => [...s, m]), add: (m) => onAdd(track(m)), next: onRequestNext && ((m) => onRequestNext(track(m))) };
-  useEffect(() => { if (initialArtist) openArtist({ by: initialArtist, title: '', sub: '', thumbnail: '' }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const typing = !!q.trim() && q !== sent;
   const query = typing ? live : sent;
   const searching = !!q.trim();
@@ -294,14 +304,13 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
                   ))}
                 </div>
               )}
-              <h4 className="so-section-title">สำรวจแนวเพลง</h4>
               <Discover a={a} onPick={(g) => swap(() => run(g))} />
             </div>
           )}
           </div>
         </div>
       </div>
-      {stack.map((m, i) => <Detail key={`${i}-${m.browseId}`} target={m} a={a} onBack={() => setStack((s) => s.slice(0, i))} />)}
+      {stack.map((m, i) => <Detail key={`${i}-${m.browseId || m.title}`} target={m} a={a} onBack={() => (initialArtist && i === 0 ? onClose() : setStack((s) => s.slice(0, i)))} />)}
     </>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { CrossfadeMedia } from './NowPlayingCanvas';
-import { isVideoUrl, type CanvasApiResponse } from '@/lib/canvas';
+import { CrossfadeMedia, canPlayNativeHls } from './NowPlayingCanvas';
+import { isHlsUrl, isVideoUrl, type CanvasApiResponse } from '@/lib/canvas';
 import { getSocket } from '@/lib/socket';
 import { emptyLyricClock, readLyricClock, sampleLyricClock } from '@/lib/lyricClock';
 import { lyricIndexAt, parseLyrics } from '@/lib/lyrics';
@@ -48,7 +48,7 @@ export default function SidePlayer({ track, playing, onOpen, onArtist, children 
     if (!wide) return;
     const c = new AbortController();
     fetch('/api/canvas?' + new URLSearchParams({ title: track.title, artist: track.channelTitle || '', duration: track.duration || '' }), { signal: c.signal })
-      .then((r) => r.json()).then((d: CanvasApiResponse) => setCanvas(d.portraitVideoUrl || d.squareVideoUrl || d.hlsUrl || d.artworkUrl || '')).catch(() => {});
+      .then((r) => r.json()).then((d: CanvasApiResponse) => setCanvas([d.portraitVideoUrl, d.squareVideoUrl, d.hlsUrl].find((u) => u && (!isHlsUrl(u) || canPlayNativeHls())) || d.artworkUrl || '')).catch(() => {});
     return () => c.abort();
   }, [wide, track.videoId, track.title, track.channelTitle, track.duration]);
   useEffect(() => {
@@ -95,7 +95,7 @@ export default function SidePlayer({ track, playing, onOpen, onArtist, children 
       <button type="button" className="dock-art" onClick={onOpen} aria-label="เปิดหน้าเพลง"><img src={track.thumbnail} alt="" /></button>
       <div className="dock-text"><b>{track.title}</b><small>{names.join(', ')}</small></div>
       <div className="side-ctl">{children}</div>
-      <button type="button" className="dock-open" onClick={toggle}>ขยาย ‹</button>
+      <button type="button" className="dock-open" onClick={toggle}>ขยายแผง</button>
     </div>
     ) : (
     <aside className={`side ${leaving ? 'bye' : ''}`}>

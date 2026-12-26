@@ -2629,3 +2629,12 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
 .dock>:nth-child(2),.side>:nth-child(4){animation-delay:.05s}.dock>:nth-child(3),.side>:nth-child(5){animation-delay:.1s}.dock>:nth-child(4),.side>:nth-child(6){animation-delay:.15s}.side>:nth-child(7){animation-delay:.2s}.side>:nth-child(8){animation-delay:.25s}
 @keyframes step{from{opacity:0;translate:0 24px}}
 @media (prefers-reduced-motion:reduce){.dock,.dock *,.side,.side *{animation:none!important}}
+
+/* แถบเพลงล่าง (ตอนย่อแผงข้าง) */
+.dock { left: calc(var(--sidebar-w) + 24px); right: 24px; max-width: 980px; margin-inline: auto; bottom: 18px; padding: 10px 12px; gap: 16px; border-radius: 28px; background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 34%, #171822), #171822 65%); box-shadow: 0 18px 45px #0008, inset 0 1px 0 #ffffff1f; }
+.dock button.dock-art { flex: none; padding: 0; }
+.dock .dock-art img { display: block; width: 58px; height: 58px; border-radius: 18px; }
+.dock-text small { opacity: .65; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dock .side-ctl { flex: none; padding: 5px; gap: 6px; }
+.dock button.dock-open { flex: none; padding: 12px 18px; border-radius: 99px; background: #ffffff1a; font-weight: 700; }
+.dock button.dock-open:hover { background: #ffffff30; }
