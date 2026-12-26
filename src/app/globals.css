@@ -2638,3 +2638,22 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
 .dock .side-ctl { flex: none; padding: 5px; gap: 6px; }
 .dock button.dock-open { flex: none; padding: 12px 18px; border-radius: 99px; background: #ffffff1a; font-weight: 700; }
 .dock button.dock-open:hover { background: #ffffff30; }
+
+.side-back { display: block; font-style: normal; font-size: .76em; opacity: .8; }
+
+/* หน้าเพลงบนคอม: ปุ่มอยู่ขวาที่เดิมเสมอ ใช้พื้นที่เต็มจอ */
+@media (min-width: 900px) {
+  .np.np[class*="view-"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto; column-gap: 56px; justify-content: stretch; padding: 12px 128px 28px 56px; }
+  .np.np[class*="view-"] > :not(.np-bg-stack) { max-width: none; min-width: 0; }
+  .np.np[class*="view-"] > .np-room { grid-area: 1 / 1 / 2 / 3; }
+  .np.np[class*="view-"] > .np-top { grid-area: 2 / 1 / 3 / 3; justify-self: center; }
+  .np.np[class*="view-"] > .np-side-frame { grid-area: 3 / 1; place-self: center; width: min(100%, 60vh); margin: 0; }
+  .np.np[class*="view-"] > .np-body { grid-area: 3 / 2 / 4 / 3; min-height: 0; }
+  .np.np.view-art > .np-body { grid-area: 3 / 1 / 4 / 3; display: flex; }
+  .np.np.view-art .np-cover-frame { width: min(100%, 64vh); }
+  .np.np[class*="view-"] > h2 { grid-area: 4 / 1; margin: 12px 0 0; text-align: left; overflow-wrap: anywhere; }
+  .np.np[class*="view-"] > h2 + small { grid-area: 5 / 1; text-align: left; }
+  .np.np[class*="view-"] > .np-sync { grid-area: 4 / 2 / 6 / 3; }
+  .np.np[class*="view-"] > .np-ctl { position: fixed; right: 28px; top: 50%; translate: 0 -50%; z-index: 5; flex-direction: column; width: 76px !important; gap: 22px !important; margin: 0; padding: 22px 8px !important; border-radius: 99px; }
+  .np > .np-ctl button[aria-pressed="true"] { background: #fff; color: #111; border-radius: 50%; }
+}

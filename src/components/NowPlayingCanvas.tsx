@@ -148,7 +148,7 @@ export function CrossfadeMedia({
   const resolvedKind: 'image' | 'video' = kind ?? (isVideoUrl(effectiveSrc) ? 'video' : 'image');
   const nextIdRef = useRef(1);
   const currentSrcRef = useRef(effectiveSrc);
-  const revealedIdRef = useRef(effectiveSrc ? 0 : -1);
+  const revealedIdRef = useRef(effectiveSrc && resolvedKind === 'image' ? 0 : -1);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const rafRef = useRef(0);
   const onAspectRef = useRef(onAspectDetected);

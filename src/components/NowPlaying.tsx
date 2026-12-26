@@ -204,7 +204,7 @@ export default function NowPlaying({
   voteMode = 'auto',
   votePercent = 50,
 }: Props) {
-  const [view, setView] = useState<View>('art');
+  const [view, setView] = useState<View>(() => (typeof window !== 'undefined' && window.matchMedia('(min-width: 900px)').matches ? 'lyrics' : 'art'));
   const [tools, setTools] = useState(false);
   const [reading, setReading] = useState(false);
   const [closing, setClosing] = useState(false);

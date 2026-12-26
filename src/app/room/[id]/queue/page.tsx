@@ -652,6 +652,10 @@ export default function QueueRoomPage() {
         <button type="button" className={`ytm-nav-item ${activeTab === 'feed' ? 'active' : ''}`} onClick={() => goTab(() => setActiveTab('feed'))}>
           <Flame size={19} /> ฟีดเพลง &amp; ค้นหา
         </button>
+        <button type="button" className={`ytm-nav-item ${searchOpen ? 'active' : ''}`} onClick={() => setSearchOpen(true)}>
+          <Search size={20} />
+          <span>ค้นหา</span>
+        </button>
         <button type="button" className={`ytm-nav-item ${activeTab === 'now' ? 'active' : ''}`} onClick={() => goTab(() => setActiveTab('now'))}>
           <Play size={19} /> กำลังเล่น
         </button>

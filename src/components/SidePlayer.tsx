@@ -109,7 +109,11 @@ export default function SidePlayer({ track, playing, onOpen, onArtist, children 
       <p>{names.map((n) => <button type="button" key={n} onClick={() => onArtist(n)}>{n}</button>)}</p>
       <div className="side-lyrics" ref={box} onClick={onOpen}>
         {!lines.length && <div className="on">ยังไม่มีเนื้อเพลง</div>}
-        {lines.map((l, i) => <div key={i} className={i === at ? 'on' : ''}>{l.mainParts?.length ? l.mainParts.map((p, j) => <span key={j} data-s={p.start} data-e={p.end}>{p.text}</span>) : <span data-s={l.at} data-e={l.end}>{l.main || '• • •'}</span>}{tr[l.main] && <small>{tr[l.main]}</small>}</div>)}
+        {lines.map((l, i) => <div key={i} className={i === at ? 'on' : ''}>
+          {l.mainParts?.length ? l.mainParts.map((p, j) => <span key={j} data-s={p.start} data-e={p.end}>{p.text}</span>) : (l.main || !l.backGroups.length) && <span data-s={l.at} data-e={l.end}>{l.main || '• • •'}</span>}
+          {l.backGroups.map((g, k) => <em key={k} className="side-back">({g.parts.length ? g.parts.map((p, j) => <span key={j} data-s={p.start} data-e={p.end}>{p.text}</span>) : <span data-s={g.start} data-e={g.end}>{g.text}</span>})</em>)}
+          {tr[l.main] && <small>{tr[l.main]}</small>}
+        </div>)}
       </div>
       <div className="side-ctl">{children}</div>
     </aside>
