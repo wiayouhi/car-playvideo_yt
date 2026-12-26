@@ -4,7 +4,8 @@ import { Hand } from 'lucide-react';
 import { VOTE_TIMEOUT_MS } from '@/lib/roomVote';
 
 // การ์ดโหวตที่ค้างบนจอจนกว่าจะผ่านหรือหมดเวลา
-export default function VotePrompt({ names, count, need, startedAt, title, voted, onVote, onApprove, onReject }: {
+export default function VotePrompt({ names, count, need, startedAt, title, voted, onVote, onApprove, onReject, heading = 'กำลังโหวตข้ามเพลง' }: {
+  heading?: string;
   names: string[]; count: number; need: number; startedAt?: string | Date; title?: string; voted?: boolean;
   onVote?: () => void; onApprove?: () => void; onReject?: () => void;
 }) {
@@ -19,11 +20,11 @@ export default function VotePrompt({ names, count, need, startedAt, title, voted
   const total = VOTE_TIMEOUT_MS / 1000;
   const left = startedAt ? Math.max(0, Math.min(total, Math.ceil((new Date(startedAt).getTime() + VOTE_TIMEOUT_MS - now) / 1000))) : total;
   return (
-    <div className="vp" role="alertdialog" aria-label="โหวตข้ามเพลง">
+    <div className="vp" role="alertdialog" aria-label={heading}>
       <div className="vp-head">
         <span className="vp-icon"><Hand size={22} /></span>
         <div>
-          <b>กำลังโหวตข้ามเพลง {count}/{need}</b>
+          <b>{heading} {count}/{need}</b>
           <small>{title}</small>
           <small>ขอโดย {names.join(', ')}</small>
         </div>

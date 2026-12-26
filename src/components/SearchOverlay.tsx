@@ -105,7 +105,7 @@ function useLoad(load: (() => Promise<Page>) | null, key: string) {
 
 const Skeleton = () => <div aria-label="กำลังโหลด">{Array.from({ length: 7 }, (_, i) => <div key={i} className="sv-skel" style={{ animationDelay: `${i * 70}ms` }}><i /><span /></div>)}</div>;
 
-type Actions = { artist: (m: MItem) => void; open: (m: MItem) => void; add: (m: MItem) => void; next?: (m: MItem) => void; added: Record<string, boolean> };
+type Actions = { artist: (m: MItem) => void; open: (m: MItem) => void; add: (m: MItem) => void; next?: (m: MItem) => void; added: Record<string, boolean>; nextLabel: string };
 
 function By({ m, a }: { m: MItem; a: Actions }) {
   if (!m.by) return <small>{m.sub}</small>;
@@ -125,7 +125,7 @@ function Big({ m, a, label }: { m: MItem; a: Actions; label: string }) {
         <By m={m} a={a} />
         <span className="sv-big-btns">
           <button type="button" className="add" onClick={(e) => { e.stopPropagation(); go(); }}>{!m.videoId ? (m.artist ? 'ดูศิลปิน' : 'เปิดดู') : a.added[m.videoId] ? 'เพิ่มเข้าคิวแล้ว' : 'เพิ่มเข้าคิว'}</button>
-          {m.videoId && a.next && <button type="button" onClick={(e) => { e.stopPropagation(); a.next!(m); }}>เล่นถัดไป</button>}
+          {m.videoId && a.next && <button type="button" onClick={(e) => { e.stopPropagation(); a.next!(m); }}>{a.nextLabel}</button>}
         </span>
       </div>
     </section>
@@ -155,7 +155,7 @@ function Sections({ page, a, grid, fallback }: { page: Page; a: Actions; grid: b
               </div>
               {m.videoId && (
                 <div className="sv-acts">
-                  {a.next && <button type="button" onClick={() => a.next!(m)} aria-label="เล่นถัดไป"><SkipForward size={16} /></button>}
+                  {a.next && <button type="button" onClick={() => a.next!(m)} className="sv-next" aria-label={a.nextLabel}><SkipForward size={16} />{a.nextLabel}</button>}
                   <button type="button" className="add" onClick={() => a.add(m)} aria-label="เพิ่มเข้าคิว">{a.added[m.videoId] ? <Check size={17} /> : <Plus size={17} />}</button>
                 </div>
               )}
@@ -216,7 +216,7 @@ function AllSongs({ id, a }: { id: string; a: Actions }) {
   }, [id, next]);
   const move = (d: number) => end.current?.parentElement?.scrollBy({ left: d, behavior: 'smooth' });
   return <section className="as"><h3>เพลงทั้งหมด <button type="button" onClick={() => move(-600)} aria-label="เลื่อนซ้าย">‹</button><button type="button" onClick={() => move(600)} aria-label="เลื่อนขวา">›</button></h3><div className="as-strip">
-    {items.map((m, i) => <div key={`${m.videoId}-${i}`} className="as-item"><img src={m.thumbnail} alt="" loading="lazy" /><span>{m.title}</span><div><button type="button" onClick={() => a.add(m)}>{a.added[m.videoId!] ? '✓ เพิ่มแล้ว' : '+ คิว'}</button>{a.next && <button type="button" onClick={() => a.next!(m)}>ถัดไป</button>}</div></div>)}
+    {items.map((m, i) => <div key={`${m.videoId}-${i}`} className="as-item"><img src={m.thumbnail} alt="" loading="lazy" /><span>{m.title}</span><div><button type="button" onClick={() => a.add(m)}>{a.added[m.videoId!] ? '✓ เพิ่มแล้ว' : '+ คิว'}</button>{a.next && <button type="button" onClick={() => a.next!(m)}>{a.nextLabel}</button>}</div></div>)}
     <div ref={end}>{next !== undefined && 'กำลังโหลด…'}</div></div></section>;
 }
 
@@ -233,7 +233,8 @@ function Results({ q, tab, a, limit }: { q: string; tab: string; a: Actions; lim
   );
 }
 
-export default function SearchOverlay<T extends Item>({ onClose, onAdd, onRequestNext, added, initialArtist }: { onClose: () => void; onAdd: (t: T) => void; onRequestNext?: (t: T) => void;  initialArtist?: string; added: Record<string, boolean> }) {
+export default function SearchOverlay<T extends Item>({ onClose, onAdd, onRequestNext, added, initialArtist, nextLabel = 'เล่นถัดไป' }: {
+  nextLabel?: string; onClose: () => void; onAdd: (t: T) => void; onRequestNext?: (t: T) => void;  initialArtist?: string; added: Record<string, boolean> }) {
   const [q, setQ] = useState('');
   const [sent, setSent] = useState('');
   const [tab, setTab] = useState('all');
@@ -267,7 +268,7 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
   };
   const track = (m: MItem) => ({ videoId: m.videoId!, title: m.title, thumbnail: m.thumbnail || stack.at(-1)?.thumbnail || '', channelTitle: m.sub.split(' • ').find((p) => !['เพลง', 'วิดีโอ'].includes(p)) || stack.at(-1)?.title || '', duration: m.duration }) as T;
   const openArtist = (m: MItem) => setStack((s) => [...s, artistTarget(m.by!, m.byId, m.thumbnail)]);
-  const a: Actions = { added, artist: openArtist, open: (m) => setStack((s) => [...s, m]), add: (m) => onAdd(track(m)), next: onRequestNext && ((m) => onRequestNext(track(m))) };
+  const a: Actions = { added, nextLabel, artist: openArtist, open: (m) => setStack((s) => [...s, m]), add: (m) => onAdd(track(m)), next: onRequestNext && ((m) => onRequestNext(track(m))) };
   const typing = !!q.trim() && q !== sent;
   const query = typing ? live : sent;
   const searching = !!q.trim();

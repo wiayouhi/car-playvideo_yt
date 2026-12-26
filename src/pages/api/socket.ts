@@ -93,6 +93,14 @@ function requestTrack(request: ISongRequest): IQueueItem {
   };
 }
 
+function requestRules(room: InstanceType<typeof Room>) {
+  return {
+    voteEnabled: room.requestVoteEnabled !== false,
+    voteMode: normalizeVoteMode(room.requestVoteMode),
+    votePercent: clampVotePercent(room.requestVotePercent, 50),
+  };
+}
+
 function activeRequestVotes(room: InstanceType<typeof Room>, request: ISongRequest): number {
   const members = new Set(room.members.map((member: { socketId: string }) => member.socketId));
   return new Set((request.votes || []).filter((id) => members.has(id))).size;
@@ -107,7 +115,7 @@ async function registerSongRequest(roomId: string, request: ISongRequest, voterI
       (request.queueItemId ? r.queueItemId === request.queueItemId : !r.queueItemId && r.videoId === request.videoId)
     ) as ISongRequest | undefined;
     if (existing) {
-      if (room.voteEnabled === false) return { room, requestId: existing.id };
+      if (room.requestVoteEnabled === false) return { room, requestId: existing.id };
       const updated = await Room.findOneAndUpdate(
         { roomId, 'pendingRequests.id': existing.id },
         { $addToSet: { 'pendingRequests.$.votes': voterId } },
@@ -125,7 +133,7 @@ async function registerSongRequest(roomId: string, request: ISongRequest, voterI
           { $literal: ids },
         ] },
       },
-      { $push: { pendingRequests: { ...request, votes: room.voteEnabled === false ? [] : [voterId] } } },
+      { $push: { pendingRequests: { ...request, votes: room.requestVoteEnabled === false ? [] : [voterId] } } },
       { returnDocument: 'after' }
     );
     if (updated) return { room: updated, requestId: request.id };
@@ -314,6 +322,22 @@ export default async function SocketHandler(
     }
   }, 2000);
 
+  // คำขอแซงคิวที่ครบ 2 นาทีแล้วยังไม่ผ่าน ให้ปัดตก
+  setInterval(async () => {
+    try {
+      await connectDB();
+      const old = { position: 'next', addedAt: { $lt: new Date(Date.now() - VOTE_TIMEOUT_MS) } };
+      for (const { roomId } of await Room.find({ pendingRequests: { $elemMatch: old } }).select('roomId')) {
+        const room = await Room.findOneAndUpdate({ roomId }, { $pull: { pendingRequests: old } }, { returnDocument: 'after' });
+        if (!room) continue;
+        io.to(roomId).emit('room-update', { room: sanitizeRoom(room) });
+        io.to(roomId).emit('toast-notify', { type: 'vote', title: 'คำขอแซงคิวไม่ผ่าน', subtitle: 'ครบ 2 นาทีแล้ว' });
+      }
+    } catch (err) {
+      console.error('request-expiry error:', err);
+    }
+  }, 2000);
+
   const advanceToNextTrack = async (
     room: InstanceType<typeof Room>,
     reason: 'skip' | 'vote-skip' | 'ended'
@@ -398,11 +422,9 @@ export default async function SocketHandler(
     const request = room?.pendingRequests.find((r: ISongRequest) => r.id === requestId) as ISongRequest | undefined;
     if (!room || !request) return false;
     if (byVote && !shouldAutoSkipByVote({
-      voteEnabled: room.voteEnabled,
-      voteMode: room.voteMode,
+      ...requestRules(room),
       votes: activeRequestVotes(room, request),
       memberCount: room.members.length,
-      votePercent: room.votePercent,
     })) return false;
     if (request.queueItemId && (
       room.currentIndex < 0 || room.queue.findIndex((t: IQueueItem) => t.id === request.queueItemId) <= room.currentIndex
@@ -451,11 +473,9 @@ export default async function SocketHandler(
     const request = room.pendingRequests.find((r: ISongRequest) => r.id === requestId) as ISongRequest | undefined;
     io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
     if (request && shouldAutoSkipByVote({
-      voteEnabled: room.voteEnabled,
-      voteMode: room.voteMode,
+      ...requestRules(room),
       votes: activeRequestVotes(room, request),
       memberCount: room.members.length,
-      votePercent: room.votePercent,
     })) {
       await applySongRequest(room.roomId, requestId, true);
     }
@@ -629,13 +649,11 @@ export default async function SocketHandler(
           }
           const pending = result?.room.pendingRequests.find((r: ISongRequest) => r.id === result.requestId);
           if (result && pending && !shouldAutoSkipByVote({
-            voteEnabled: result.room.voteEnabled,
-            voteMode: result.room.voteMode,
+            ...requestRules(result.room),
             votes: activeRequestVotes(result.room, pending),
             memberCount: result.room.members.length,
-            votePercent: result.room.votePercent,
           })) {
-            const needAdmin = normalizeVoteMode(result.room.voteMode) === 'admin' || result.room.voteEnabled === false;
+            const needAdmin = requestRules(result.room).voteMode === 'admin' || !requestRules(result.room).voteEnabled;
             socket.emit('toast-notify', {
               title: 'ส่งคำขอแซงคิวแล้ว',
               subtitle: needAdmin ? 'รอแอดมินอนุมัติ' : 'รอผลโหวตหรือแอดมินอนุมัติ',
@@ -724,13 +742,11 @@ export default async function SocketHandler(
         }
         const pending = result?.room.pendingRequests.find((r: ISongRequest) => r.id === result.requestId);
         if (result && pending && !shouldAutoSkipByVote({
-          voteEnabled: result.room.voteEnabled,
-          voteMode: result.room.voteMode,
+          ...requestRules(result.room),
           votes: activeRequestVotes(result.room, pending),
           memberCount: result.room.members.length,
-          votePercent: result.room.votePercent,
         })) {
-          const needAdmin = normalizeVoteMode(result.room.voteMode) === 'admin' || result.room.voteEnabled === false;
+          const needAdmin = requestRules(result.room).voteMode === 'admin' || !requestRules(result.room).voteEnabled;
           socket.emit('toast-notify', {
             title: action === 'jump' ? 'ส่งคำขอข้ามไปเพลงนี้แล้ว' : 'ส่งคำขอแซงคิวแล้ว',
             subtitle: needAdmin ? 'รอแอดมินอนุมัติ' : 'รอผลโหวตหรือแอดมินอนุมัติ',
@@ -749,7 +765,7 @@ export default async function SocketHandler(
         if (!roomId || typeof requestId !== 'string') return;
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || room.voteEnabled === false || !room.members.some((m: { socketId: string }) => m.socketId === socket.id)) return;
+        if (!room || room.requestVoteEnabled === false || !room.members.some((m: { socketId: string }) => m.socketId === socket.id)) return;
         if (room.standbyMode && !verifyHostOrMod(room, socket.id)) {
           socket.emit('error', { message: 'ตอนพักหน้าจอ สามารถเพิ่มเพลงรอไว้ได้อย่างเดียว' });
           return;
@@ -1139,11 +1155,19 @@ export default async function SocketHandler(
       }
     });
 
-    socket.on('update-vote-settings', async ({ roomId, hostSecret, voteEnabled, voteMode, votePercent }) => {
+    socket.on('update-vote-settings', async ({ roomId, hostSecret, voteEnabled, voteMode, votePercent, target }) => {
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (target === 'request') {
+          if (typeof voteEnabled === 'boolean') room.requestVoteEnabled = voteEnabled;
+          if (voteMode !== undefined) room.requestVoteMode = normalizeVoteMode(voteMode);
+          if (votePercent !== undefined) room.requestVotePercent = clampVotePercent(votePercent, 50);
+          await room.save();
+          io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+          return;
+        }
         if (typeof voteEnabled === 'boolean') room.voteEnabled = voteEnabled;
         if (voteMode !== undefined) room.voteMode = normalizeVoteMode(voteMode);
         if (votePercent !== undefined) room.votePercent = clampVotePercent(votePercent, 50);

@@ -48,6 +48,9 @@ export interface IRoom extends Document {
   pendingRequests: ISongRequest[];
   skipVotes: string[];
   skipVoteAt?: Date;
+  requestVoteEnabled?: boolean;
+  requestVoteMode?: 'auto' | 'admin';
+  requestVotePercent?: number;
   currentIndex: number;
   isPlaying: boolean;
   voteEnabled?: boolean;
@@ -115,6 +118,9 @@ const RoomSchema = new Schema<IRoom>(
     pendingRequests: { type: [SongRequestSchema], default: [] },
     skipVotes: { type: [String], default: [] },
     skipVoteAt: { type: Date },
+    requestVoteEnabled: { type: Boolean, default: true },
+    requestVoteMode: { type: String, enum: ['auto', 'admin'], default: 'auto' },
+    requestVotePercent: { type: Number, default: 50 },
     currentIndex: { type: Number, default: -1 },
     isPlaying: { type: Boolean, default: false },
     voteEnabled: { type: Boolean, default: true },

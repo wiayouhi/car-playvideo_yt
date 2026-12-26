@@ -89,6 +89,8 @@ interface RoomData {
   queue: QueueItem[];
   skipVotes?: string[];
   skipVoteAt?: string;
+  requestVotePercent?: number;
+  pendingRequests?: { id: string; title: string; addedBy: string; addedAt?: string; position?: string; votes?: string[] }[];
   members?: { nickname: string }[];
   currentIndex: number;
   isPlaying: boolean;
@@ -659,7 +661,13 @@ export default function MonitorDisplayPage() {
             </div>
           )}
 
+          <div className="vp-stack">
           <VotePrompt names={skipVotes} count={skipVotes.filter((n) => room?.members?.some((m) => m.nickname === n)).length} need={skipThreshold} startedAt={room?.skipVoteAt} title={currentTrack?.title} />
+          {(() => {
+            const r = room?.pendingRequests?.find((x) => x.position !== 'end');
+            return r ? <VotePrompt heading="โหวตแซงคิว" names={[r.addedBy]} count={new Set(r.votes || []).size} need={getVoteThreshold(room?.members?.length || 1, clampVotePercent(room?.requestVotePercent, 50))} startedAt={r.addedAt} title={r.title} /> : null;
+          })()}
+          </div>
 
           {/* Floating Emoji Reactions */}
           <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 60 }}>

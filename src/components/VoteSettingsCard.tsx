@@ -19,6 +19,7 @@ export default function VoteSettingsCard({
   votePercent,
   memberCount,
   skipVoteCount,
+  target,
 }: {
   roomId: string;
   hostSecret: string;
@@ -28,7 +29,10 @@ export default function VoteSettingsCard({
   votePercent: number;
   memberCount: number;
   skipVoteCount: number;
+  target?: 'request';
 }) {
+  const jump = target === 'request';
+  const verb = jump ? 'แซงคิว' : 'ข้ามเพลง';
   const mode = normalizeVoteMode(voteMode);
   const percent = clampVotePercent(votePercent, 50);
   const threshold = getVoteThreshold(memberCount, percent);
@@ -40,13 +44,14 @@ export default function VoteSettingsCard({
       roomId,
       hostSecret,
       ...patch,
+      target,
     });
   };
 
   return (
-    <section className="card vote-cfg" aria-label="ตั้งค่าระบบโหวตข้ามเพลง">
+    <section className="card vote-cfg" aria-label={`ตั้งค่าระบบโหวต${verb}`}>
       <div className="vote-cfg-head">
-        <h3><Vote size={18} /> ระบบโหวตข้ามเพลง</h3>
+        <h3><Vote size={18} /> ระบบโหวต{verb}</h3>
         {canControl ? (
           <button
             type="button"
@@ -72,7 +77,7 @@ export default function VoteSettingsCard({
           disabled={!canControl}
           onClick={() => update({ voteMode: 'auto' })}
         >
-          <Zap size={15} /> ข้ามอัตโนมัติ
+          <Zap size={15} /> {jump ? 'แซงอัตโนมัติ' : 'ข้ามอัตโนมัติ'}
         </button>
         <button
           type="button"
@@ -130,7 +135,7 @@ export default function VoteSettingsCard({
           <small>
             {mode === 'admin'
               ? `เมื่อครบ ${threshold} คน จะรอแอดมินกดยอมรับ`
-              : `เมื่อครบ ${threshold} คน ระบบจะข้ามเพลงให้อัตโนมัติ`}
+              : `เมื่อครบ ${threshold} คน ระบบจะ{verb}ให้อัตโนมัติ`}
           </small>
         </div>
       </div>

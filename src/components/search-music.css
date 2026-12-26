@@ -124,3 +124,4 @@
 .sv-detail section:nth-of-type(2) { animation-delay: .08s; }
 .sv-detail section:nth-of-type(n+3) { animation-delay: .16s; }
 @keyframes slide-in { from { opacity: 0; translate: 40px 0; } }
+.so .sv .sv-acts .sv-next, .so.sv .sv-acts .sv-next { display: flex; width: auto; gap: 5px; padding: 0 12px; border-radius: 99px; font-size: 12px; white-space: nowrap; }

@@ -2715,3 +2715,7 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
 @keyframes drop-in { from { opacity: 0; translate: 0 -120%; scale: .9; } }
 @keyframes wave { 30% { rotate: -18deg; } 70% { rotate: 14deg; } }
 @media (prefers-reduced-motion: reduce) { .ql-now, .ql-row, .ql-acts, .vp, .vp-icon, .cookie-glass, .sv-detail section { animation: none !important; } }
+
+/* การ์ดโหวตหลายใบเรียงกัน */
+.vp-stack { position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 0; right: 0; z-index: 8500; display: flex; flex-direction: column; align-items: center; gap: 10px; max-height: 80vh; overflow-y: auto; pointer-events: none; }
+.vp-stack .vp { position: static; flex: none; margin: 0; pointer-events: auto; }

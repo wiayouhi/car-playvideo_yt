@@ -98,6 +98,9 @@ interface RoomData {
   pendingRequests?: SongRequestSummary[];
   skipVotes?: string[];
   skipVoteAt?: string;
+  requestVoteEnabled?: boolean;
+  requestVoteMode?: VoteMode;
+  requestVotePercent?: number;
   currentIndex: number;
   isPlaying: boolean;
   voteEnabled?: boolean;
@@ -596,8 +599,8 @@ export default function QueueRoomPage() {
   const requestVoting: RequestVoting = {
     voterId: mySocketId,
     memberIds: (room?.members || []).map((member) => member.socketId),
-    threshold: skipThreshold,
-    enabled: room?.voteEnabled !== false && !memberLockedByBreak,
+    threshold: getVoteThreshold(room?.members?.length || 1, clampVotePercent(room?.requestVotePercent, 50)),
+    enabled: room?.requestVoteEnabled !== false && !memberLockedByBreak,
     onVote: (requestId) => { getSocket().emit('vote-song-request', { roomId, requestId }); },
   };
   const displayedGrid = searchQuery.trim() ? searchResults : feedItems;
@@ -968,6 +971,7 @@ export default function QueueRoomPage() {
         )}
         {activeTab === 'admin' && canControl && <TripSettings roomId={roomId} hostSecret={hostSecret} />}
         {activeTab === 'admin' && (
+          <>
           <VoteSettingsCard
             roomId={roomId}
             hostSecret={hostSecret}
@@ -978,6 +982,18 @@ export default function QueueRoomPage() {
             memberCount={room?.members?.length || 1}
             skipVoteCount={skipVoteCount}
           />
+          <VoteSettingsCard
+            target="request"
+            roomId={roomId}
+            hostSecret={hostSecret}
+            canControl={canControl}
+            voteEnabled={room?.requestVoteEnabled !== false}
+            voteMode={normalizeVoteMode(room?.requestVoteMode)}
+            votePercent={clampVotePercent(room?.requestVotePercent, 50)}
+            memberCount={room?.members?.length || 1}
+            skipVoteCount={0}
+          />
+          </>
         )}
         {activeTab === 'admin' && (
           <div className="animate-spring-up adm-grid" style={{ maxWidth: '860px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
@@ -1204,6 +1220,7 @@ export default function QueueRoomPage() {
           votePercent={votePercent}
         />
       )}
+      <div className="vp-stack">
       <VotePrompt
         names={skipVotes}
         count={skipVoteCount}
@@ -1215,10 +1232,26 @@ export default function QueueRoomPage() {
         onApprove={canControl ? () => getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id }) : undefined}
         onReject={canControl ? () => getSocket().emit('clear-votes', { roomId, hostSecret }) : undefined}
       />
+      {(() => {
+        const list = (room?.pendingRequests || []).filter((r) => r.position !== 'end');
+        const r = list[0];
+        if (!r) return null;
+        const votes = [...new Set(r.votes || [])].filter((id) => requestVoting.memberIds.includes(id));
+        return <VotePrompt
+          heading={r.action === 'jump' ? 'โหวตข้ามไปเพลงนี้' : 'โหวตแซงคิว'}
+          names={[r.addedBy]} count={votes.length} need={requestVoting.threshold}
+          startedAt={(r as { addedAt?: string }).addedAt}
+          title={list.length > 1 ? `${r.title} (รออีก ${list.length - 1} คำขอ)` : r.title}
+          onVote={!canControl && requestVoting.enabled && !votes.includes(mySocketId) ? () => requestVoting.onVote(r.id) : undefined}
+          onApprove={canControl ? () => decideRequest(r.id, true) : undefined}
+          onReject={canControl ? () => decideRequest(r.id, false) : undefined}
+        />;
+      })()}
+      </div>
       <CoverTheme src={currentTrack?.thumbnail} />
       {canControl && <TripGps roomId={roomId} hostSecret={hostSecret} />}
       <DockOnScroll />
-      {searchOpen && <SearchOverlay<VideoItem> initialArtist={artist} onClose={() => { setSearchOpen(false); setArtist(''); }} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
+      {searchOpen && <SearchOverlay<VideoItem> nextLabel={canControl ? 'เล่นถัดไป' : 'ขอแซงคิว'} initialArtist={artist} onClose={() => { setSearchOpen(false); setArtist(''); }} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
 
       <VoteBurst count={room?.voteEnabled !== false ? skipVoteCount : 0} need={skipThreshold} mode={voteMode} percent={votePercent} />
       <ShareSheet
