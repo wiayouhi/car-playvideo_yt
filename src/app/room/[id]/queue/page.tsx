@@ -20,7 +20,6 @@ import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
 import QueueList from '@/components/QueueList';
 import VotePrompt from '@/components/VotePrompt';
-import AdminAsk from '@/components/AdminAsk';
 import VoteSettingsCard from '@/components/VoteSettingsCard';
 import QueueTools from '@/components/QueueTools';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from '@/components/SongRequests';
@@ -598,7 +597,11 @@ export default function QueueRoomPage() {
   };
   const voteMode = normalizeVoteMode(room?.voteMode);
   const votePercent = clampVotePercent(room?.votePercent, 50);
-  const skipVotes = room?.skipVotes || [];
+  // โหมดแอดมินอนุมัติ (หรือปิดโหวต) = เป็นคำขอ เห็นเฉพาะคนขอกับแอดมิน
+  const skipApproval = room?.voteEnabled === false || normalizeVoteMode(room?.voteMode) === 'admin';
+  const jumpApproval = room?.requestVoteEnabled === false || normalizeVoteMode(room?.requestVoteMode) === 'admin';
+  const skipVotes = skipApproval && !canControl && !(room?.skipVotes || []).includes(nickname) ? [] : room?.skipVotes || [];
+  const visibleRequests = (room?.pendingRequests || []).filter((r) => canControl || !jumpApproval || r.addedBy === nickname);
   const skipThreshold = getVoteThreshold(room?.members?.length || 1, votePercent);
   const hasVoted = skipVotes.includes(nickname);
   const skipVoteCount = skipVotes.filter((name) => room?.members.some((member) => member.nickname === name)).length;
@@ -606,7 +609,8 @@ export default function QueueRoomPage() {
     voterId: mySocketId,
     memberIds: (room?.members || []).map((member) => member.socketId),
     threshold: getVoteThreshold(room?.members?.length || 1, clampVotePercent(room?.requestVotePercent, 50)),
-    enabled: room?.requestVoteEnabled !== false && !memberLockedByBreak,
+    enabled: !jumpApproval && !memberLockedByBreak,
+    skipApproval,
     onVote: (requestId) => { getSocket().emit('vote-song-request', { roomId, requestId }); },
   };
   const displayedGrid = searchQuery.trim() ? searchResults : feedItems;
@@ -790,7 +794,7 @@ export default function QueueRoomPage() {
             <button type="button" className="btn btn-secondary" onClick={() => setSearchOpen(true)}>
               <Search size={16} /> ค้นหาเพื่อขอเพลง
             </button>
-            <SongRequests requests={room?.pendingRequests || []} canApprove={canControl} onDecision={decideRequest} voting={requestVoting} />
+            <SongRequests requests={visibleRequests} canApprove={canControl} onDecision={decideRequest} voting={requestVoting} />
 
             {!room?.queue.length ? (
               <div className="card" style={{ padding: '40px 20px', textAlign: 'center' }}>
@@ -803,7 +807,7 @@ export default function QueueRoomPage() {
                 currentIndex={room.currentIndex}
                 canControl={canControl}
                 locked={memberLockedByBreak}
-                skipLabel={canControl ? 'ข้ามเพลง' : hasVoted ? 'ยกเลิกโหวตข้าม' : 'ขอข้ามเพลง'}
+                skipLabel={canControl ? 'ข้ามเพลง' : hasVoted ? (skipApproval ? 'ยกเลิกคำขอข้าม' : 'ยกเลิกโหวตข้าม') : 'ขอข้ามเพลง'}
                 onSkip={skipCurrent}
                 onNext={requestTrackNext}
                 onJump={requestTrackJump}
@@ -950,7 +954,7 @@ export default function QueueRoomPage() {
             <dl>
               <div><dt>สมาชิก</dt><dd>{room?.members?.length || 0}</dd></div>
               <div><dt>เพลงรอ</dt><dd>{Math.max(0, (room?.queue.length || 0) - (room?.currentIndex ?? -1) - 1)}</dd></div>
-              <div><dt>โหวตข้าม</dt><dd>{skipVoteCount}</dd></div>
+              <div><dt>{skipApproval ? 'คำขอข้าม' : 'โหวตข้าม'}</dt><dd>{skipVoteCount}</dd></div>
             </dl>
           </div>
         )}
@@ -964,7 +968,7 @@ export default function QueueRoomPage() {
                 currentIndex={room.currentIndex}
                 canControl={canControl}
                 locked={memberLockedByBreak}
-                skipLabel={canControl ? 'ข้ามเพลง' : hasVoted ? 'ยกเลิกโหวตข้าม' : 'ขอข้ามเพลง'}
+                skipLabel={canControl ? 'ข้ามเพลง' : hasVoted ? (skipApproval ? 'ยกเลิกคำขอข้าม' : 'ยกเลิกโหวตข้าม') : 'ขอข้ามเพลง'}
                 onSkip={skipCurrent}
                 onNext={requestTrackNext}
                 onJump={requestTrackJump}
@@ -1213,7 +1217,7 @@ export default function QueueRoomPage() {
           roomName={`${room?.name || ''} (${roomId})`}
           roomLine={<TripChip roomId={roomId} fallback={`กำลังเล่นในห้อง ${room?.name || ''} (${roomId})`} />}
           onSkip={skipCurrent}
-          requests={room?.pendingRequests || []}
+          requests={visibleRequests}
           canApproveRequests={canControl}
           onRequestTrack={requestTrackNext}
           onRequestJump={requestTrackJump}
@@ -1227,11 +1231,9 @@ export default function QueueRoomPage() {
         />
       )}
       <div className="vp-stack">
-      {canControl && skipVotes.length > 0 && <AdminAsk head="คำขอข้ามเพลง" title={currentTrack?.title} who={skipVotes.join(', ')}
-        onYes={() => getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id })}
-        onNo={() => getSocket().emit('clear-votes', { roomId, hostSecret })} />}
-      {!canControl && room?.voteEnabled === false && hasVoted && <AdminAsk head="ส่งคำขอข้ามแล้ว รอแอดมินอนุมัติ" title={currentTrack?.title} />}
-      {!canControl && room?.voteEnabled !== false && <VotePrompt
+      <VotePrompt
+        approval={skipApproval}
+        heading={skipApproval ? 'คำขอข้ามเพลง' : undefined}
         names={skipVotes}
         count={skipVoteCount}
         need={skipThreshold}
@@ -1239,21 +1241,23 @@ export default function QueueRoomPage() {
         title={currentTrack?.title}
         voted={hasVoted}
         onVote={canControl ? undefined : () => getSocket().emit('vote-skip', { roomId, voter: nickname, itemId: currentTrack?.id })}
-      />}
+        onApprove={canControl ? () => getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id }) : undefined}
+        onReject={canControl ? () => getSocket().emit('clear-votes', { roomId, hostSecret }) : undefined}
+      />
       {(() => {
-        const list = (room?.pendingRequests || []).filter((r) => r.position !== 'end');
+        const list = visibleRequests.filter((r) => r.position !== 'end');
         const r = list[0];
         if (!r) return null;
         const votes = [...new Set(r.votes || [])].filter((id) => requestVoting.memberIds.includes(id));
-        const head = r.action === 'jump' ? 'ข้ามไปเพลงนี้' : 'แซงคิว';
-        if (canControl) return <AdminAsk head={`คำขอ${head}`} title={r.title} who={r.addedBy} onYes={() => decideRequest(r.id, true)} onNo={() => decideRequest(r.id, false)} />;
-        if (!requestVoting.enabled) return r.addedBy === nickname ? <AdminAsk head={`ส่งคำขอ${head}แล้ว รอแอดมินอนุมัติ`} title={r.title} /> : null;
         return <VotePrompt
-          heading={r.action === 'jump' ? 'โหวตข้ามไปเพลงนี้' : 'โหวตแซงคิว'}
+          approval={jumpApproval}
+          heading={(jumpApproval ? 'คำขอ' : 'โหวต') + (r.action === 'jump' ? 'ข้ามไปเพลงนี้' : 'แซงคิว')}
           names={[r.addedBy]} count={votes.length} need={requestVoting.threshold}
           startedAt={(r as { addedAt?: string }).addedAt}
           title={list.length > 1 ? `${r.title} (รออีก ${list.length - 1} คำขอ)` : r.title}
           onVote={!canControl && requestVoting.enabled && !votes.includes(mySocketId) ? () => requestVoting.onVote(r.id) : undefined}
+          onApprove={canControl ? () => decideRequest(r.id, true) : undefined}
+          onReject={canControl ? () => decideRequest(r.id, false) : undefined}
         />;
       })()}
       </div>
@@ -1262,7 +1266,7 @@ export default function QueueRoomPage() {
       <DockOnScroll />
       {searchOpen && <SearchOverlay<VideoItem> nextLabel={canControl ? 'เล่นถัดไป' : 'ขอแซงคิว'} initialArtist={artist} onClose={() => { setSearchOpen(false); setArtist(''); }} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
 
-      <VoteBurst count={room?.voteEnabled !== false ? skipVoteCount : 0} need={skipThreshold} mode={voteMode} percent={votePercent} />
+      <VoteBurst count={skipApproval ? 0 : skipVoteCount} need={skipThreshold} mode={voteMode} percent={votePercent} />
       <ShareSheet
         open={shareOpen}
         onClose={() => setShareOpen(false)}

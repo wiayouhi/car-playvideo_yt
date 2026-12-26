@@ -1177,7 +1177,7 @@ export default async function SocketHandler(
         const modeText = normalizeVoteMode(room.voteMode) === 'admin' ? 'รอแอดมินอนุมัติ' : 'ข้ามอัตโนมัติ';
         io.to(room.roomId).emit('toast-notify', {
           type: 'vote',
-          title: room.voteEnabled === false ? 'ปิดการโหวตข้ามแล้ว' : `ตั้งค่าโหวต: ${modeText} (${clampVotePercent(room.votePercent)}%)`,
+          title: room.voteEnabled === false ? 'ปิดการโหวตข้ามแล้ว' : normalizeVoteMode(room.voteMode) === 'admin' ? 'โหมดแอดมินอนุมัติ' : `ตั้งค่าโหวต: ${modeText} (${clampVotePercent(room.votePercent)}%)`,
         });
       } catch (err) {
         console.error('update-vote-settings error:', err);
@@ -1223,14 +1223,11 @@ export default async function SocketHandler(
           io.to(id).emit('room-update', { room: sanitizeRoom(updated) });
           if (!already) {
             const reached = votes >= need;
-            io.to(id).emit('toast-notify', {
+              const approval = updated.voteEnabled === false || mode === 'admin';
+            (approval ? socket : io.to(id)).emit('toast-notify', {
               type: 'vote',
               title: voter + ' ขอข้ามเพลง',
-              subtitle: updated.voteEnabled === false
-                ? 'รอแอดมินอนุมัติ'
-                : mode === 'admin'
-                  ? (reached ? `โหวตครบ ${votes}/${need} (${pct}%) รอแอดมินอนุมัติ` : `โหวต ${votes}/${need} (${pct}%) · รอแอดมิน`)
-                  : `โหวต ${votes}/${need} (${pct}%) · ข้ามอัตโนมัติ`,
+              subtitle: approval ? 'รอแอดมินอนุมัติ' : `โหวต ${votes}/${need} (${pct}%) · ข้ามอัตโนมัติ`,
             });
           }
           if (shouldAutoSkipByVote({

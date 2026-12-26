@@ -134,7 +134,7 @@ export default function VoteSettingsCard({
           </div>
           <small>
             {mode === 'admin'
-              ? `เมื่อครบ ${threshold} คน จะรอแอดมินกดยอมรับ`
+              ? 'ส่งเป็นคำขอให้แอดมินอนุมัติ เห็นเฉพาะคนขอกับแอดมิน'
               : `เมื่อครบ ${threshold} คน ระบบจะ{verb}ให้อัตโนมัติ`}
           </small>
         </div>

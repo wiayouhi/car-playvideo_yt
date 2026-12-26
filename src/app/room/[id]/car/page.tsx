@@ -96,6 +96,8 @@ interface RoomData {
   isPlaying: boolean;
   standbyMode?: boolean;
   voteEnabled?: boolean;
+  requestVoteEnabled?: boolean;
+  requestVoteMode?: VoteMode;
   voteMode?: VoteMode;
   votePercent?: number;
   standbyMessage?: string;
@@ -568,7 +570,9 @@ export default function MonitorDisplayPage() {
   const upcomingTracks = room && room.currentIndex >= 0 ? room.queue.slice(room.currentIndex + 1) : [];
   const voteMode = normalizeVoteMode(room?.voteMode);
   const votePercent = clampVotePercent(room?.votePercent, 50);
-  const skipVotes = room?.skipVotes || [];
+  const skipApproval = room?.voteEnabled === false || voteMode === 'admin';
+  const jumpApproval = room?.requestVoteEnabled === false || normalizeVoteMode(room?.requestVoteMode) === 'admin';
+  const skipVotes = skipApproval ? [] : room?.skipVotes || [];
   const skipThreshold = getVoteThreshold(room?.members?.length || 1, votePercent);
 
   const hudOn = useHud(currentTrack?.id || '', shareOpen || Boolean(currentTrack && (needsTapToPlay || playerError)), HUD_MS);
@@ -670,7 +674,7 @@ export default function MonitorDisplayPage() {
           <div className="vp-stack">
           <VotePrompt names={skipVotes} count={skipVotes.filter((n) => room?.members?.some((m) => m.nickname === n)).length} need={skipThreshold} startedAt={room?.skipVoteAt} title={currentTrack?.title} />
           {(() => {
-            const r = room?.pendingRequests?.find((x) => x.position !== 'end');
+            const r = jumpApproval ? undefined : room?.pendingRequests?.find((x) => x.position !== 'end');
             return r ? <VotePrompt heading="โหวตแซงคิว" names={[r.addedBy]} count={new Set(r.votes || []).size} need={getVoteThreshold(room?.members?.length || 1, clampVotePercent(room?.requestVotePercent, 50))} startedAt={r.addedAt} title={r.title} /> : null;
           })()}
           </div>
@@ -699,7 +703,7 @@ export default function MonitorDisplayPage() {
           </div>
 
           
-          <VoteBurst count={room?.voteEnabled !== false ? (room?.skipVotes?.length || 0) : 0} need={skipThreshold} mode={voteMode} percent={votePercent} />
+          <VoteBurst count={skipVotes.length} need={skipThreshold} mode={voteMode} percent={votePercent} />
           <Island note={notif} leaving={notifLeaving} />
 
           {/* Up Next Widget */}

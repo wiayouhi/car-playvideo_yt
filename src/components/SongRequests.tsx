@@ -14,6 +14,7 @@ export type SongRequestSummary = {
 };
 
 export type RequestVoting = {
+  skipApproval?: boolean;
   voterId: string;
   memberIds: string[];
   threshold: number;
@@ -30,7 +31,7 @@ export default function SongRequests({ requests, canApprove, onDecision, voting 
   if (!requests.length) return null;
   return (
     <section className="song-requests" aria-label="คำขอเพลง">
-      <h3>คำขอรออนุมัติหรือโหวต ({requests.length})</h3>
+      <h3>คำขอรออนุมัติ{voting.enabled ? 'หรือโหวต' : ''} ({requests.length})</h3>
       {requests.map((request) => {
         const votes = [...new Set(request.votes || [])].filter((id) => voting.memberIds.includes(id));
         const voted = votes.includes(voting.voterId);
