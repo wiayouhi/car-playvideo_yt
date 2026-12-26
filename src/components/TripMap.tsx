@@ -1,6 +1,7 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, ArrowUpLeft, ArrowUpRight, Bus, CornerUpLeft, CornerUpRight, Flag, Minus, RefreshCw, RotateCcw, Route, Scan, type LucideIcon } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowUp, ArrowUpLeft, ArrowUpRight, Bus, ChevronRight, CornerUpLeft, CornerUpRight, Flag, Minus, RefreshCw, RotateCcw, Route, Scan, X, type LucideIcon } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
 import './trip-map.css';
 
@@ -326,22 +327,108 @@ function LineBar({ trip, ahead, head, sub, speed, Icon, out, onOpen, onHide }: {
   );
 }
 
-/** ป้ายระยะทางเล็ก ๆ บนมือถือผู้โดยสาร */
+/** รายละเอียดการเดินทาง: มือถือเป็นแผ่นเลื่อนจากล่าง คอมเป็นหน้าต่างสองฝั่ง */
+function TripSheet({ trip, out, onClose }: { trip: Trip; out: boolean; onClose: () => void }) {
+  const [guide, setGuide] = useState<Guide>({ eta: '' });
+  const [now, setNow] = useState(() => Date.now());
+  const speed = useSpeed(trip);
+  const touch = useRef<number | null>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 10000);
+    const before = document.body.style.overflow;
+    const focused = document.activeElement as HTMLElement | null;
+    document.body.style.overflow = 'hidden';
+    closeButton.current?.focus();
+    return () => { clearInterval(timer); document.body.style.overflow = before; focused?.focus?.(); };
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+
+  const points = [...trip.stops, ...(trip.dest ? [trip.dest] : [])];
+  const next = points[0];
+  const from = trip.pos || trip.origin;
+  const d = trip.road?.next ?? guide.ahead?.[0] ?? (next && from ? meters(from, next) : 0);
+  const total = trip.road?.total ?? guide.ahead?.[points.length - 1];
+  const min = trip.road?.min ?? (guide.pace && guide.ahead ? (guide.ahead[0] * guide.pace) / 60 : undefined);
+  const done = progress(trip.odo, total) * 100;
+  const [Icon, label] = turn(guide.step);
+  const state = d < 80 ? 'here' : d < 1000 ? 'near' : '';
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
+  const stat = (name: string, value: string | number, unit?: string) => (
+    <div><small>{name}</small><b key={value}>{value}</b>{unit && <em>{unit}</em>}</div>
+  );
+
+  // หยุด event ไว้ ไม่ให้หน้าข้างหลังคิดว่าเป็นการปัดเปลี่ยนแท็บ
+  return createPortal(
+    <div className={`tp-back ${out ? 'out' : ''}`} onClick={(e) => { e.stopPropagation(); onClose(); }} onTouchStart={stop} onTouchEnd={stop} onPointerDown={stop} onPointerMove={stop}>
+      <section className="tp" role="dialog" aria-modal="true" aria-label="รายละเอียดการเดินทาง" onClick={stop}>
+        <div className="tp-handle" onTouchStart={(e) => { touch.current = e.touches[0].clientY; }} onTouchEnd={(e) => { if (touch.current !== null && e.changedTouches[0].clientY - touch.current > 60) onClose(); touch.current = null; }}><i /></div>
+        <div className="tp-map"><MapView trip={trip} follow={false} onGuide={setGuide} /></div>
+        <div className="tp-info">
+          <header>
+            <div><small className={state}>{state === 'here' ? 'ถึงแล้ว' : state === 'near' ? 'ใกล้ถึงแล้ว' : 'กำลังเดินทางไป'}</small><h2>{next?.name || 'ปลายทาง'}</h2></div>
+            <button ref={closeButton} type="button" aria-label="ปิด" onClick={onClose}><X size={20} /></button>
+          </header>
+          <div className="tp-stats">
+            {stat('เหลือ', d < 1000 ? Math.round(d) : (d / 1000).toFixed(1), d < 1000 ? 'ม.' : 'กม.')}
+            {stat('ถึงประมาณ', min === undefined ? '—' : new Date(now + min * 60000).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }), min === undefined ? '' : `อีก ${Math.max(1, Math.round(min))} นาที`)}
+            {trip.showSpeed !== false && stat('ความเร็ว', speed ?? '—', 'กม./ชม.')}
+          </div>
+          <div className="tp-progress">
+            <div className="tp-track"><i style={{ width: `${done}%` }} /><span style={{ left: `${done}%` }}><Bus size={14} /></span></div>
+            <small>เดินทางแล้ว {Math.round(done)}%{total !== undefined && ` จาก ${km((trip.odo || 0) + total)}`}</small>
+          </div>
+          {guide.step && <div className="tp-turn" key={label}><i><Icon size={22} /></i><span><b>{label}</b><small>อีก {km(guide.toTurn || 0)}{guide.step.name && ` เข้า ${guide.step.name}`}</small></span></div>}
+          <ol>
+            {points.map((p, i) => (
+              <li key={p.name + String(i)} style={{ animationDelay: `${0.3 + i * 0.07}s` }}>
+                <em>{i === points.length - 1 ? <Flag size={13} /> : i + 1}</em>
+                <span>{p.name}</span>
+                {guide.ahead?.[i] !== undefined && <small>{km(guide.ahead[i])}</small>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+    </div>,
+    document.body,
+  );
+}
+
+/** การ์ดระยะทางบนมือถือ/คอมของผู้โดยสาร แตะเพื่อดูรายละเอียด */
 export function TripChip({ roomId, fallback }: { roomId: string; fallback?: string }) {
   const trip = useTrip(roomId);
+  const speed = useSpeed(trip);
+  const [sheet, setSheet] = useState<'closed' | 'open' | 'out'>('closed');
+  const close = useCallback(() => setSheet((v) => (v === 'open' ? 'out' : v)), []);
+  useEffect(() => {
+    if (sheet !== 'out') return;
+    const t = setTimeout(() => setSheet('closed'), 380);
+    return () => clearTimeout(t);
+  }, [sheet]);
   const next = trip.stops[0] || trip.dest;
   const from = trip.pos || trip.origin;
-  if (!trip.enabled || trip.chip === false || !next || !from) return fallback ? <>{fallback}</> : null;
+  const visible = Boolean(trip.enabled && trip.chip !== false && next && from);
+  const kept = useLinger(visible, 350);
+  if (!kept || !next || !from) return fallback ? <>{fallback}</> : null;
   const d = trip.road?.next ?? meters(from, next);
   const state = d < 80 ? 'here' : d < 1000 ? 'near' : '';
-  const text = state === 'here' ? `ถึง ${next.name} แล้ว` : state === 'near' ? `ใกล้ถึง ${next.name} อีก ${km(d)}` : `อีก ${trip.road ? '' : 'ประมาณ '}${km(d)} ถึง ${next.name}`;
+  const text = state === 'here' ? `ถึง ${next.name} แล้ว` : state === 'near' ? `ใกล้ถึง ${next.name}` : next.name || 'ปลายทาง';
+  const sub = [state !== 'here' && `อีก ${trip.road ? '' : 'ประมาณ '}${km(d)}`, trip.road && !state && `~${Math.max(1, Math.round(trip.road.min))} นาที`, speed !== null && trip.showSpeed !== false && `${speed} กม./ชม.`].filter(Boolean).join(' · ');
   return (
-    <span className={`tm-chip ${state}`} role="status">
-      <Bus size={13} />
-      <span>{text}</span>
-      {trip.road && !state && <em>~{Math.max(1, Math.round(trip.road.min))} นาที</em>}
-      <i style={{ width: `${progress(trip.odo, trip.road?.total ?? meters(from, trip.dest || next)) * 100}%` }} />
-    </span>
+    <>
+      <button type="button" className={`tm-chip ${state} ${visible ? '' : 'out'}`} onClick={(e) => { e.stopPropagation(); setSheet('open'); }} aria-haspopup="dialog">
+        <span className="tm-chip-icon"><Bus size={17} /></span>
+        <span className="tm-chip-text" key={state}><b>{text}</b><small>{sub || 'แตะเพื่อดูรายละเอียด'}</small></span>
+        <ChevronRight size={18} />
+        <i style={{ width: `${progress(trip.odo, trip.road?.total ?? meters(from, trip.dest || next)) * 100}%` }} />
+      </button>
+      {sheet !== 'closed' && <TripSheet trip={trip} out={sheet === 'out' || !visible} onClose={close} />}
+    </>
   );
 }
 
