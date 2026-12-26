@@ -1,5 +1,5 @@
 export type MItem = { videoId?: string; browseId?: string; title: string; sub: string; thumbnail: string; duration?: string; artist?: boolean; by?: string; byId?: string };
-export type Section = { title: string; items: MItem[] };
+export type Section = { title: string; items: MItem[]; more?: { browseId: string; params?: string } };
 export type Page = { top?: MItem; header?: { title: string; sub: string; description: string; thumbnail: string }; sections: Section[]; more?: string };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -41,7 +41,7 @@ function collect(n: any, out: Section[], current?: Section) {
   }
   const shelf = n.musicShelfRenderer || n.musicCarouselShelfRenderer || n.musicPlaylistShelfRenderer;
   if (shelf) {
-    current = { title: text(shelf.title) || text(find(shelf.header, 'title')), items: [] };
+    current = { title: text(shelf.title) || text(find(shelf.header, 'title')), items: [], more: n.musicCarouselShelfRenderer ? find(shelf.header, 'browseEndpoint') : undefined };
     out.push(current);
   }
   for (const v of Object.values(shelf || n)) collect(v, out, current);
@@ -81,16 +81,37 @@ export async function musicBrowse(browseId: string): Promise<Page> {
   const subs = text(find(h, 'subscriberCountText'));
   const shelf = find(data.contents, 'musicShelfRenderer');
   const all: string | undefined = browseId.startsWith('UC') ? find(shelf?.bottomEndpoint || shelf?.title, 'browseId') : undefined;
+  // เปิด "ดูทั้งหมด" ของแต่ละแถว เช่น อัลบั้ม ซิงเกิล วิดีโอ
+  if (browseId.startsWith('UC')) await Promise.all(sections.filter((s) => s.more).map(async (s) => {
+    const full = await browseAll(s.more!).catch(() => [] as MItem[]);
+    if (full.length > s.items.length) s.items = full;
+    delete s.more;
+  }));
+  const about = find(data.contents, 'musicDescriptionShelfRenderer');
   return {
     more: all,
     header: h && {
       title: text(h.title),
-      sub: [text(h.monthlyListenerCount), subs && `ผู้ติดตาม ${subs}`, text(h.subtitle), text(h.secondSubtitle)].filter(Boolean).join(' • '),
-      description: text(find(h.description, 'description') || h.description),
+      sub: [text(h.monthlyListenerCount), subs && `ผู้ติดตาม ${subs}`, text(about?.subheader), text(h.subtitle), text(h.secondSubtitle)].filter(Boolean).join(' • '),
+      description: text(about?.description) || text(find(h.description, 'description') || h.description),
       thumbnail: thumb(h),
     },
     sections: sections.filter((s) => s.items.length),
   };
+}
+
+async function browseAll(target: { browseId: string; params?: string }) {
+  let data = await call('browse', { browseId: target.browseId, params: target.params });
+  const items: MItem[] = [];
+  for (let page = 0; page < 5; page++) {
+    const out: Section[] = [];
+    collect(data.contents || data.continuationContents || data.onResponseReceivedActions, out);
+    items.push(...out.flatMap((s) => s.items));
+    const token = find(data, 'continuationCommand')?.token || find(data, 'nextContinuationData')?.continuation;
+    if (!token) break;
+    data = await call('browse', { continuation: token });
+  }
+  return items;
 }
 
 export async function musicSongs(id: string, token?: string): Promise<{ items: MItem[]; next?: string }> {

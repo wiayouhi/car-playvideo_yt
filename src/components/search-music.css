@@ -114,3 +114,13 @@
   .so.sv .sv-desc { max-width: 75ch; padding: 16px 20px; border-radius: 20px; background: #ffffff0d; }
   .so.sv .sv-big-btns { max-width: 420px; }
 }
+
+/* หน้าศิลปิน: รายการเยอะให้เลื่อนข้าง */
+.sv-detail .sv-cols { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, auto); grid-auto-columns: min(86%, 380px); gap: 4px 14px; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 10px; }
+.so.sv.sv-detail .sv-rail { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 10px; }
+.so.sv.sv-detail .sv-rail .sv-card { flex: 0 0 180px; }
+.sv-detail .sv-cols .sv-reveal { opacity: 1; transform: none; }
+.sv-detail section { animation: slide-in .45s cubic-bezier(.22, 1, .36, 1) backwards; }
+.sv-detail section:nth-of-type(2) { animation-delay: .08s; }
+.sv-detail section:nth-of-type(n+3) { animation-delay: .16s; }
+@keyframes slide-in { from { opacity: 0; translate: 40px 0; } }

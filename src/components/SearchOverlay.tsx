@@ -145,7 +145,7 @@ function Sections({ page, a, grid, fallback }: { page: Page; a: Actions; grid: b
     return (
       <section key={s.title + si}>
         {s.title && <h4 className="sv-title">{s.title}</h4>}
-        <div className={rows ? '' : grid ? 'sv-grid' : 'sv-rail'}>
+        <div className={rows ? (s.items.length > 6 ? 'sv-cols' : '') : grid ? 'sv-grid' : 'sv-rail'}>
           {s.items.map((m, i) => (
             <div ref={reveal} key={(m.videoId || m.browseId) + '-' + i} style={{ transitionDelay: `${(i % 8) * 45}ms` }} className={`sv-reveal ${rows ? 'sv-row' : 'sv-card'} ${m.artist ? 'artist' : ''}`}>
               <div role="button" tabIndex={0} className="sv-main" onClick={() => (m.videoId ? a.add(m) : a.open(m))}>
@@ -176,7 +176,7 @@ function Detail({ target, a, onBack }: { target: MItem; a: Actions; onBack: () =
   const year = (m: MItem) => Number(m.sub.match(/(19|20)\d\d/)?.[0] || 0);
   const latest = data?.sections.filter((x) => /อัลบั้ม|ซิงเกิล|album|single/i.test(x.title)).flatMap((x) => x.items).sort((x, y) => year(y) - year(x))[0];
   return (
-    <div className={`so sv sv-layer ${closing ? 'bye' : ''}`}>
+    <div className={`so sv sv-layer sv-detail ${closing ? 'bye' : ''}`}>
       <div className="so-inner">
         <button type="button" className="sv-back" aria-label="กลับ" onClick={() => { setClosing(true); setTimeout(onBack, 260); }}><ArrowLeft size={22} /></button>
         <header className={`sv-hero ${target.artist ? 'artist' : ''}`} style={{ backgroundImage: `url("${h?.thumbnail || target.thumbnail || songs[0]?.thumbnail || ''}")` }}>

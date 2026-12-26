@@ -1,5 +1,6 @@
 'use client';
 
+import DragScroll from '@/components/DragScroll';
 import { SessionProvider } from 'next-auth/react';
 import React from 'react';
 import { MaterialProvider } from '@/components/MaterialProvider';
@@ -9,7 +10,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <SessionProvider>
       <MaterialProvider>
-        {children}
+        <DragScroll />
+{children}
         <CookieBanner />
       </MaterialProvider>
     </SessionProvider>

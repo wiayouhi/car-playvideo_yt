@@ -18,6 +18,7 @@ import NowPlaying from '@/components/NowPlaying';
 import { TripChip, TripGps, TripSettings } from '@/components/TripMap';
 import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
+import QueueList from '@/components/QueueList';
 import VotePrompt from '@/components/VotePrompt';
 import VoteSettingsCard from '@/components/VoteSettingsCard';
 import QueueTools from '@/components/QueueTools';
@@ -788,59 +789,20 @@ export default function QueueRoomPage() {
                 <button type="button" className="btn btn-white btn-sm" onClick={() => goTab(() => setActiveTab('feed'))}>เพิ่มเพลงเลย</button>
               </div>
             ) : (
-              room.queue.map((item, idx) => {
-                const isCurrent = idx === room.currentIndex;
-                const upcoming = room.currentIndex >= 0 && idx > room.currentIndex;
-                return (
-                  <div
-                    key={item.id}
-                    className="card"
-                    style={{
-                      padding: '10px 12px',
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      gap: '12px',
-                      background: isCurrent ? '#222' : '#121212',
-                      borderColor: isCurrent ? 'rgba(255,0,51,0.6)' : undefined,
-                    }}
-                  >
-                    <span style={{ width: '24px', textAlign: 'center', fontSize: '13px', fontWeight: 700, color: isCurrent ? '#ff0033' : 'var(--text-muted)' }}>
-                      {isCurrent ? '▶' : idx + 1}
-                    </span>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img loading="lazy" decoding="async" src={item.thumbnail} alt="" style={{ width: '68px', height: '42px', borderRadius: '6px', objectFit: 'cover', flexShrink: 0 }} />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: '13.5px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.title}</div>
-                      <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>ขอโดย {item.addedBy} {item.duration ? `· ${item.duration}` : ''}</div>
-                    </div>
-                    <div className="queue-track-actions">
-                      {isCurrent && !memberLockedByBreak && <button type="button" className="btn btn-secondary btn-sm" aria-pressed={!canControl && hasVoted} onClick={skipCurrent}>
-                        <SkipForward size={15} /> {canControl ? 'ข้ามเพลง' : hasVoted ? (room.voteEnabled === false ? 'ยกเลิกคำขอข้าม' : 'ยกเลิกโหวตข้าม') : 'ขอข้ามเพลง'}
-                        {room.voteEnabled !== false && skipVoteCount > 0 && <small>{skipVoteCount}/{skipThreshold}</small>}
-                      </button>}
-                      {upcoming && !memberLockedByBreak && <>
-                        {idx > room.currentIndex + 1 && <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestTrackNext(item.id)}>
-                          <ListPlus size={15} /> {canControl ? 'แซงคิว' : 'ขอแซงคิว'}
-                        </button>}
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => requestTrackJump(item.id)}>
-                          <Play size={15} /> {canControl ? 'ข้ามไปเพลงนี้' : 'ขอข้ามไปเพลงนี้'}
-                        </button>
-                      </>}
-                      {canControl && <>
-                        {!isCurrent && !upcoming && (
-                          <button type="button" className="btn-icon" title="เล่นเพลงนี้ทันทีและเก็บคิวเดิม" onClick={() => getSocket().emit('jump-to-track', { roomId, hostSecret, itemId: item.id, index: idx })}>
-                            <Play size={16} />
-                          </button>
-                        )}
-                        <button type="button" className="btn-icon" title="ลบออกจากคิว" onClick={() => getSocket().emit('remove-from-queue', { roomId, itemId: item.id, hostSecret })}>
-                          <Trash2 size={16} color="#ff8a84" />
-                        </button>
-                      </>}
-                    </div>
-                  </div>
-                );
-              })
+              <QueueList
+                queue={room.queue}
+                currentIndex={room.currentIndex}
+                canControl={canControl}
+                locked={memberLockedByBreak}
+                skipLabel={canControl ? 'ข้ามเพลง' : hasVoted ? 'ยกเลิกโหวตข้าม' : 'ขอข้ามเพลง'}
+                onSkip={skipCurrent}
+                onNext={requestTrackNext}
+                onJump={requestTrackJump}
+                onRemove={(itemId) => getSocket().emit('remove-from-queue', { roomId, itemId, hostSecret })}
+                onPlayNow={(itemId, index) => getSocket().emit('jump-to-track', { roomId, hostSecret, itemId, index })}
+                onMove={isHost ? (action, id) => getSocket().emit('admin-queue', { roomId, hostSecret, action, id }) : undefined}
+                onAdd={(song) => addToQueue(song as VideoItem)}
+              />
             )}
           </div>
         )}
@@ -985,6 +947,24 @@ export default function QueueRoomPage() {
         )}
         {activeTab === 'admin' && canControl && (
           <AdminBreak roomId={roomId} hostSecret={hostSecret} allowMemberPosts={room?.breakAllowMemberPosts !== false} />
+        )}
+        {activeTab === 'admin' && canControl && room && room.queue.length > 0 && (
+          <div style={{ maxWidth: 820, margin: '0 auto 16px' }}>
+              <QueueList
+                queue={room.queue}
+                currentIndex={room.currentIndex}
+                canControl={canControl}
+                locked={memberLockedByBreak}
+                skipLabel={canControl ? 'ข้ามเพลง' : hasVoted ? 'ยกเลิกโหวตข้าม' : 'ขอข้ามเพลง'}
+                onSkip={skipCurrent}
+                onNext={requestTrackNext}
+                onJump={requestTrackJump}
+                onRemove={(itemId) => getSocket().emit('remove-from-queue', { roomId, itemId, hostSecret })}
+                onPlayNow={(itemId, index) => getSocket().emit('jump-to-track', { roomId, hostSecret, itemId, index })}
+                onMove={isHost ? (action, id) => getSocket().emit('admin-queue', { roomId, hostSecret, action, id }) : undefined}
+                onAdd={(song) => addToQueue(song as VideoItem)}
+              />
+          </div>
         )}
         {activeTab === 'admin' && canControl && <TripSettings roomId={roomId} hostSecret={hostSecret} />}
         {activeTab === 'admin' && (

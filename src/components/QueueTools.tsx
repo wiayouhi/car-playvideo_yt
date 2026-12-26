@@ -8,7 +8,11 @@ type Props = { roomId: string; hostSecret: string; canManage: boolean; locked?: 
 
 export default function QueueTools({ roomId, hostSecret, canManage, locked, hidden, queue, currentIndex, onAdd, onRequestNext }: Props) {
   const [favs, setFavs] = useState<Song[]>([]);
-  useEffect(() => { try { setFavs(JSON.parse(localStorage.getItem('favorites') || '[]')); } catch { /* empty */ } }, []);
+  useEffect(() => {
+    const load = () => { try { setFavs(JSON.parse(localStorage.getItem('favorites') || '[]')); } catch { /* empty */ } };
+    load(); window.addEventListener('favorites', load);
+    return () => window.removeEventListener('favorites', load);
+  }, []);
   const toggle = (s: Song) => {
     const next = favs.some((f) => f.videoId === s.videoId) ? favs.filter((f) => f.videoId !== s.videoId) : [s, ...favs];
     setFavs(next);
@@ -38,7 +42,6 @@ export default function QueueTools({ roomId, hostSecret, canManage, locked, hidd
       ))}
     </section>
   );
-  const played = queue.slice(0, currentIndex < 0 ? queue.length : currentIndex).reverse().slice(0, 10);
   return (
     <div style={{ maxWidth: 860, margin: '16px auto' }}>
       {canManage && <button type="button" className="btn btn-secondary btn-sm" style={{ marginBottom: 12 }} onClick={() => act('lock')}>
@@ -47,9 +50,6 @@ export default function QueueTools({ roomId, hostSecret, canManage, locked, hidd
       {canManage && <button type="button" className="btn btn-secondary btn-sm" style={{ marginBottom: 12, marginLeft: 8 }} onClick={() => act('visibility')}>
         {hidden ? 'ห้องส่วนตัว (ซ่อนจากหน้าแรก)' : 'ห้องสาธารณะ กดเพื่อซ่อน'}
       </button>}
-      {canManage && list('จัดลำดับคิว', queue.slice(currentIndex + 1), true)}
-      {currentIndex >= 0 && list('กำลังเล่น', queue.slice(currentIndex, currentIndex + 1))}
-      {list('เล่นไปแล้ว', played)}
       {list('เพลงโปรดของฉัน', favs)}
     </div>
   );
