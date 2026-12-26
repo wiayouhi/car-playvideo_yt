@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState , useRef } from 'react';
 import { ArrowLeft, Check, History, Plus, Search, SkipForward, X } from 'lucide-react';
 import { addRecentSearch, getRecentSearches } from '@/lib/cookies';
 import type { MItem, Page } from '@/lib/ytmusic';
@@ -30,13 +30,16 @@ async function searchPage(q: string, tab: string): Promise<Page> {
   if (/^https?:/i.test(q)) return { sections: [{ title: 'จากลิงก์', items: await legacy(q) }] };
   const keys = tab === 'all' ? TABS.slice(1).map((t) => t[0]) : [tab];
   const lists = await Promise.all(keys.map((k) => find(q, k).catch(() => [] as MItem[])));
-  let sections: Page['sections'] = keys.map((k, i) => ({ title: TABS.find((t) => t[0] === k)![1], items: tab === 'all' ? lists[i].slice(0, k === 'songs' ? 5 : 10) : lists[i] })).filter((s) => s.items.length);
+  let sections: Page['sections'] = keys.map((k, i) => ({ title: TABS.find((t) => t[0] === k)![1], items: tab === 'all' ? lists[i].slice(0, k === 'songs' ? 10 : 10) : lists[i] })).filter((s) => s.items.length);
   // YouTube Music ไม่ตอบ: ใช้ตัวค้นหาเดิม
   if (!sections.length && ['all', 'songs', 'videos'].includes(tab)) sections = [{ title: 'ผลการค้นหา', items: await legacy(q) }];
   if (tab !== 'all') return { sections };
   const norm = (v: string) => v.toLowerCase().replace(/\s+/g, '');
   const n = norm(q);
-  const artist = lists[keys.indexOf('artists')]?.find((m) => norm(m.title).includes(n) || n.includes(norm(m.title)));
+  const artist = lists[keys.indexOf('artists')]?.find((m) => norm(m.title).includes(n));
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const score = (m: MItem) => words.filter((w) => `${m.title} ${m.sub}`.toLowerCase().includes(w)).length;
+  sections.forEach((x) => x.items.sort((l, r) => score(r) - score(l)));
   const top = artist || sections.find((x) => x.items[0]?.videoId)?.items[0] || sections[0]?.items[0];
   return { top, sections: sections.map((x) => ({ ...x, items: x.items.filter((m) => m !== top) })).filter((x) => x.items.length) };
 }
@@ -93,7 +96,7 @@ type Actions = { artist: (m: MItem) => void; open: (m: MItem) => void; add: (m: 
 function By({ m, a }: { m: MItem; a: Actions }) {
   if (!m.by) return <small>{m.sub}</small>;
   const rest = m.sub.split(' • ').filter((x) => x !== m.by).join(' • ');
-  return <small><button type="button" className="sv-by" onClick={(e) => { e.stopPropagation(); a.artist(m); }}>{m.by}</button>{rest && ` • ${rest}`}</small>;
+  return <small>{m.by!.split(/\s*(?:,|&| และ | feat\.? | ft\.? )\s*/).filter(Boolean).map((name, i) => <button type="button" key={name} className="sv-by" onClick={(e) => { e.stopPropagation(); a.artist({ ...m, by: name, byId: name === m.by ? m.byId : undefined }); }}>{i > 0 && ', '}{name}</button>)}{rest && ` • ${rest}`}</small>;
 }
 
 function Big({ m, a, label }: { m: MItem; a: Actions; label: string }) {
@@ -173,10 +176,31 @@ function Detail({ target, a, onBack }: { target: MItem; a: Actions; onBack: () =
           </div>
         )}
         {target.artist && latest && <Big m={latest} a={a} label="ผลงานล่าสุด" />}
+        {target.artist && data?.more && <AllSongs key={data.more} id={data.more} a={a} />}
         {error ? <div className="so-empty">{error}</div> : data ? <Sections page={data} a={a} grid={false} fallback={h?.thumbnail || target.thumbnail} /> : <Skeleton />}
       </div>
     </div>
   );
+}
+
+function AllSongs({ id, a }: { id: string; a: Actions }) {
+  const [items, setItems] = useState<MItem[]>([]);
+  const [next, setNext] = useState<string | undefined>('');
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (next === undefined || !end.current) return;
+    let busy = false;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting || busy) return;
+      busy = true;
+      get<{ items: MItem[]; next?: string }>(`/api/youtube/music?list=${id}${next ? `&token=${encodeURIComponent(next)}` : ''}`)
+        .then((d) => { setItems((s) => [...s, ...d.items]); setNext(d.items.length ? d.next : undefined); })
+        .catch(() => setNext(undefined));
+    }, { rootMargin: '300px' });
+    io.observe(end.current);
+    return () => io.disconnect();
+  }, [id, next]);
+  return <><Sections page={{ sections: [{ title: 'เพลงทั้งหมด', items }] }} a={a} grid={false} /><div ref={end} style={{ minHeight: 24 }}>{next !== undefined && 'กำลังโหลด…'}</div></>;
 }
 
 function Results({ q, tab, a, limit }: { q: string; tab: string; a: Actions; limit?: number }) {
@@ -192,7 +216,7 @@ function Results({ q, tab, a, limit }: { q: string; tab: string; a: Actions; lim
   );
 }
 
-export default function SearchOverlay<T extends Item>({ onClose, onAdd, onRequestNext, added }: { onClose: () => void; onAdd: (t: T) => void; onRequestNext?: (t: T) => void; added: Record<string, boolean> }) {
+export default function SearchOverlay<T extends Item>({ onClose, onAdd, onRequestNext, added, initialArtist }: { onClose: () => void; onAdd: (t: T) => void; onRequestNext?: (t: T) => void;  initialArtist?: string; added: Record<string, boolean> }) {
   const [q, setQ] = useState('');
   const [sent, setSent] = useState('');
   const [tab, setTab] = useState('all');
@@ -230,6 +254,7 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
     if (hit) setStack((s) => [...s, hit]);
   };
   const a: Actions = { added, artist: openArtist, open: (m) => setStack((s) => [...s, m]), add: (m) => onAdd(track(m)), next: onRequestNext && ((m) => onRequestNext(track(m))) };
+  useEffect(() => { if (initialArtist) openArtist({ by: initialArtist, title: '', sub: '', thumbnail: '' }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const typing = !!q.trim() && q !== sent;
   const query = typing ? live : sent;
   const searching = !!q.trim();

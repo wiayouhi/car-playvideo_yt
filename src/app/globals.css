@@ -2543,3 +2543,18 @@ html:not([data-seen]) .page-in{animation-delay:2.2s}
   .np .np-word::after, .np .np-word::before { display: none !important; }
 }
 .np .np-back { font-size: .8em; }
+
+.np-artist,.sv-by+.sv-by{cursor:pointer}
+.np-artist{background:none;border:0;color:inherit;font:inherit;padding:0 4px;text-decoration:underline}
+@media (min-width:1024px){
+ .sam-nav{display:none!important}
+ .ytm-main,.ytm-main>*,.queueView,[class*="queueView"],.sv-enter{max-width:none!important;width:100%!important}
+ [class*="queueView"]{border:0!important}
+ .ytm-main>*{animation:deskIn .4s cubic-bezier(.2,.8,.2,1) both}
+ .ytm-nav-item{transition:background .25s,transform .25s}
+ .ytm-nav-item:hover{transform:translateX(4px)}
+ .sv-tabs button{transition:background .25s,color .25s,transform .2s}
+ .sv-tabs button:active{transform:scale(.94)}
+}
+@keyframes deskIn{from{opacity:0;translate:0 14px}}
+@media (prefers-reduced-motion:reduce){.ytm-main>*{animation:none}}

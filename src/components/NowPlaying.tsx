@@ -41,6 +41,7 @@ type Props = {
   next: Track[];
   playing: boolean;
   onClose: () => void;
+  onArtist?: (name: string) => void;
   onToggle?: () => void;
   onSkip: () => void;
   roomName: string;
@@ -185,6 +186,7 @@ export default function NowPlaying({
   next,
   playing,
   onClose,
+  onArtist,
   onToggle,
   onSkip,
   onMenu,
@@ -880,7 +882,9 @@ export default function NowPlaying({
       )}
 
       <h2 className={'np-meta-text ' + (metaFading ? 'is-fading' : '')}>{shownMeta.title}</h2>
-      <small className={'np-meta-text ' + (metaFading ? 'is-fading' : '')}>{shownMeta.subtitle}</small>
+      <small className={'np-meta-text ' + (metaFading ? 'is-fading' : '')}>{onArtist && track.channelTitle && shownMeta.subtitle === track.channelTitle
+        ? track.channelTitle.replace(/ - Topic$/, '').split(/\s*(?:,|&| และ | feat\.? | ft\.? )\s*/).filter(Boolean).map((name) => <button type="button" key={name} className="np-artist" onClick={() => onArtist(name)}>{name}</button>)
+        : shownMeta.subtitle}</small>
       <div className="np-ctl">
         <button type="button" onClick={() => setView(view === 'lyrics' ? 'art' : 'lyrics')} aria-label="เนื้อเพลง" aria-pressed={view === 'lyrics'}><MessageSquareQuote /></button>
         {onToggle && <button type="button" onClick={onToggle} aria-label={playing ? 'พัก' : 'เล่น'}>{playing ? <Pause size={38} /> : <Play size={38} />}</button>}

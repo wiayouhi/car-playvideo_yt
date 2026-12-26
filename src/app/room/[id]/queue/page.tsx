@@ -165,6 +165,7 @@ export default function QueueRoomPage() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('feed');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [artist, setArtist] = useState('');
   const swipeX = useRef<[number, number] | null>(null);
   const [carQueueMode, setCarQueueMode] = useState<'auto' | 'pin' | 'off'>('auto');
   const [shareOpen, setShareOpen] = useState(false);
@@ -1188,6 +1189,7 @@ export default function QueueRoomPage() {
       </nav>
       {activeTab === 'now' && currentTrack && (
         <NowPlaying
+          onArtist={(name) => { setArtist(name); setSearchOpen(true); }}
           track={currentTrack}
           next={room?.queue.slice(room.currentIndex + 1) || []}
           playing={Boolean(room?.isPlaying)}
@@ -1223,7 +1225,7 @@ export default function QueueRoomPage() {
       <CoverTheme src={currentTrack?.thumbnail} />
       {canControl && <TripGps roomId={roomId} hostSecret={hostSecret} />}
       <DockOnScroll />
-      {searchOpen && <SearchOverlay<VideoItem> onClose={() => setSearchOpen(false)} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
+      {searchOpen && <SearchOverlay<VideoItem> initialArtist={artist} onClose={() => { setSearchOpen(false); setArtist(''); }} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
 
       <VoteBurst count={room?.voteEnabled !== false ? skipVoteCount : 0} need={skipThreshold} mode={voteMode} percent={votePercent} />
       <ShareSheet
