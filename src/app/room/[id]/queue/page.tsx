@@ -18,6 +18,7 @@ import NowPlaying from '@/components/NowPlaying';
 import { TripChip, TripGps, TripSettings } from '@/components/TripMap';
 import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
+import VotePrompt from '@/components/VotePrompt';
 import VoteSettingsCard from '@/components/VoteSettingsCard';
 import QueueTools from '@/components/QueueTools';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from '@/components/SongRequests';
@@ -95,6 +96,7 @@ interface RoomData {
   queue: QueueItem[];
   pendingRequests?: SongRequestSummary[];
   skipVotes?: string[];
+  skipVoteAt?: string;
   currentIndex: number;
   isPlaying: boolean;
   voteEnabled?: boolean;
@@ -1222,16 +1224,17 @@ export default function QueueRoomPage() {
           votePercent={votePercent}
         />
       )}
-      {canControl && skipVotes.length > 0 && (
-        <div className={`ask ${skipVoteCount >= skipThreshold ? 'is-ready' : ''}`} role="alertdialog">
-          <span>
-            <b>ขอข้ามเพลง · {skipVoteCount}/{skipThreshold} ({votePercent}%)</b>
-            <small>{skipVotes.join(', ')}{voteMode === 'admin' ? ' · รอแอดมินยืนยัน' : ''}</small>
-          </span>
-          <button type="button" onClick={() => getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id })}>อนุมัติ</button>
-          <button type="button" onClick={() => getSocket().emit('clear-votes', { roomId, hostSecret })}>ปฏิเสธ</button>
-        </div>
-      )}
+      <VotePrompt
+        names={skipVotes}
+        count={skipVoteCount}
+        need={skipThreshold}
+        startedAt={room?.skipVoteAt}
+        title={currentTrack?.title}
+        voted={hasVoted}
+        onVote={canControl ? undefined : () => getSocket().emit('vote-skip', { roomId, voter: nickname, itemId: currentTrack?.id })}
+        onApprove={canControl ? () => getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id }) : undefined}
+        onReject={canControl ? () => getSocket().emit('clear-votes', { roomId, hostSecret }) : undefined}
+      />
       <CoverTheme src={currentTrack?.thumbnail} />
       {canControl && <TripGps roomId={roomId} hostSecret={hostSecret} />}
       <DockOnScroll />

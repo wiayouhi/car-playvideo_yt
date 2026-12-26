@@ -29,27 +29,7 @@ export function CookieBanner() {
 
   return (
     <div
-      className="animate-spring-up"
-      style={{
-        position: 'fixed',
-        bottom: '18px',
-        left: 0,
-        right: 0,
-        margin: '0 auto',
-        zIndex: 9000,
-        width: 'min(94vw, 660px)',
-        padding: '14px 18px',
-        borderRadius: '22px',
-        background: 'rgba(16, 16, 28, 0.94)',
-        border: '1px solid rgba(168, 85, 247, 0.38)',
-        backdropFilter: 'blur(24px)',
-        WebkitBackdropFilter: 'blur(24px)',
-        boxShadow: '0 20px 60px rgba(0,0,0,0.6)',
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: '12px',
-      }}
+      className="animate-spring-up cookie-glass"
       role="dialog"
       aria-label="ตั้งค่าคุกกี้"
     >

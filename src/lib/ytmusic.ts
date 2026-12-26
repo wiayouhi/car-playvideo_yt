@@ -47,7 +47,7 @@ function collect(n: any, out: Section[], current?: Section) {
   for (const v of Object.values(shelf || n)) collect(v, out, current);
 }
 
-async function call(endpoint: 'search' | 'browse', body: object) {
+async function call(endpoint: 'search' | 'browse' | 'next', body: object) {
   const res = await fetch(`https://music.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: 'https://music.youtube.com' },
@@ -99,4 +99,18 @@ export async function musicSongs(id: string, token?: string): Promise<{ items: M
   const out: Section[] = [];
   collect(scope, out);
   return { items: out.flatMap((s) => s.items).filter((m) => m.videoId), next: find(scope, 'continuationCommand')?.token || find(scope, 'nextContinuationData')?.continuation };
+}
+
+// คิวอัตโนมัติ (radio) ของ YouTube Music จากเพลงตั้งต้น
+export async function musicRadio(videoId: string) {
+  const data = await call('next', { videoId, playlistId: `RDAMVM${videoId}`, isAudioOnly: true });
+  const out: { videoId: string; title: string; channelTitle: string; duration: string; thumbnail: string }[] = [];
+  const walk = (n: any) => {
+    if (!n || typeof n !== 'object') return;
+    const r = n.playlistPanelVideoRenderer;
+    if (r?.videoId) out.push({ videoId: r.videoId, title: text(r.title), channelTitle: text(r.longBylineText).split(' • ')[0], duration: text(r.lengthText), thumbnail: thumb(r) || `https://i.ytimg.com/vi/${r.videoId}/mqdefault.jpg` });
+    else Object.values(n).forEach(walk);
+  };
+  walk(data);
+  return out;
 }

@@ -29,6 +29,7 @@ export const BREAK_STYLES: { id: BreakStyle; label: string; preview: string }[] 
   { id: 'sunset', label: 'ซันเซ็ต', preview: 'linear-gradient(135deg, #fb923c, #f43f5e, #8b5cf6)' },
 ];
 
+export const VOTE_TIMEOUT_MS = 120_000;
 export const VOTE_PERCENT_PRESETS = [25, 50, 75, 100] as const;
 
 export function clampVotePercent(value: unknown, fallback = 50): number {

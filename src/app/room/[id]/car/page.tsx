@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ReactionIcon } from '@/components/Reactions';
 import VoteBurst from '@/components/VoteBurst';
+import VotePrompt from '@/components/VotePrompt';
 import { clampVotePercent, getVoteThreshold, normalizeVoteMode, type VoteMode } from '@/lib/roomVote';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -22,7 +23,6 @@ import {
   SkipForward,
   User,
   Volume2,
-  Vote,
 } from 'lucide-react';
 import TripMap, { useTrip } from '@/components/TripMap';
 import { ensureSocketEndpoint, getSocket } from '@/lib/socket';
@@ -88,6 +88,7 @@ interface RoomData {
   hostNickname: string;
   queue: QueueItem[];
   skipVotes?: string[];
+  skipVoteAt?: string;
   members?: { nickname: string }[];
   currentIndex: number;
   isPlaying: boolean;
@@ -132,7 +133,6 @@ export default function MonitorDisplayPage() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [trackTransition, setTrackTransition] = useState<TrackTransition | null>(null);
   const [queueMode, setQueueMode] = useState<'auto' | 'pin' | 'off'>('auto');
-  const [hiddenVotes, setHiddenVotes] = useState('');
   const [showQR, setShowQR] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -562,13 +562,10 @@ export default function MonitorDisplayPage() {
   const votePercent = clampVotePercent(room?.votePercent, 50);
   const skipVotes = room?.skipVotes || [];
   const skipThreshold = getVoteThreshold(room?.members?.length || 1, votePercent);
-  const skipVoteProgress = Math.min(100, Math.round((skipVotes.length / Math.max(1, skipThreshold)) * 100));
 
   const hudOn = useHud(currentTrack?.id || '', shareOpen || Boolean(currentTrack && (needsTapToPlay || playerError)), HUD_MS);
   const inviteOn = useBriefly(currentTrack && endingId === currentTrack.videoId && !room?.standbyMode ? currentTrack.id : '', INVITE_MS);
   const nextOn = useBriefly(showNextWidget && nextTrack ? nextTrack.id : '', NEXT_MS);
-  const voteKey = currentTrack && skipVotes.length ? skipVotes.join() : '';
-  const voteOn = useBriefly(voteKey, HUD_MS);
   const roomName = room?.name || roomId;
   const ui = useTrip(roomId);
   const queueOpen = Boolean(currentTrack && (queueMode === 'pin' || (queueMode === 'auto' && hudOn)));
@@ -662,24 +659,7 @@ export default function MonitorDisplayPage() {
             </div>
           )}
 
-          {/* Vote-Skip Badge */}
-          {voteKey && hiddenVotes !== voteKey && (
-            <div className={`car-vote-badge ${skipVotes.length >= skipThreshold ? 'is-ready' : ''} ${voteOn ? '' : 'out'}`}>
-              <button type="button" aria-label="ปิด" onClick={() => setHiddenVotes(skipVotes.join())}>×</button>
-              <div className="car-vote-info">
-                <div className="car-vote-title">
-                  <Vote size={17} />
-                  <span>
-                    โหวตข้าม {skipVotes.length}/{skipThreshold} ({votePercent}%)
-                    {voteMode === 'admin' ? ' · รอแอดมิน' : ' · ข้ามอัตโนมัติ'}
-                  </span>
-                </div>
-                <div className="car-vote-bar">
-                  <span style={{ width: `${skipVoteProgress}%` }} />
-                </div>
-              </div>
-            </div>
-          )}
+          <VotePrompt names={skipVotes} count={skipVotes.filter((n) => room?.members?.some((m) => m.nickname === n)).length} need={skipThreshold} startedAt={room?.skipVoteAt} title={currentTrack?.title} />
 
           {/* Floating Emoji Reactions */}
           <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 60 }}>

@@ -15,6 +15,7 @@ import {
   sanitizeBreakMode,
   sanitizeBreakStyle,
   shouldAutoSkipByVote,
+  VOTE_TIMEOUT_MS,
   type BreakContent,
   type BreakPost,
 } from '@/lib/roomVote';
@@ -255,12 +256,11 @@ function sanitizeRoom(roomDoc: { toObject: () => Record<string, unknown> }) {
 }
 
 async function createAutoplaySong(
-  lastTitle: string,
-  lastChannel: string,
-  existingVideoIds: string[]
+  queue: IQueueItem[],
+  index: number
 ) {
   try {
-    const candidate = await findAutoplayCandidate(lastTitle, lastChannel, existingVideoIds);
+    const candidate = await findAutoplayCandidate(queue.slice(0, index + 1), queue.map((q) => q.videoId));
     if (!candidate) return null;
     return {
       id: nanoid(),
@@ -298,6 +298,22 @@ export default async function SocketHandler(
 
   res.socket.server.io = io;
 
+  // โหวตข้ามที่ครบ 2 นาทีแล้วยังไม่ผ่าน ให้ปัดตก (อ่านจากฐานข้อมูล จึงยังทำงานหลังเซิร์ฟเวอร์รีสตาร์ต)
+  setInterval(async () => {
+    try {
+      await connectDB();
+      const stale = { 'skipVotes.0': { $exists: true }, skipVoteAt: { $lt: new Date(Date.now() - VOTE_TIMEOUT_MS) } };
+      for (const { roomId } of await Room.find(stale).select('roomId')) {
+        const room = await Room.findOneAndUpdate({ roomId, ...stale }, { $set: { skipVotes: [] } }, { returnDocument: 'after' });
+        if (!room) continue;
+        io.to(roomId).emit('room-update', { room: sanitizeRoom(room) });
+        io.to(roomId).emit('toast-notify', { type: 'vote', title: 'โหวตข้ามไม่ผ่าน', subtitle: 'ครบ 2 นาทีแล้ว เล่นเพลงนี้ต่อ' });
+      }
+    } catch (err) {
+      console.error('vote-expiry error:', err);
+    }
+  }, 2000);
+
   const advanceToNextTrack = async (
     room: InstanceType<typeof Room>,
     reason: 'skip' | 'vote-skip' | 'ended'
@@ -318,9 +334,7 @@ export default async function SocketHandler(
       let isPlaying = true;
       if (currentIndex >= latest.queue.length) {
         if (latest.autoPlay) {
-          const lastSong = latest.queue[latest.currentIndex];
-          const existingIds = latest.queue.map((q: { videoId: string }) => q.videoId);
-          nextSongAdded = await createAutoplaySong(lastSong.title, lastSong.channelTitle, existingIds);
+          nextSongAdded = await createAutoplaySong(latest.queue, latest.currentIndex);
           if (!nextSongAdded) {
             currentIndex = latest.currentIndex;
             isPlaying = false;
@@ -1173,6 +1187,10 @@ export default async function SocketHandler(
             { returnDocument: 'after' }
           );
           if (!updated) continue;
+          if (!already && updated.skipVotes.length === 1) {
+            updated.skipVoteAt = new Date();
+            await Room.updateOne({ roomId: id }, { $set: { skipVoteAt: updated.skipVoteAt } });
+          }
           const memberNames = new Set(updated.members.map((m: { nickname: string }) => m.nickname));
           const votes = updated.skipVotes.filter((name: string) => memberNames.has(name)).length;
           const pct = clampVotePercent(updated.votePercent, 50);

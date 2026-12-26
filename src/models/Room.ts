@@ -47,6 +47,7 @@ export interface IRoom extends Document {
   queue: IQueueItem[];
   pendingRequests: ISongRequest[];
   skipVotes: string[];
+  skipVoteAt?: Date;
   currentIndex: number;
   isPlaying: boolean;
   voteEnabled?: boolean;
@@ -113,6 +114,7 @@ const RoomSchema = new Schema<IRoom>(
     queue: { type: [QueueItemSchema], default: [] },
     pendingRequests: { type: [SongRequestSchema], default: [] },
     skipVotes: { type: [String], default: [] },
+    skipVoteAt: { type: Date },
     currentIndex: { type: Number, default: -1 },
     isPlaying: { type: Boolean, default: false },
     voteEnabled: { type: Boolean, default: true },

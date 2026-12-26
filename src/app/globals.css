@@ -2657,3 +2657,24 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
   .np.np[class*="view-"] > .np-ctl { position: fixed; right: 28px; top: 50%; translate: 0 -50%; z-index: 5; flex-direction: column; width: 76px !important; gap: 22px !important; margin: 0; padding: 22px 8px !important; border-radius: 99px; }
   .np > .np-ctl button[aria-pressed="true"] { background: #fff; color: #111; border-radius: 50%; }
 }
+
+/* แบนเนอร์คุกกี้แบบกระจก */
+.cookie-glass { position: fixed; bottom: 18px; left: 0; right: 0; margin: 0 auto; z-index: 9000; width: min(94vw, 660px); display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 18px; border-radius: 28px; background: linear-gradient(150deg, #ffffff2b, #ffffff0d); border: 1px solid #ffffff38; -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%); box-shadow: 0 24px 60px #0007, inset 0 1px 0 #ffffff55; }
+.cookie-glass .btn, .cookie-glass .btn-icon { border-radius: 99px; background: #ffffff1a; border: 1px solid #ffffff30; color: #fff; box-shadow: none; }
+.cookie-glass .btn-primary { background: #fff; color: #111; }
+
+/* การ์ดโหวตข้ามเพลง */
+.vp { position: fixed; top: calc(14px + env(safe-area-inset-top)); left: 0; right: 0; margin: 0 auto; z-index: 8500; width: min(94vw, 460px); padding: 16px; border-radius: 26px; color: #fff; background: linear-gradient(150deg, #3a3b4ae6, #16171fe6); border: 1px solid #ffffff38; backdrop-filter: blur(28px) saturate(170%); box-shadow: 0 24px 60px #000a; animation: rise .35s ease-out; }
+.vp-head { display: flex; align-items: center; gap: 12px; }
+.vp-head > div { flex: 1; min-width: 0; }
+.vp b, .vp small { display: block; }
+.vp b { font-size: 17px; }
+.vp small { opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vp-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; background: #ffb020; color: #111; }
+.vp time { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.vp-bar { height: 6px; margin-top: 12px; border-radius: 9px; background: #ffffff1f; overflow: hidden; }
+.vp-bar i { display: block; height: 100%; background: #ffb020; transition: width .5s linear; }
+.vp-btns { display: flex; gap: 8px; margin-top: 12px; }
+.vp-btns button { flex: 1; min-height: 46px; border: 0; border-radius: 99px; background: #ffffff1f; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.vp-btns button.go { background: #fff; color: #111; }
+@media (prefers-reduced-motion: reduce) { .vp { animation: none; } }

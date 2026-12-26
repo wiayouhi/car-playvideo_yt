@@ -1,3 +1,4 @@
+import { musicRadio } from './ytmusic';
 import ytSearch from 'yt-search';
 import { liveVideoIdFromPage, parseYouTubeInput } from './youtubeLink';
 
@@ -213,30 +214,30 @@ export async function searchYouTubeUnlimited(query: string, limit = 14, page = 1
   }
 }
 
+const fold = (v = '') => v.toLowerCase().replace(/\s*-\s*topic$|vevo$|official.*$/g, '').replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+const songKey = (v: string) => fold(v.replace(/\[.*?\]|\(.*?\)/g, '').split(' - ').at(-1));
+
+// สุ่มเพลงต่อจาก radio ของ YouTube Music โดยเลี่ยงศิลปินที่เพิ่งเล่นและเพลงเดิม
 export async function findAutoplayCandidate(
-  lastTitle: string,
-  channelTitle: string,
+  played: { videoId: string; title: string; channelTitle?: string }[],
   existingVideoIds: string[]
 ): Promise<VideoResult | null> {
-  const cleanedTitle = lastTitle
-    .replace(/\[.*?\]|\(.*?\)|official\s*(music\s*)?video|lyric(s)?|audio|mv|4k|hd/gi, '')
-    .replace(/[-|•]+/g, ' ')
-    .trim();
+  const last = played.at(-1);
+  if (!last) return null;
+  const artists = played.slice(-5).map((p) => fold(p.channelTitle)).filter((a) => a.length > 1);
+  const songs = new Set(played.map((p) => songKey(p.title)));
+  const unused = (v: VideoResult) => v.videoId && v.duration !== 'LIVE' && !existingVideoIds.includes(v.videoId) && !songs.has(songKey(v.title));
+  const otherArtist = (v: VideoResult) => !artists.some((a) => fold(v.channelTitle).includes(a) || fold(v.title).includes(a));
+  const pick = (list: VideoResult[]) => list[Math.floor(Math.random() * Math.min(list.length, 12))] || null;
 
-  const searchTerms = [
-    channelTitle ? `${channelTitle} เพลง` : '',
-    cleanedTitle ? `${cleanedTitle} music` : '',
-    'เพลงไทย ฮิต ฟังสบาย',
-  ].filter(Boolean);
-
-  for (const term of searchTerms) {
-    const results = await searchYouTubeUnlimited(term, 15);
-    const candidate = results.find(
-      (v) => v.videoId && !existingVideoIds.includes(v.videoId)
-    );
-    if (candidate) return candidate;
+  const radio = (await musicRadio(last.videoId).catch(() => [] as VideoResult[])).filter(unused);
+  const fresh = pick(radio.filter(otherArtist));
+  if (fresh) return fresh;
+  for (const term of ['เพลงฮิตมาใหม่ official mv', 'เพลงไทย ฮิต ฟังสบาย']) {
+    const found = pick((await searchYouTubeUnlimited(term, 20)).filter((v) => unused(v) && otherArtist(v)));
+    if (found) return found;
   }
-  return null;
+  return pick(radio);
 }
 
 export const FEED_CATEGORIES: { id: string; label: string; query: string }[] = [
