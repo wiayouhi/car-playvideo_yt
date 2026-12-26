@@ -319,6 +319,16 @@ export function TripChip({ roomId, fallback }: { roomId: string; fallback?: stri
   );
 }
 
+/** บอกหน้าจอว่าแผนที่กินความกว้างเท่าไร แถบบนจะได้อยู่แค่ฝั่งซ้าย */
+function SideWidth({ value }: { value: string }) {
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--tm-side-w', value);
+    return () => { root.style.removeProperty('--tm-side-w'); };
+  }, [value]);
+  return null;
+}
+
 export default function TripScreen({ roomId, busy }: { roomId: string; mode?: 'screen'; busy?: boolean }) {
   const trip = useTrip(roomId);
   const note = useGps(trip, roomId, 'screen');
@@ -390,6 +400,7 @@ export default function TripScreen({ roomId, busy }: { roomId: string; mode?: 's
           <i><Icon size={28} /></i><span><b>{head}</b><small>{sub}</small></span>
         </button>
       )}
+      <SideWidth value={open ? width || 'min(440px, 46vw)' : '0px'} />
       {/* หยุด pointer ไว้ตรงนี้ ไม่งั้นการลากจะปลุกแถบคิวแล้วแผนที่หุบ */}
       <aside className={`tm-side ${open ? 'on' : ''} ${dragging ? 'drag' : ''}`} aria-hidden={!open} style={width ? ({ '--w': width } as React.CSSProperties) : undefined} onPointerMove={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
         <div className="tm-grip" role="separator" aria-orientation="vertical" aria-label="ลากเพื่อปรับความกว้างแผนที่"
