@@ -176,8 +176,8 @@ function Detail({ target, a, onBack }: { target: MItem; a: Actions; onBack: () =
           </div>
         )}
         {target.artist && latest && <Big m={latest} a={a} label="ผลงานล่าสุด" />}
-        {target.artist && data?.more && <AllSongs key={data.more} id={data.more} a={a} />}
         {error ? <div className="so-empty">{error}</div> : data ? <Sections page={data} a={a} grid={false} fallback={h?.thumbnail || target.thumbnail} /> : <Skeleton />}
+        {target.artist && data?.more && <AllSongs key={data.more} id={data.more} a={a} />}
       </div>
     </div>
   );
@@ -196,11 +196,14 @@ function AllSongs({ id, a }: { id: string; a: Actions }) {
       get<{ items: MItem[]; next?: string }>(`/api/youtube/music?list=${id}${next ? `&token=${encodeURIComponent(next)}` : ''}`)
         .then((d) => { setItems((s) => [...s, ...d.items]); setNext(d.items.length ? d.next : undefined); })
         .catch(() => setNext(undefined));
-    }, { rootMargin: '300px' });
+    }, { root: end.current.parentElement, rootMargin: '0px 400px 0px 0px' });
     io.observe(end.current);
     return () => io.disconnect();
   }, [id, next]);
-  return <><Sections page={{ sections: [{ title: 'เพลงทั้งหมด', items }] }} a={a} grid={false} /><div ref={end} style={{ minHeight: 24 }}>{next !== undefined && 'กำลังโหลด…'}</div></>;
+  const move = (d: number) => end.current?.parentElement?.scrollBy({ left: d, behavior: 'smooth' });
+  return <section className="as"><h3>เพลงทั้งหมด <button type="button" onClick={() => move(-600)} aria-label="เลื่อนซ้าย">‹</button><button type="button" onClick={() => move(600)} aria-label="เลื่อนขวา">›</button></h3><div className="as-strip">
+    {items.map((m, i) => <div key={`${m.videoId}-${i}`} className="as-item"><img src={m.thumbnail} alt="" loading="lazy" /><span>{m.title}</span><div><button type="button" onClick={() => a.add(m)}>{a.added[m.videoId!] ? '✓ เพิ่มแล้ว' : '+ คิว'}</button>{a.next && <button type="button" onClick={() => a.next!(m)}>ถัดไป</button>}</div></div>)}
+    <div ref={end}>{next !== undefined && 'กำลังโหลด…'}</div></div></section>;
 }
 
 function Results({ q, tab, a, limit }: { q: string; tab: string; a: Actions; limit?: number }) {
@@ -268,7 +271,7 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
             <button type="button" className="so-bar-btn" onClick={() => { setClosing(true); setTimeout(onClose, 300); }} aria-label="กลับ"><ArrowLeft size={22} /></button>
             <div className="so-input-wrap">
               <Search size={18} className="so-input-icon" aria-hidden="true" />
-              <input type="search" autoFocus enterKeyHint="search" value={q} placeholder="ค้นหาเพลง วิดีโอ หรือลิงก์ YouTube" onChange={(e) => { setQ(e.target.value); setSug([]); if (!e.target.value) { setSent(''); setTab('all'); } }} />
+              <input type="search" autoFocus={!initialArtist} enterKeyHint="search" value={q} placeholder="ค้นหาเพลง วิดีโอ หรือลิงก์ YouTube" onChange={(e) => { setQ(e.target.value); setSug([]); if (!e.target.value) { setSent(''); setTab('all'); } }} />
               {q && <button type="button" className="so-clear" onClick={() => swap(() => { setQ(''); setSent(''); setTab('all'); })} aria-label="ล้าง"><X size={18} /></button>}
             </div>
           </form>

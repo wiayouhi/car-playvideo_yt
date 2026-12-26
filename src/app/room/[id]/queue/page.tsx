@@ -1,5 +1,6 @@
 'use client';
 
+import SidePlayer from '@/components/SidePlayer';
 import { FeedList } from '@/components/FeedList';
 import './room-theme.css';
 import { ReactionButton } from '@/components/Reactions';
@@ -1187,6 +1188,7 @@ export default function QueueRoomPage() {
           </button>
         ))}
       </nav>
+      {currentTrack && activeTab !== 'now' && !searchOpen && <SidePlayer track={currentTrack} playing={Boolean(room?.isPlaying)} onOpen={() => setActiveTab('now')} onArtist={(n) => { setArtist(n); setSearchOpen(true); }} />}
       {activeTab === 'now' && currentTrack && (
         <NowPlaying
           onArtist={(name) => { setArtist(name); setSearchOpen(true); }}
