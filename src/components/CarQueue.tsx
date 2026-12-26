@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 type Item = { id: string; title: string; thumbnail: string; addedBy: string };
 type Row = { item: Item; gone: boolean };
 
-export function CarQueue({ open, current, items }: { open: boolean; current?: Item | null; items: Item[] }) {
+export function CarQueue({ open, pinned, current, items }: { open: boolean; pinned?: boolean; current?: Item | null; items: Item[] }) {
   const sig = items.map((t) => t.id).join('|');
   const [state, setState] = useState<{ sig: string; rows: Row[] }>(() => ({ sig, rows: items.map((item) => ({ item, gone: false })) }));
 
@@ -41,7 +41,7 @@ export function CarQueue({ open, current, items }: { open: boolean; current?: It
 
   let n = 0;
   return (
-    <aside className={`cq ${open ? 'on' : ''}`} aria-hidden={!open}>
+    <aside className={`cq ${open ? 'on' : ''} ${pinned ? 'pin' : ''}`} aria-hidden={!open}>
       <div className="cq-inner">
         {current && (
           <div className="cq-now" key={current.id}>

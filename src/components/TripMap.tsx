@@ -5,8 +5,8 @@ import { getSocket } from '@/lib/socket';
 import './trip-map.css';
 
 export type Point = { lat: number; lng: number; name?: string };
-export type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini'; bar: boolean; eco: boolean };
-const OFF: Trip = { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null, origin: null, view: 'always', bar: false, eco: false };
+export type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini'; bar: boolean; eco: boolean; width?: number; widthAt?: number; follow?: boolean; barAuto?: boolean; showSpeed?: boolean; showProgress?: boolean; anim?: boolean; chip?: boolean; showInvite?: boolean; showReq?: boolean; showNext?: boolean; speed?: number | null; speedAt?: number; odo?: number; road?: { next: number; total: number; min: number; at: number } | null };
+const OFF: Trip = { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null, origin: null, view: 'always', bar: false, eco: false, width: 0, widthAt: 0, follow: true, barAuto: true, showSpeed: true, showProgress: true, anim: true, chip: true, showInvite: true, showReq: true, showNext: true };
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const CDN = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl';
 let glLib: Promise<any> | null = null;
@@ -24,7 +24,7 @@ const meters = (a: Point, b: Point) => {
   return Math.hypot(x, (b.lat - a.lat) * r) * 6371000;
 };
 type Step = { distance: number; name: string; maneuver: { type: string; modifier?: string; location: number[] } };
-type Guide = { eta: string; step?: Step; toTurn?: number; ahead?: number[] };
+type Guide = { eta: string; step?: Step; toTurn?: number; ahead?: number[]; pace?: number };
 const turn = (st?: Step): [LucideIcon, string] => {
   if (!st) return [ArrowUp, 'ตรงไป'];
   const { type, modifier: d = '' } = st.maneuver;
@@ -41,7 +41,7 @@ const km = (m: number) => (m < 1000 ? `${Math.round(m)} ม.` : `${(m / 1000).to
 const svg = (d: string) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const FLAG = svg('<path d="M5 21V4m0 0h13l-3 4 3 4H5"/>');
 
-type Path = { line: number[][]; cum: number[]; total: number; steps: { at: number; step: Step }[]; ends: number[] };
+type Path = { line: number[][]; cum: number[]; total: number; pace: number; steps: { at: number; step: Step }[]; ends: number[] };
 /** ตำแหน่งบนเส้นทางที่ใกล้รถที่สุด (ฉายลงบนแต่ละช่วง) */
 function locate(path: Path, p: Point) {
   const k = Math.cos((p.lat * Math.PI) / 180);
@@ -128,7 +128,7 @@ function MapView({ trip, follow, onGuide }: { trip: Trip; follow: boolean; onGui
         told = now;
         const path: Path = s.path;
         const next = path.steps.find((x) => x.at > s.shown + 15);
-        onGuide({ eta: km(Math.max(0, path.total - s.shown)), step: next?.step, toTurn: next && next.at - s.shown, ahead: path.ends.map((e) => Math.max(0, e - s.shown)) });
+        onGuide({ pace: path.pace, eta: km(Math.max(0, path.total - s.shown)), step: next?.step, toTurn: next && next.at - s.shown, ahead: path.ends.map((e) => Math.max(0, e - s.shown)) });
       }
     };
     s.frame = requestAnimationFrame(tick);
@@ -198,18 +198,18 @@ function MapView({ trip, follow, onGuide }: { trip: Trip; follow: boolean; onGui
         for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + meters({ lat: line[i - 1][0], lng: line[i - 1][1] }, { lat: line[i][0], lng: line[i][1] }));
         let at = 0, end = 0;
         const steps = route.legs.flatMap((l: any) => l.steps.map((step: Step) => { const x = { at, step }; at += step.distance; return x; }));
-        s.path = { line, cum, total: route.distance, steps: steps.slice(1), ends: route.legs.map((l: any) => (end += l.distance)) };
+        s.path = { line, cum, total: route.distance, pace: route.duration / (route.distance || 1), steps: steps.slice(1), ends: route.legs.map((l: any) => (end += l.distance)) };
         const hit = s.fix && locate(s.path, { lat: s.fix.raw[0], lng: s.fix.raw[1] });
         if (hit) { s.shown = hit.along; s.fix = { ...s.fix, on: hit.off < 60, along: hit.along, time: performance.now() }; }
         draw(line);
-        onGuide({ eta: km(route.distance), step: steps[1]?.step, toTurn: steps[1]?.at, ahead: s.path.ends });
+        onGuide({ pace: s.path.pace, eta: km(route.distance), step: steps[1]?.step, toTurn: steps[1]?.at, ahead: s.path.ends });
       }).catch(() => { if (s.key === key) { s.key = ''; onGuide({ eta: 'คำนวณเส้นทางไม่ได้ จะลองใหม่' }); } });
   }, [trip, ready, follow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return <div ref={box} className="tm-map" />;
 }
 
-function useTrip(roomId: string) {
+export function useTrip(roomId: string) {
   const [trip, setTrip] = useState<Trip>(OFF);
   useEffect(() => {
     const socket = getSocket();
@@ -234,7 +234,7 @@ function useGps(trip: Trip, roomId: string, mode: 'screen' | 'admin', hostSecret
       setNote('');
       if (Date.now() - at < 1000) return;
       at = Date.now();
-      getSocket().emit('trip-gps', { roomId, hostSecret, from: mode, pos: { lat: coords.latitude, lng: coords.longitude } });
+      getSocket().emit('trip-gps', { roomId, hostSecret, from: mode, pos: { lat: coords.latitude, lng: coords.longitude }, speed: coords.speed });
     }, () => setNote('ดึง GPS ไม่ได้ กรุณาอนุญาตตำแหน่ง (ต้องใช้ HTTPS)'), { enableHighAccuracy: true });
     return () => navigator.geolocation.clearWatch(id);
   }, [sending, roomId, hostSecret, mode]);
@@ -247,25 +247,75 @@ export function TripGps({ roomId, hostSecret }: { roomId: string; hostSecret?: s
   return note ? <div className="tm-warn">{note}</div> : null;
 }
 
-function LineBar({ trip, ahead, head, sub, Icon, onOpen, onHide }: { trip: Trip; ahead: number[]; head: string; sub: string; Icon: LucideIcon; onOpen: () => void; onHide: () => void }) {
+/** ความเร็วรถ (กม./ชม.) หายไปเองถ้าไม่มีข้อมูลใหม่ 8 วินาที */
+function useSpeed(trip: Trip) {
+  const [stale, setStale] = useState(0);
+  useEffect(() => {
+    const t = setTimeout(() => setStale(trip.speedAt || 0), 8000);
+    return () => clearTimeout(t);
+  }, [trip.speedAt]);
+  return trip.speedAt && stale !== trip.speedAt ? trip.speed ?? null : null;
+}
+
+/** สัดส่วนที่เดินทางมาแล้ว 0–1 */
+const progress = (odo = 0, remain?: number) => (remain === undefined || odo + remain <= 0 ? 0 : odo / (odo + remain));
+
+function LineBar({ trip, ahead, head, sub, speed, Icon, onOpen, onHide }: { trip: Trip; ahead: number[]; head: string; sub: string; speed: number | null; Icon: LucideIcon; onOpen: () => void; onHide: () => void }) {
+  const bar = useRef<HTMLDivElement>(null);
+  // บอกจอรถว่าแถบสูงเท่าไร หน้าจอจะหดขึ้นแทนการถูกบัง
+  useEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const watch = new ResizeObserver(() => root.style.setProperty('--tm-bar-h', `${el.offsetHeight}px`));
+    watch.observe(el);
+    return () => { watch.disconnect(); root.style.removeProperty('--tm-bar-h'); };
+  }, []);
   const names = [...trip.stops, ...(trip.dest ? [trip.dest] : [])];
-  const max = ahead.at(-1) || 1;
+  const total = ahead.at(-1);
+  const done = progress(trip.odo, total) * 100;
   return (
-    <div className="tm-bar" onClick={onOpen}>
-      <span className="tm-bar-head"><i><Icon size={22} /></i><b>{head}</b><small>{sub}</small><button type="button" aria-label="ปิดแถบ" onClick={(e) => { e.stopPropagation(); onHide(); }}><Minus size={16} /></button></span>
+    <div ref={bar} className="tm-bar" onClick={onOpen}>
+      <span className="tm-bar-head">
+        <i><Icon size={22} /></i><b>{head}</b><small>{sub}</small>
+        {speed !== null && <span className="tm-speed"><b>{speed}</b> กม./ชม.</span>}
+        {total !== undefined && trip.showProgress !== false && <span className="tm-pct">{Math.round(done)}%</span>}
+        <button type="button" aria-label="ปิดแถบ" onClick={(e) => { e.stopPropagation(); onHide(); }}><Minus size={16} /></button>
+      </span>
       <span className="tm-track">
-        <span className="tm-node bus" style={{ left: 0 }}><Bus size={14} /></span>
+        <span className="tm-done" style={{ width: `${done}%` }} />
         {names.map((p, i) => {
           const d = ahead[i];
+          const left = d === undefined || !total ? ((i + 1) / names.length) * 100 : done + (d / total) * (100 - done);
           return (
-            <span key={i} className={`tm-node ${i === names.length - 1 ? 'end' : ''}`} style={{ left: `${d === undefined ? ((i + 1) / names.length) * 100 : (d / max) * 100}%` }}>
+            <span key={i} className={`tm-node ${i === names.length - 1 ? 'end' : ''}`} style={{ left: `${left}%` }}>
               {i === names.length - 1 ? <Flag size={13} /> : i + 1}
               <small>{d === undefined ? p.name : km(d)}</small>
             </span>
           );
         })}
+        <span className="tm-node bus" style={{ left: `${done}%` }}><Bus size={14} /></span>
       </span>
     </div>
+  );
+}
+
+/** ป้ายระยะทางเล็ก ๆ บนมือถือผู้โดยสาร */
+export function TripChip({ roomId, fallback }: { roomId: string; fallback?: string }) {
+  const trip = useTrip(roomId);
+  const next = trip.stops[0] || trip.dest;
+  const from = trip.pos || trip.origin;
+  if (!trip.enabled || trip.chip === false || !next || !from) return fallback ? <>{fallback}</> : null;
+  const d = trip.road?.next ?? meters(from, next);
+  const state = d < 80 ? 'here' : d < 1000 ? 'near' : '';
+  const text = state === 'here' ? `ถึง ${next.name} แล้ว` : state === 'near' ? `ใกล้ถึง ${next.name} อีก ${km(d)}` : `อีก ${trip.road ? '' : 'ประมาณ '}${km(d)} ถึง ${next.name}`;
+  return (
+    <span className={`tm-chip ${state}`} role="status">
+      <Bus size={13} />
+      <span>{text}</span>
+      {trip.road && !state && <em>~{Math.max(1, Math.round(trip.road.min))} นาที</em>}
+      <i style={{ width: `${progress(trip.odo, trip.road?.total ?? meters(from, trip.dest || next)) * 100}%` }} />
+    </span>
   );
 }
 
@@ -275,7 +325,40 @@ export default function TripScreen({ roomId, busy }: { roomId: string; mode?: 's
   const [guide, setGuide] = useState<Guide>({ eta: '' });
   const [manual, setManual] = useState<boolean | null>(null);
   const [follow, setFollow] = useState(true);
+  useEffect(() => setFollow(trip.follow !== false), [trip.follow]);
+  useEffect(() => {
+    document.documentElement.classList.toggle('tm-still', trip.anim === false);
+    return () => document.documentElement.classList.remove('tm-still');
+  }, [trip.anim]);
   const [hidden, setHidden] = useState(false);
+  const live = useSpeed(trip);
+  const speed = trip.showSpeed === false ? null : live;
+  // รอให้แผงคิวออกจนสุดก่อน ค่อยกางแผนที่
+  const [free, setFree] = useState(!busy);
+  useEffect(() => {
+    const t = setTimeout(() => setFree(!busy), busy ? 0 : 2000);
+    return () => clearTimeout(t);
+  }, [busy]);
+  // ลากบนจอมีผลจนกว่าแอดมินจะตั้งความกว้างใหม่
+  const [local, setLocal] = useState<{ px: number; at: number } | null>(() => {
+    try { return JSON.parse(localStorage.getItem('tm-width-v2') || 'null'); } catch { return null; }
+  });
+  const [dragging, setDragging] = useState(false);
+  const at = trip.widthAt || 0;
+  const width = local && local.at === at ? `min(${local.px}px, 50vw)` : trip.width ? `${trip.width}vw` : null;
+  const resize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const next = { px: Math.round(Math.max(280, Math.min(window.innerWidth / 2, window.innerWidth - e.clientX))), at };
+    setLocal(next);
+    localStorage.setItem('tm-width-v2', JSON.stringify(next));
+  };
+  const sentAt = useRef(0);
+  useEffect(() => {
+    const { ahead, pace } = guide;
+    if (!trip.enabled || !trip.pos || !ahead?.length || !pace || Date.now() - sentAt.current < 4000) return;
+    sentAt.current = Date.now();
+    getSocket().emit('trip-progress', { roomId, next: ahead[0], total: ahead[ahead.length - 1], min: (ahead[0] * pace) / 60 });
+  }, [guide, roomId, trip.enabled, trip.pos]);
   useEffect(() => setManual(null), [trip.view]);
   useEffect(() => setHidden(false), [trip.bar]);
   useEffect(() => {
@@ -290,8 +373,8 @@ export default function TripScreen({ roomId, busy }: { roomId: string; mode?: 's
   const near = away !== null && away < 1000;
   const wanted = manual ?? (trip.view === 'always' || (trip.view === 'near' && near));
   // คิวเปิดอยู่: ยุบแผงข้างเป็นแถบล่าง จอจะได้ไม่แน่น
-  const open = wanted && !busy;
-  const hasBar = trip.bar || Boolean(wanted && busy);
+  const open = wanted && !busy && free;
+  const hasBar = trip.bar || Boolean(trip.barAuto !== false && wanted && (busy || !free));
   const bar = hasBar && !hidden;
   const [Icon, label] = turn(guide.step);
   const toTurn = guide.toTurn;
@@ -300,14 +383,19 @@ export default function TripScreen({ roomId, busy }: { roomId: string; mode?: 's
 
   return (
     <>
-      {bar && <LineBar trip={trip} ahead={guide.ahead || []} head={head} sub={sub} Icon={Icon} onOpen={() => setManual(true)} onHide={() => setHidden(true)} />}
+      {bar && <LineBar trip={trip} ahead={guide.ahead || []} head={head} sub={sub} speed={speed} Icon={Icon} onOpen={() => setManual(true)} onHide={() => setHidden(true)} />}
       {hasBar && hidden && <button type="button" className="tm-show" onClick={() => setHidden(false)}><Route size={16} /> แถบเส้นทาง</button>}
       {!open && !bar && (trip.view !== 'near' || near || manual === false) && (
         <button type="button" className={`tm-mini ${near ? 'near' : ''}`} onClick={() => setManual(true)}>
           <i><Icon size={28} /></i><span><b>{head}</b><small>{sub}</small></span>
         </button>
       )}
-      <aside className={`tm-side ${open ? 'on' : ''}`} aria-hidden={!open}>
+      {/* หยุด pointer ไว้ตรงนี้ ไม่งั้นการลากจะปลุกแถบคิวแล้วแผนที่หุบ */}
+      <aside className={`tm-side ${open ? 'on' : ''} ${dragging ? 'drag' : ''}`} aria-hidden={!open} style={width ? ({ '--w': width } as React.CSSProperties) : undefined} onPointerMove={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+        <div className="tm-grip" role="separator" aria-orientation="vertical" aria-label="ลากเพื่อปรับความกว้างแผนที่"
+          onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); setDragging(true); }}
+          onPointerMove={resize} onLostPointerCapture={() => setDragging(false)}
+          onDoubleClick={() => { setLocal(null); localStorage.removeItem('tm-width-v2'); }} />
         <div className="tm-inner">
           <header>
             <b><Route size={18} /> เส้นทาง <em>BETA</em></b>
@@ -316,7 +404,10 @@ export default function TripScreen({ roomId, busy }: { roomId: string; mode?: 's
           </header>
           <div className={`tm-turn ${near ? 'near' : ''}`} key={label + next?.name}><i><Icon size={28} /></i><span><b>{head}</b><small>{sub}</small></span></div>
           <MapView key={trip.eco ? 'eco' : 'full'} trip={trip} follow={follow} onGuide={setGuide} />
-          {guide.eta && <small>ทั้งเส้นทาง {guide.eta}</small>}
+          <div className="tm-meta">
+            {guide.eta && <small>ทั้งเส้นทาง {guide.eta}</small>}
+            {speed !== null && <span className="tm-speed"><b>{speed}</b> กม./ชม.</span>}
+          </div>
           <ol>{[...trip.stops, ...(trip.dest ? [trip.dest] : [])].slice(0, 2).map((p, i) => <li key={p.name + String(i)}><em>{i + 1}</em><span>{p.name}</span>{guide.ahead?.[i] !== undefined && <small>{km(guide.ahead[i])}</small>}</li>)}</ol>
         </div>
       </aside>
@@ -331,6 +422,11 @@ export function TripSettings({ roomId, hostSecret }: { roomId: string; hostSecre
   const [note, setNote] = useState('');
   const [guide, setGuide] = useState<Guide>({ eta: '' });
   const set = (patch: Partial<Trip>) => getSocket().emit('trip-set', { roomId, hostSecret, patch });
+  const [draft, setDraft] = useState<number | null>(null);
+  const commit = () => { if (draft !== null) set({ width: draft }); setDraft(null); };
+  const toggle = (key: 'follow' | 'barAuto' | 'showSpeed' | 'showProgress' | 'anim' | 'chip' | 'showInvite' | 'showReq' | 'showNext', label: string) => (
+    <div className="tm-line tm-item" key={key}><span>{label}</span><button type="button" role="switch" aria-checked={trip[key] !== false} aria-label={label} className={`tm-switch ${trip[key] !== false ? 'on' : ''}`} onClick={() => set({ [key]: trip[key] === false })}><i /></button></div>
+  );
   const search = async () => {
     if (!q.trim()) return;
     setNote('กำลังค้นหา…');
@@ -371,6 +467,14 @@ export function TripSettings({ roomId, hostSecret }: { roomId: string; hostSecre
           {choice('view', [['always', 'เปิดตลอด'], ['near', 'เมื่อใกล้ถึง'], ['mini', 'วิดเจ็ตเล็ก']])}
           <div className="tm-line tm-item"><span>แถบเส้นทางด้านล่างจอ</span><button type="button" role="switch" aria-checked={trip.bar} aria-label="เปิดปิดแถบเส้นทาง" className={`tm-switch ${trip.bar ? 'on' : ''}`} onClick={() => set({ bar: !trip.bar })}><i /></button></div>
           <div className="tm-line tm-item"><span>โหมดประหยัด (สำหรับจอรุ่นเก่า)</span><button type="button" role="switch" aria-checked={trip.eco} aria-label="เปิดปิดโหมดประหยัด" className={`tm-switch ${trip.eco ? 'on' : ''}`} onClick={() => set({ eco: !trip.eco })}><i /></button></div>
+          <div className="tm-line"><small style={{ flex: 1 }}>ความกว้างแผนที่: {(draft ?? trip.width) ? `${draft ?? trip.width}% ของจอ` : 'อัตโนมัติ'}</small><button type="button" onClick={() => { setDraft(null); set({ width: 0 }); }}>อัตโนมัติ</button></div>
+          <input className="tm-range" type="range" min={20} max={50} aria-label="ความกว้างแผนที่" value={draft ?? (trip.width || 35)} onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+          {toggle('follow', 'แผนที่ตามรถ (ปิด = ดูทั้งเส้นทาง)')}
+          {toggle('barAuto', 'ย่อเป็นแถบล่างตอนคิวเปิด')}
+          {toggle('showSpeed', 'แสดงความเร็วรถ')}
+          {toggle('showProgress', 'แสดงเปอร์เซ็นต์การเดินทาง')}
+          {toggle('anim', 'อนิเมชันแถบเส้นทาง')}
+          {toggle('chip', 'ป้ายระยะทางบนมือถือผู้โดยสาร')}
           <small>ดึง GPS จาก</small>
           {choice('gpsSource', [['screen', 'จอรถ'], ['admin', 'เครื่องแอดมิน']])}
           <form className="tm-line" onSubmit={(e) => { e.preventDefault(); search(); }}>
@@ -385,6 +489,10 @@ export function TripSettings({ roomId, hostSecret }: { roomId: string; hostSecre
           <small>{guide.eta}</small>
         </>
       )}
+      <small>ส่วนอื่นบนจอรถ</small>
+      {toggle('showInvite', 'QR ช่วงเพลงใกล้จบ')}
+      {toggle('showReq', 'ป้ายชื่อคนขอเพลง')}
+      {toggle('showNext', 'การ์ดเพลงถัดไป')}
     </section>
   );
 }

@@ -14,7 +14,7 @@ import { LoadMore, PullRefresh } from '@/components/Scroll';
 import AdminBreak from '@/components/AdminBreak';
 import BreakComposer from '@/components/BreakComposer';
 import NowPlaying from '@/components/NowPlaying';
-import { TripGps, TripSettings } from '@/components/TripMap';
+import { TripChip, TripGps, TripSettings } from '@/components/TripMap';
 import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
 import VoteSettingsCard from '@/components/VoteSettingsCard';
@@ -48,6 +48,7 @@ import {
   Vote,
   Wand2,
   X,
+  Pin,
 } from 'lucide-react';
 import { ensureSocketEndpoint, getSocket } from '@/lib/socket';
 import {
@@ -165,7 +166,7 @@ export default function QueueRoomPage() {
   const [activeTab, setActiveTab] = useState<Tab>('feed');
   const [searchOpen, setSearchOpen] = useState(false);
   const swipeX = useRef<[number, number] | null>(null);
-  const [carQueueVisible, setCarQueueVisible] = useState(true);
+  const [carQueueMode, setCarQueueMode] = useState<'auto' | 'pin' | 'off'>('auto');
   const [shareOpen, setShareOpen] = useState(false);
   const [joinUrl, setJoinUrl] = useState('');
 
@@ -369,6 +370,7 @@ export default function QueueRoomPage() {
           hostSecret: session.hostSecret || '',
           access: session.access,
         });
+        socket.emit('car-queue-get', { roomId });
       };
 
       socket.on('connect', doJoin);
@@ -417,7 +419,7 @@ export default function QueueRoomPage() {
         showToast(`โอนสิทธิ์แอดมินให้ ${newHost} แล้ว`, 'info');
       });
 
-      socket.on('toggle-car-queue', ({ show }: { show: boolean }) => setCarQueueVisible(show));
+      socket.on('toggle-car-queue', ({ mode }: { mode: 'auto' | 'pin' | 'off' }) => setCarQueueMode(mode));
       socket.on('room-deleted', () => router.push('/'));
       socket.on('kicked', (d: { message?: string }) => {
         alert(d?.message || 'คุณถูกเชิญออกจากห้อง');
@@ -683,6 +685,7 @@ export default function QueueRoomPage() {
         {/* Spacer for clean top breathing room (navigation is now a fixed floating capsule!) */}
 
         <PullRefresh onRefresh={refreshFeed} />
+        <TripChip roomId={roomId} />
         {isStandby && (
           <div className="standby-banner-wrap">
             <StandbyHero roomId={roomId} message={room?.standbyMessage} canControl={canControl} now={currentTrack} next={room && room.currentIndex >= 0 ? room.queue.slice(room.currentIndex + 1) : []} onSearch={() => setSearchOpen(true)} hidden={searchOpen}
@@ -1026,10 +1029,17 @@ export default function QueueRoomPage() {
                     />
                     <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>หยุดเพลงชั่วคราวพร้อมหน้าจอพักสวยงาม โดยข้อมูลคิวทั้งหมดไม่ถูกลบ</span>
                   </div>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => { const next = !carQueueVisible; setCarQueueVisible(next); getSocket().emit('toggle-car-queue', { roomId, hostSecret, show: next }); }}>
-                    {carQueueVisible ? <MonitorOff size={15} /> : <MonitorPlay size={15} />}
-                    {carQueueVisible ? 'ซ่อนแถบคิวบนจอภาพ' : 'แสดงแถบคิวบนจอภาพ'}
-                  </button>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <span style={{ fontSize: '13.5px' }}>แถบคิวบนจอภาพ</span>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      {([['auto', 'อัตโนมัติ', MonitorPlay], ['pin', 'เปิดค้าง', Pin], ['off', 'ปิด', MonitorOff]] as const).map(([mode, label, Icon]) => (
+                        <button key={mode} type="button" aria-pressed={carQueueMode === mode} className={`btn btn-sm ${carQueueMode === mode ? 'btn-white' : 'btn-secondary'}`} style={{ flex: 1 }}
+                          onClick={() => getSocket().emit('toggle-car-queue', { roomId, hostSecret, mode }, (ok: boolean) => { if (ok) setCarQueueMode(mode); else showToast('เปลี่ยนแถบคิวไม่สำเร็จ ตรวจสอบสิทธิ์แอดมิน', 'info'); })}>
+                          <Icon size={15} /> {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   {isHost && (
                     <>
                       <button type="button" className="btn btn-danger btn-sm" onClick={() => getSocket().emit('clear-queue', { roomId, hostSecret })}>
@@ -1185,6 +1195,7 @@ export default function QueueRoomPage() {
           onToggle={canControl ? () => getSocket().emit('play-pause', { roomId, hostSecret, isPlaying: !room?.isPlaying }) : undefined}
           onMenu={(m) => { if (m === 'search') { setActiveTab('feed'); setSearchOpen(true); } else setActiveTab(m); }}
           roomName={`${room?.name || ''} (${roomId})`}
+          roomLine={<TripChip roomId={roomId} fallback={`กำลังเล่นในห้อง ${room?.name || ''} (${roomId})`} />}
           onSkip={skipCurrent}
           requests={room?.pendingRequests || []}
           canApproveRequests={canControl}

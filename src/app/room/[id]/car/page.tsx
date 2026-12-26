@@ -14,6 +14,7 @@ import {
   ListMusic,
   Maximize2,
   Minimize2,
+  Pin,
   Play,
   QrCode,
   RefreshCw,
@@ -23,7 +24,7 @@ import {
   Volume2,
   Vote,
 } from 'lucide-react';
-import TripMap from '@/components/TripMap';
+import TripMap, { useTrip } from '@/components/TripMap';
 import { ensureSocketEndpoint, getSocket } from '@/lib/socket';
 import { getRoomSession } from '@/lib/cookies';
 import { PortalLoader } from '@/components/PortalLoader';
@@ -130,7 +131,7 @@ export default function MonitorDisplayPage() {
   const [connected, setConnected] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [trackTransition, setTrackTransition] = useState<TrackTransition | null>(null);
-  const [showQueue, setShowQueue] = useState(true);
+  const [queueMode, setQueueMode] = useState<'auto' | 'pin' | 'off'>('auto');
   const [hiddenVotes, setHiddenVotes] = useState('');
   const [showQR, setShowQR] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -450,6 +451,7 @@ export default function MonitorDisplayPage() {
           isCarView: true,
           hostSecret: session?.hostSecret || '',
         });
+        socket.emit('car-queue-get', { roomId });
       };
 
       socket.on('connect', doJoin);
@@ -498,7 +500,7 @@ export default function MonitorDisplayPage() {
         (playerRef.current as unknown as { setVolume?: (v: number) => void })?.setVolume?.(volume);
         pushNotification({ title: `ระดับเสียง ${volume}%`, subtitle: 'ปรับโดยแอดมิน' });
       });
-      socket.on('toggle-car-queue', ({ show }: { show: boolean }) => setShowQueue(show));
+      socket.on('toggle-car-queue', ({ mode }: { mode: 'auto' | 'pin' | 'off' }) => setQueueMode(mode));
 
       socket.on('song-added', (d: { title: string; thumbnail: string; addedBy: string }) => {
         pushNotification({
@@ -568,6 +570,8 @@ export default function MonitorDisplayPage() {
   const voteKey = currentTrack && skipVotes.length ? skipVotes.join() : '';
   const voteOn = useBriefly(voteKey, HUD_MS);
   const roomName = room?.name || roomId;
+  const ui = useTrip(roomId);
+  const queueOpen = Boolean(currentTrack && (queueMode === 'pin' || (queueMode === 'auto' && hudOn)));
 
   return (
     <div className={`car-root ${hudOn ? '' : 'hud-off'}`} style={{ position: 'relative', width: '100vw', height: '100vh', overflow: 'hidden', background: '#000', display: 'flex', flexDirection: 'column' }}>
@@ -586,7 +590,7 @@ export default function MonitorDisplayPage() {
           <button type="button" className={`vote-switch hud-item ${room?.voteEnabled === false ? '' : 'on'}`} aria-pressed={room?.voteEnabled !== false} onClick={() => getSocket().emit('toggle-vote', { roomId, fromDisplay: true, enabled: room?.voteEnabled === false })}><i />โหวต{room?.voteEnabled === false ? 'ปิด' : 'เปิด'}</button>
           <button type="button" className="btn-icon hud-item" onClick={() => getSocket().emit('vote-skip', { roomId, voter: displayLabel })} title="ข้ามเพลง"><SkipForward size={16} /></button>
           <button type="button" className="btn-icon hud-item" onClick={() => setShowQR((v) => !v)} title="QR Code"><QrCode size={16} /></button>
-          <button type="button" className="btn-icon hud-item" onClick={() => setShowQueue((v) => !v)} title="ซ่อน/แสดงคิว">{showQueue ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+          <button type="button" className="btn-icon hud-item" onClick={() => setQueueMode((m) => (m === 'auto' ? 'pin' : m === 'pin' ? 'off' : 'auto'))} title={`คิว: ${queueMode === 'auto' ? 'อัตโนมัติ' : queueMode === 'pin' ? 'เปิดค้าง' : 'ปิด'}`} aria-label="เปลี่ยนโหมดแถบคิว">{queueMode === 'auto' ? <Eye size={16} /> : queueMode === 'pin' ? <Pin size={16} /> : <EyeOff size={16} />}</button>
           <button type="button" className="btn-icon hud-item" onClick={toggleFullscreen} title="เต็มจอ">{isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
         </div>
         <PingChip connected={connected} />
@@ -638,7 +642,7 @@ export default function MonitorDisplayPage() {
           )}
 
           {currentTrack && joinUrl && (
-            <EndInvite on={inviteOn} url={qrUrl} roomId={String(roomId).toUpperCase()} pin={pin} quick={Boolean(joinKey)} />
+            <EndInvite on={inviteOn && ui.showInvite !== false} url={qrUrl} roomId={String(roomId).toUpperCase()} pin={pin} quick={Boolean(joinKey)} />
           )}
 
           <CoverTheme src={currentTrack?.thumbnail} />
@@ -648,7 +652,7 @@ export default function MonitorDisplayPage() {
           {!currentTrack && <InviteStage url={joinUrl ? qrUrl : ''} roomId={roomId} roomName={roomName} pin={pin} />}
 
           {/* Requester Badge */}
-          {currentTrack && (
+          {currentTrack && ui.showReq !== false && (
             <div className="hud-req hud-glass hud-item">
               <span><User size={15} /></span>
               <div>
@@ -692,7 +696,7 @@ export default function MonitorDisplayPage() {
           <Island note={notif} leaving={notifLeaving} />
 
           {/* Up Next Widget */}
-          {showNextWidget && nextTrack && (
+          {showNextWidget && nextTrack && ui.showNext !== false && (
             <div key={nextTrack.videoId} className={`next-card hud-glass ${nextOn ? '' : 'out'}`}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={nextTrack.thumbnail} alt="" />
@@ -705,9 +709,9 @@ export default function MonitorDisplayPage() {
           )}
         </div>
 
-        <CarQueue open={Boolean(showQueue && currentTrack && hudOn)} current={currentTrack} items={upcomingTracks} />
+        <CarQueue open={queueOpen} pinned={queueMode === 'pin'} current={currentTrack} items={upcomingTracks} />
 
-        <TripMap roomId={roomId} busy={Boolean(showQueue && currentTrack && hudOn)} />
+        <TripMap roomId={roomId} busy={queueOpen} />
       </div>
 
       {showQR && <InviteStage url={joinUrl ? qrUrl : ''} roomId={roomId} roomName={roomName} pin={pin} onClose={() => setShowQR(false)} />}

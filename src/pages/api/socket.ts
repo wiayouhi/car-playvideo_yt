@@ -226,9 +226,16 @@ const breakPostCooldown = new Map<string, number>();
 
 // แผนที่รถ: เก็บในหน่วยความจำ ค่าเริ่มต้นปิด
 type Point = { lat: number; lng: number; name?: string };
-type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini'; bar: boolean; eco: boolean };
+type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini'; bar: boolean; eco: boolean; width?: number; widthAt?: number; follow?: boolean; barAuto?: boolean; showSpeed?: boolean; showProgress?: boolean; anim?: boolean; chip?: boolean; showInvite?: boolean; showReq?: boolean; showNext?: boolean; speed?: number | null; speedAt?: number; odo?: number; road?: { next: number; total: number; min: number; at: number } | null };
 const trips = new Map<string, Trip>();
-const tripOf = (id: string): Trip => trips.get(id) || { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null, origin: null, view: 'always', bar: false, eco: false };
+const anchors = new Map<string, Point>(); // จุดล่าสุดที่ใช้สะสมระยะทาง
+const fixes = new Map<string, { pos: Point; at: number }>(); // ใช้คำนวณความเร็วเมื่ออุปกรณ์ไม่ส่งมา
+const carQueueModes = new Map<string, 'auto' | 'pin' | 'off'>();
+const meters = (a: Point, b: Point) => {
+  const r = Math.PI / 180;
+  return Math.hypot((b.lng - a.lng) * r * Math.cos(((a.lat + b.lat) / 2) * r), (b.lat - a.lat) * r) * 6371000;
+};
+const tripOf = (id: string): Trip => trips.get(id) || { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null, origin: null, view: 'always', bar: false, eco: false, width: 0, widthAt: 0, follow: true, barAuto: true, showSpeed: true, showProgress: true, anim: true, chip: true, showInvite: true, showReq: true, showNext: true };
 const point = (p?: Point | null): Point | null => (p && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 ? { lat: Number(p.lat), lng: Number(p.lng), name: String(p.name || '').slice(0, 100) } : null);
 
 function readBreakContent(roomId: string, allowMemberPosts = true): BreakContent {
@@ -1048,28 +1055,59 @@ export default async function SocketHandler(
         if (['always', 'near', 'mini'].includes(patch.view)) t.view = patch.view;
         if ('bar' in patch) t.bar = Boolean(patch.bar);
         if ('eco' in patch) t.eco = Boolean(patch.eco);
+        for (const k of ['follow', 'barAuto', 'showSpeed', 'showProgress', 'anim', 'chip', 'showInvite', 'showReq', 'showNext'] as const) if (k in patch) t[k] = Boolean(patch[k]);
+        // 0 = อัตโนมัติ, ไม่งั้นเป็น % ของความกว้างจอ
+        if (Number.isFinite(patch.width)) { t.width = patch.width ? Math.round(Math.max(20, Math.min(50, patch.width))) : 0; t.widthAt = Date.now(); }
         if ('origin' in patch) t.origin = point(patch.origin);
         if ('dest' in patch) t.dest = point(patch.dest);
         if (Array.isArray(patch.stops)) t.stops = patch.stops.slice(0, 10).map(point).filter(Boolean) as Point[];
-        if (!t.enabled) t.pos = null;
+        if ('enabled' in patch || 'dest' in patch || 'origin' in patch) { t.odo = 0; anchors.delete(id); }
+        if (['enabled', 'dest', 'origin', 'stops', 'gpsSource'].some((k) => k in patch)) t.road = null;
+        if (!t.enabled || 'gpsSource' in patch) { t.pos = null; t.speed = null; fixes.delete(id); anchors.delete(id); }
         trips.set(id, t);
         io.to(id).emit('trip-state', t);
       } catch (err) {
         console.error('trip-set error:', err);
       }
     });
-    socket.on('trip-gps', async ({ roomId, hostSecret, from, pos } = {}) => {
+    socket.on('trip-gps', async ({ roomId, hostSecret, from, pos, speed } = {}) => {
       try {
         const id = String(roomId).trim().toUpperCase();
         const t = tripOf(id);
         if (!t.enabled || from !== t.gpsSource || !point(pos)) return;
         if (from === 'admin' && !(await tripAdmin(id, hostSecret))) return;
         const next = { ...tripOf(id), pos: point(pos) };
+        const here = next.pos!;
+        const now = Date.now();
+        const last = fixes.get(id);
+        fixes.set(id, { pos: here, at: now });
+        let mps: number | null = typeof speed === 'number' && speed >= 0 && speed < 90 ? speed : null;
+        if (mps === null && last && now - last.at < 10000) mps = meters(last.pos, here) / Math.max(1, (now - last.at) / 1000);
+        next.speed = mps === null || mps >= 90 ? null : mps < 1 ? 0 : Math.round(mps * 3.6);
+        next.speedAt = now;
+        // สะสมเฉพาะเมื่อขยับเกิน 15 ม. กัน GPS แกว่งตอนจอด
+        const anchor = anchors.get(id);
+        const moved = anchor ? meters(anchor, here) : 0;
+        if (!anchor || moved > 15) {
+          anchors.set(id, here);
+          if (moved < 2000) next.odo = (next.odo || 0) + moved;
+        }
+        if (next.road && now - next.road.at > 15000) next.road = null;
         trips.set(id, next);
         io.to(id).emit('trip-state', next);
       } catch (err) {
         console.error('trip-gps error:', err);
       }
+    });
+
+    // ระยะทางตามถนนที่จอรถคำนวณได้ ส่งต่อให้มือถือผู้โดยสาร
+    socket.on('trip-progress', ({ roomId, next, total, min } = {}) => {
+      const id = String(roomId).trim().toUpperCase();
+      const t = tripOf(id);
+      if (!t.enabled || !socket.rooms.has(id) || ![next, total, min].every((n) => Number.isFinite(n) && n >= 0)) return;
+      const updated = { ...t, road: { next, total, min, at: Date.now() } };
+      trips.set(id, updated);
+      io.to(id).emit('trip-state', updated);
     });
 
     socket.on('toggle-vote', async ({ roomId, hostSecret, enabled, fromDisplay }) => {
@@ -1284,15 +1322,22 @@ export default async function SocketHandler(
       }
     });
 
-    // Toggle Car Queue (verified Host/Mod)
-    socket.on('toggle-car-queue', async ({ roomId, hostSecret, show }) => {
+    // โหมดแถบคิวบนจอรถ: auto = ซ่อนเอง, pin = เปิดค้าง, off = ปิดค้าง
+    socket.on('car-queue-get', ({ roomId } = {}) => {
+      socket.emit('toggle-car-queue', { mode: carQueueModes.get(String(roomId).trim().toUpperCase()) || 'auto' });
+    });
+    socket.on('toggle-car-queue', async ({ roomId, hostSecret, mode } = {}, reply?: (ok: boolean) => void) => {
       try {
+        if (!['auto', 'pin', 'off'].includes(mode)) return reply?.(false);
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
-        io.to(room.roomId).emit('toggle-car-queue', { show: Boolean(show) });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return reply?.(false);
+        carQueueModes.set(room.roomId, mode);
+        io.to(room.roomId).emit('toggle-car-queue', { mode });
+        reply?.(true);
       } catch (err) {
         console.error('toggle-car-queue error:', err);
+        reply?.(false);
       }
     });
 

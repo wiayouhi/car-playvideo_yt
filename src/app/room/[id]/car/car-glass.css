@@ -73,6 +73,11 @@
 .car-root.hud-off .cq { transition: width .55s cubic-bezier(.22,1,.36,1) 1.35s, visibility 0s 1.9s; }
 .car-root.hud-off .cq .cq-inner { transition: opacity .3s 1.35s, transform .45s 1.35s; }
 
+/* คิวเปิดค้าง: ไม่ออกตามแถบข้อมูล */
+.car-root.hud-off .cq.pin .cq-now, .car-root.hud-off .cq.pin h3, .car-root.hud-off .cq.pin li { opacity: 1; translate: 0 0; transition-delay: 0s; }
+.car-root.hud-off .cq.pin { transition: width .55s cubic-bezier(.22,1,.36,1); }
+.car-root.hud-off .cq.pin .cq-inner { transition-delay: 0s; }
+
 /* หน้าไม่มีเพลง / QR เต็มจอ */
 .inv { position: absolute; inset: 0; z-index: 10; display: flex; overflow: hidden auto; background: #0a0d22; }
 .inv-modal { position: fixed; z-index: 90; cursor: pointer; animation: invFade .35s both; }

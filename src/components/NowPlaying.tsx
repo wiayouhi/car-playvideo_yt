@@ -41,6 +41,7 @@ type Props = {
   onToggle?: () => void;
   onSkip: () => void;
   roomName: string;
+  roomLine?: React.ReactNode;
   onMenu: (m: 'feed' | 'search' | 'playlist') => void;
   requests: SongRequestSummary[];
   canApproveRequests: boolean;
@@ -177,6 +178,7 @@ export default function NowPlaying({
   onSkip,
   onMenu,
   roomName,
+  roomLine,
   requests,
   canApproveRequests,
   onRequestTrack,
@@ -746,7 +748,7 @@ export default function NowPlaying({
         <div className="np-canvas-scrim" />
       </div>
 
-      <small className="np-room">กำลังเล่นในห้อง {roomName}</small>
+      <small className="np-room">{roomLine || `กำลังเล่นในห้อง ${roomName}`}</small>
       <div className="np-top">
         <button type="button" onClick={() => leave(onClose)} aria-label="ปิด"><ChevronDown size={28} /></button>
         <button type="button" onClick={() => leave(() => onMenu('feed'))}>หน้าแรก</button>
