@@ -127,6 +127,17 @@
 @keyframes slide-in { from { opacity: 0; translate: 40px 0; } }
 .so .sv .sv-acts .sv-next, .so.sv .sv-acts .sv-next { display: flex; width: auto; gap: 5px; padding: 0 12px; border-radius: 99px; font-size: 12px; white-space: nowrap; }
 
-.sv-hit { display: grid; gap: 10px; align-content: start; min-width: 0; }
+/* ผลลัพธ์ที่ตรงที่สุด: การ์ดเพลงอยู่บน การ์ด MV อยู่ล่าง */
+.sv-hit { display: grid; gap: 12px; align-content: start; min-width: 0; margin-top: 16px; }
+.so.sv .sv-hit .sv-big { margin: 0; }
 .sv-big .sv-mv { width: 100%; aspect-ratio: 16/9; border: 0; border-radius: 18px; background: #000; }
-.sv-big:has(.sv-mv) { flex-direction: column; align-items: stretch; }
+.sv-big.sv-mvcard { flex-direction: column; flex-wrap: nowrap; align-items: stretch; cursor: default; }
+.sv-big.sv-mvcard > div { flex: none; }
+.so .sv-big .sv-mv-play { position: relative; display: grid; place-items: center; overflow: hidden; padding: 0; color: #fff; cursor: pointer; }
+.so .sv-big .sv-mv-play img { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; aspect-ratio: auto; border-radius: 0; opacity: .7; }
+.sv-mv-play svg { position: relative; }
+@media (min-width: 1024px) {
+  .sv-all > .sv-hit { margin-top: 22px; }
+  /* สองการ์ดสูงกว่าจอได้ จึงไม่ตรึงไว้ ให้เลื่อนดูปุ่มด้านล่างได้ */
+  .sv-all > .sv-hit:has(.sv-mvcard) { position: static; }
+}

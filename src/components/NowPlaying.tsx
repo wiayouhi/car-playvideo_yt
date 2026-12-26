@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward, SlidersHorizontal, RefreshCw, BookOpen, X } from 'lucide-react';
+import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward, SlidersHorizontal, RefreshCw, BookOpen, Trash2, X } from 'lucide-react';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
 import { AmbientCanvas, CrossfadeMedia, canPlayNativeHls } from './NowPlayingCanvas';
 import { getSocket } from '@/lib/socket';
@@ -51,6 +51,9 @@ type Props = {
   canApproveRequests: boolean;
   onRequestTrack: (id: string) => void;
   onRequestJump: (id: string) => void;
+  onRemoveTrack?: (id: string) => void;
+  allowMemberRemove?: boolean;
+  onToggleMemberRemove?: () => void;
   onRequestDecision: (id: string, approved: boolean) => void;
   requestVoting: RequestVoting;
   hasVotedSkip: boolean;
@@ -196,6 +199,9 @@ export default function NowPlaying({
   canApproveRequests,
   onRequestTrack,
   onRequestJump,
+  onRemoveTrack,
+  allowMemberRemove = false,
+  onToggleMemberRemove,
   onRequestDecision,
   requestVoting,
   hasVotedSkip,
@@ -816,6 +822,9 @@ export default function NowPlaying({
                 </button>
               )}
               <button type="button" onClick={() => leave(() => onMenu('search'))}><Plus size={17} /> ค้นหาเพื่อขอเพลง</button>
+              {onToggleMemberRemove && (
+                <button type="button" onClick={onToggleMemberRemove} aria-pressed={allowMemberRemove}><Trash2 size={17} /> ให้ทุกคนลบคิว: {allowMemberRemove ? 'เปิด' : 'ปิด'}</button>
+              )}
             </div>
             <SongRequests requests={requests} canApprove={canApproveRequests} onDecision={onRequestDecision} voting={requestVoting} />
             {next.length ? next.map((t, i) => (
@@ -826,6 +835,7 @@ export default function NowPlaying({
                 {t.id && !standbyLocked && <div className="np-track-actions">
                   {i > 0 && <button type="button" className="queue-request-button" onClick={() => onRequestTrack(t.id!)}><ListPlus size={16} /> {canApproveRequests ? 'แซงคิว' : 'ขอแซงคิว'}</button>}
                   <button type="button" className="queue-request-button" onClick={() => onRequestJump(t.id!)}><Play size={16} /> {canApproveRequests ? 'ข้ามไป' : 'ขอข้ามไป'}</button>
+                  {onRemoveTrack && <button type="button" className="queue-request-button danger" onClick={() => { if (window.confirm(`ลบ “${t.title}” ออกจากคิว?`)) onRemoveTrack(t.id!); }}><Trash2 size={16} /> ลบ</button>}
                 </div>}
               </div>
             )) : <p>ยังไม่มีเพลงถัดไป</p>}

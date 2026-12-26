@@ -109,6 +109,8 @@ interface RoomData {
   breakAllowMemberPosts?: boolean;
   autoPlay: boolean;
   lockQueue?: boolean;
+  locked?: boolean;
+  allowMemberRemove?: boolean;
   standbyMode?: boolean;
   standbyMessage?: string;
   members: Member[];
@@ -613,6 +615,10 @@ export default function QueueRoomPage() {
     skipApproval,
     onVote: (requestId) => { getSocket().emit('vote-song-request', { roomId, requestId }); },
   };
+  const allowMemberRemove = Boolean(room?.allowMemberRemove);
+  const canRemoveUpcoming = canControl || (allowMemberRemove && !isStandby && !room?.lockQueue && !room?.locked);
+  const removeTrack = (itemId: string) => getSocket().emit('remove-from-queue', { roomId, itemId, hostSecret });
+  const toggleMemberRemove = () => getSocket().emit('toggle-member-remove', { roomId, hostSecret, enabled: !allowMemberRemove });
   const displayedGrid = searchQuery.trim() ? searchResults : feedItems;
 
   return (
@@ -794,6 +800,11 @@ export default function QueueRoomPage() {
             <button type="button" className="btn btn-secondary" onClick={() => setSearchOpen(true)}>
               <Search size={16} /> ค้นหาเพื่อขอเพลง
             </button>
+            {canControl && (
+              <button type="button" className={`vote-switch ${allowMemberRemove ? 'on' : ''}`} style={{ alignSelf: 'flex-start' }} aria-pressed={allowMemberRemove} onClick={toggleMemberRemove}>
+                <i />ให้ทุกคนลบเพลงในคิว: {allowMemberRemove ? 'เปิด' : 'ปิด'}
+              </button>
+            )}
             <SongRequests requests={visibleRequests} canApprove={canControl} onDecision={decideRequest} voting={requestVoting} />
 
             {!room?.queue.length ? (
@@ -806,12 +817,13 @@ export default function QueueRoomPage() {
                 queue={room.queue}
                 currentIndex={room.currentIndex}
                 canControl={canControl}
+                canRemoveUpcoming={canRemoveUpcoming}
                 locked={memberLockedByBreak}
                 skipLabel={canControl ? 'ข้ามเพลง' : hasVoted ? (skipApproval ? 'ยกเลิกคำขอข้าม' : 'ยกเลิกโหวตข้าม') : 'ขอข้ามเพลง'}
                 onSkip={skipCurrent}
                 onNext={requestTrackNext}
                 onJump={requestTrackJump}
-                onRemove={(itemId) => getSocket().emit('remove-from-queue', { roomId, itemId, hostSecret })}
+                onRemove={removeTrack}
                 onPlayNow={(itemId, index) => getSocket().emit('jump-to-track', { roomId, hostSecret, itemId, index })}
                 onMove={isHost ? (action, id) => getSocket().emit('admin-queue', { roomId, hostSecret, action, id }) : undefined}
                 onAdd={(song) => addToQueue(song as VideoItem)}
@@ -972,7 +984,7 @@ export default function QueueRoomPage() {
                 onSkip={skipCurrent}
                 onNext={requestTrackNext}
                 onJump={requestTrackJump}
-                onRemove={(itemId) => getSocket().emit('remove-from-queue', { roomId, itemId, hostSecret })}
+                onRemove={removeTrack}
                 onPlayNow={(itemId, index) => getSocket().emit('jump-to-track', { roomId, hostSecret, itemId, index })}
                 onMove={isHost ? (action, id) => getSocket().emit('admin-queue', { roomId, hostSecret, action, id }) : undefined}
                 onAdd={(song) => addToQueue(song as VideoItem)}
@@ -1028,6 +1040,13 @@ export default function QueueRoomPage() {
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <span style={{ fontSize: '13.5px' }}>ล็อกคิว (ห้ามคนอื่นเพิ่มเพลง)</span>
                     <MdSwitch checked={Boolean(room?.lockQueue)} onChange={(c) => getSocket().emit('toggle-lock-queue', { roomId, hostSecret, lockQueue: c })} />
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                    <span style={{ fontSize: '13.5px' }}>
+                      ให้คนทั่วไปลบเพลงในคิวได้
+                      <small style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)' }}>เฉพาะเพลงที่รอคิว ใช้ไม่ได้ตอนล็อกคิวหรือพักหน้าจอ</small>
+                    </span>
+                    <MdSwitch checked={allowMemberRemove} onChange={(c) => getSocket().emit('toggle-member-remove', { roomId, hostSecret, enabled: c })} />
                   </div>
                   <div style={{ padding: '12px', borderRadius: '12px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1221,6 +1240,9 @@ export default function QueueRoomPage() {
           canApproveRequests={canControl}
           onRequestTrack={requestTrackNext}
           onRequestJump={requestTrackJump}
+          onRemoveTrack={canRemoveUpcoming ? removeTrack : undefined}
+          allowMemberRemove={allowMemberRemove}
+          onToggleMemberRemove={canControl ? toggleMemberRemove : undefined}
           onRequestDecision={decideRequest}
           requestVoting={requestVoting}
           hasVotedSkip={hasVoted}

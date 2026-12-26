@@ -5,7 +5,7 @@ import { getSocket } from '@/lib/socket';
 
 type Song = { id: string; videoId: string; title: string; thumbnail: string; channelTitle?: string; duration?: string; addedBy: string };
 type Props = {
-  queue: Song[]; currentIndex: number; canControl: boolean; locked?: boolean; skipLabel: string;
+  queue: Song[]; currentIndex: number; canControl: boolean; canRemoveUpcoming?: boolean; locked?: boolean; skipLabel: string;
   onSkip: () => void; onNext: (id: string) => void; onJump: (id: string) => void; onRemove: (id: string) => void;
   onPlayNow: (id: string, index: number) => void; onMove?: (action: 'next' | 'up' | 'down', id: string) => void; onAdd: (s: Song) => void;
 };
@@ -68,7 +68,7 @@ export default function QueueList(p: Props) {
   const act = (label: string, icon: React.ReactNode, run: () => void, danger = false) => (
     <button type="button" className={danger ? 'danger' : ''} onClick={run}>{icon}{label}</button>
   );
-  const remove = (s: Song) => p.canControl && act('ลบ', <Trash2 size={15} />, () => p.onRemove(s.id), true);
+  const remove = (s: Song, waiting = false) => (p.canControl || (waiting && p.canRemoveUpcoming)) && act('ลบ', <Trash2 size={15} />, () => p.onRemove(s.id), true);
   const fav = (s: Song) => act('เพลงโปรด', <Heart size={15} />, () => favorite(s));
 
   return (
@@ -93,7 +93,7 @@ export default function QueueList(p: Props) {
             {!p.locked && act(p.canControl ? 'เล่นเลย' : 'ขอข้ามไปเพลงนี้', <Play size={15} />, () => p.onJump(s.id))}
             {p.onMove && i > 0 && act('เลื่อนขึ้น', <ArrowUp size={15} />, () => p.onMove!('up', s.id))}
             {p.onMove && i < upcoming.length - 1 && act('เลื่อนลง', <ArrowDown size={15} />, () => p.onMove!('down', s.id))}
-            {fav(s)}{remove(s)}
+            {fav(s)}{remove(s, true)}
           </Row>
         ))}
       </ul>

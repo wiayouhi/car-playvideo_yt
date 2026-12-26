@@ -856,13 +856,40 @@ export default async function SocketHandler(
     });
 
     // Remove from queue (verified Host or Mod only!)
+    // สมาชิกทั่วไปลบได้เฉพาะเพลงที่ยังรอคิว และเฉพาะเมื่อแอดมินเปิดไว้
+    const removeAsMember = async (roomId: string, itemId: string) => {
+      const deny = (message: string) => { socket.emit('error', { message }); };
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const room = await Room.findOne({ roomId });
+        if (!room) return;
+        const member = room.members.find((m: { socketId: string }) => m.socketId === socket.id);
+        if (!member || !room.allowMemberRemove) return deny('เฉพาะแอดมินหรือผู้ดูแลเท่านั้นที่ลบคิวได้');
+        if (room.standbyMode) return deny('ตอนพักหน้าจอ สามารถเพิ่มเพลงรอไว้ได้อย่างเดียว');
+        if (room.lockQueue || room.locked) return deny('แอดมินล็อกคิวเพลงชั่วคราว');
+        const index = room.queue.findIndex((track: IQueueItem) => track.id === itemId);
+        if (room.currentIndex < 0 || index <= room.currentIndex) return deny('ลบได้เฉพาะเพลงที่ยังรอคิวอยู่');
+        const { title } = room.queue[index];
+        // ลบเมื่อคิวยังเหมือนที่ตรวจไว้เท่านั้น กันลบโดนเพลงที่เพิ่งเริ่มเล่น
+        const updated = await Room.findOneAndUpdate(
+          queueSnapshotFilter(room),
+          { $pull: { queue: { id: itemId }, pendingRequests: { queueItemId: itemId } } },
+          { returnDocument: 'after' }
+        );
+        if (!updated) continue;
+        io.to(roomId).emit('room-update', { room: sanitizeRoom(updated) });
+        io.to(roomId).emit('toast-notify', { title: `${member.nickname} ลบเพลงออกจากคิว`, subtitle: title });
+        return;
+      }
+      deny('คิวกำลังเปลี่ยนแปลง กรุณาลองอีกครั้ง');
+    };
+
     socket.on('remove-from-queue', async ({ roomId, itemId, hostSecret }) => {
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room) return;
         if (!verifyHostOrMod(room, socket.id, hostSecret)) {
-          socket.emit('error', { message: 'เฉพาะแอดมินหรือผู้ดูแลเท่านั้นที่ลบคิวได้' });
+          await removeAsMember(room.roomId, itemId);
           return;
         }
 
@@ -898,6 +925,25 @@ export default async function SocketHandler(
         io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
       } catch (err) {
         console.error('remove-from-queue error:', err);
+      }
+    });
+
+    // Toggle: สมาชิกทั่วไปลบเพลงที่รอคิวได้ (Host/Mod)
+    socket.on('toggle-member-remove', async ({ roomId, hostSecret, enabled }) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+
+        room.allowMemberRemove = Boolean(enabled);
+        await room.save();
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+        io.to(room.roomId).emit('toast-notify', {
+          title: room.allowMemberRemove ? 'แอดมินเปิดให้ทุกคนลบเพลงในคิวได้' : 'แอดมินปิดการลบเพลงของสมาชิกแล้ว',
+          subtitle: '',
+        });
+      } catch (err) {
+        console.error('toggle-member-remove error:', err);
       }
     });
 

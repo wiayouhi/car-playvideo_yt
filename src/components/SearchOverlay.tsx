@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState , useRef } from 'react';
-import { ArrowLeft, Check, History, Plus, Search, SkipForward, X } from 'lucide-react';
+import { ArrowLeft, Check, History, Play, Plus, Search, SkipForward, X } from 'lucide-react';
 import { addRecentSearch, getRecentSearches } from '@/lib/cookies';
 import type { MItem, Page } from '@/lib/ytmusic';
 import './search-music.css';
@@ -113,18 +113,36 @@ function By({ m, a }: { m: MItem; a: Actions }) {
   return <small>{m.by!.split(/\s*(?:,|&| และ | feat\.? | ft\.? )\s*/).filter(Boolean).map((name, i) => <button type="button" key={name} className="sv-by" onClick={(e) => { e.stopPropagation(); a.artist({ ...m, by: name, byId: name === m.by ? m.byId : undefined }); }}>{i > 0 && ', '}{name}</button>)}{rest && ` • ${rest}`}</small>;
 }
 
-function Big({ m, a, label, preview }: { m: MItem; a: Actions; label: string; preview?: boolean }) {
+function Big({ m, a, label }: { m: MItem; a: Actions; label: string }) {
   const go = () => (m.videoId ? a.add(m) : a.open(m));
-  const [mv, setMv] = useState<{ key: string; id: string } | null>(null);
+  return (
+    <section className={`sv-big ${m.artist ? 'artist' : ''}`} onClick={go}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={m.thumbnail} alt="" />
+      <div>
+        <em>{label}</em>
+        <h3>{m.title}</h3>
+        <By m={m} a={a} />
+        <span className="sv-big-btns">
+          <button type="button" className="add" onClick={(e) => { e.stopPropagation(); go(); }}>{!m.videoId ? (m.artist ? 'ดูศิลปิน' : 'เปิดดู') : a.added[m.videoId] ? 'เพิ่มเข้าคิวแล้ว' : 'เพิ่มเข้าคิว'}</button>
+          {m.videoId && a.next && <button type="button" onClick={(e) => { e.stopPropagation(); a.next!(m); }}>{a.nextLabel}</button>}
+        </span>
+      </div>
+    </section>
+  );
+}
+
+// MV ของผลลัพธ์ที่ตรงที่สุด แยกเป็นการ์ดของตัวเอง เพิ่มเข้าคิวได้เฉพาะเมื่อกดปุ่ม และได้ตัว MV ไม่ใช่เพลง
+function MvCard({ m, a }: { m: MItem; a: Actions }) {
+  const [mv, setMv] = useState<{ key: string; item: MItem } | null>(null);
+  const [stopped, setStopped] = useState(false);
   const key = m.artist ? `${m.title} official MV` : `${m.title} ${m.by || ''} official MV`;
-  const [closed, setClosed] = useState('');
   useEffect(() => {
-    const stop = () => setClosed(key);
+    const stop = () => setStopped(true);
     window.addEventListener('mv-stop', stop);
     return () => window.removeEventListener('mv-stop', stop);
-  }, [key]);
+  }, []);
   useEffect(() => {
-    if (!preview) return;
     let live = true;
     const name = m.artist ? '' : m.title.toLowerCase().split(/[([]/)[0].trim();
     const singer = (m.artist ? m.title : m.by || m.sub.split(' • ')[0] || '').toLowerCase().split(/,|&/)[0].trim();
@@ -133,22 +151,29 @@ function Big({ m, a, label, preview }: { m: MItem; a: Actions; label: string; pr
     // หาในหมวดวิดีโอของ YouTube Music ก่อน ไม่เจอค่อยค้น YouTube ทั่วไป
     find(key, 'videos').then(match, () => undefined)
       .then(async (hit) => hit || match(await legacy(key)))
-      .then((hit) => { if (live && hit?.videoId) setMv({ key, id: hit.videoId }); }, () => {});
+      .then((hit) => { if (live && hit?.videoId) setMv({ key, item: { ...hit, thumbnail: hit.thumbnail || `https://i.ytimg.com/vi/${hit.videoId}/hqdefault.jpg` } }); }, () => {});
     return () => { live = false; };
-  }, [key, m.title, m.artist, m.by, m.sub, preview]);
+  }, [key, m.title, m.artist, m.by, m.sub]);
+  if (mv?.key !== key) return null;
+  const v = mv.item;
   return (
-    <section className={`sv-big ${m.artist ? 'artist' : ''}`} onClick={go}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {preview && closed !== key && mv?.key === key
-        ? <iframe className="sv-mv" title="MV" src={`https://www.youtube.com/embed/${mv.id}?autoplay=1&mute=1&playsinline=1&rel=0`} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
-        : <img src={m.thumbnail} alt="" />}
+    <section className="sv-big sv-mvcard">
+      {stopped ? (
+        <button type="button" className="sv-mv sv-mv-play" aria-label="เล่นตัวอย่าง MV" onClick={() => setStopped(false)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={v.thumbnail} alt="" />
+          <Play size={28} fill="currentColor" />
+        </button>
+      ) : (
+        <iframe className="sv-mv" title="MV" src={`https://www.youtube.com/embed/${v.videoId}?autoplay=1&mute=1&playsinline=1&rel=0`} allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
+      )}
       <div>
-        <em>{label}</em>
-        <h3>{m.title}</h3>
-        <By m={m} a={a} />
+        <em>MV แนะนำ</em>
+        <h3>{v.title}</h3>
+        <By m={v} a={a} />
         <span className="sv-big-btns">
-          <button type="button" className="add" onClick={(e) => { e.stopPropagation(); go(); }}>{!m.videoId ? (m.artist ? 'ดูศิลปิน' : 'เปิดดู') : a.added[m.videoId] ? 'เพิ่มเข้าคิวแล้ว' : 'เพิ่มเข้าคิว'}</button>
-          {m.videoId && a.next && <button type="button" onClick={(e) => { e.stopPropagation(); a.next!(m); }}>{a.nextLabel}</button>}
+          <button type="button" className="add" onClick={() => a.add(v)}>{a.added[v.videoId!] ? 'เพิ่มเข้าคิวแล้ว' : 'เพิ่ม MV เข้าคิว'}</button>
+          {a.next && <button type="button" onClick={() => a.next!(v)}>{a.nextLabel}</button>}
         </span>
       </div>
     </section>
@@ -250,7 +275,7 @@ function Results({ q, tab, a, limit }: { q: string; tab: string; a: Actions; lim
   if (limit) return <Sections page={{ sections: data.sections.map((x) => ({ title: tab === 'featured' ? 'เพลย์ลิสต์แนวนี้' : 'เพลงแนวนี้', items: x.items.slice(0, limit) })) }} a={a} grid={false} />;
   return (
     <div className={data.top && data.sections.length ? 'sv-all' : ''}>
-      {data.top && <div className="sv-hit"><Big m={data.top} a={a} label="ผลลัพธ์ที่ตรงที่สุด" preview /></div>}
+      {data.top && <div className="sv-hit"><Big m={data.top} a={a} label="ผลลัพธ์ที่ตรงที่สุด" /><MvCard m={data.top} a={a} /></div>}
       {(!data.top || data.sections.length > 0) && <div className="sv-col"><Sections page={data} a={a} grid={tab !== 'all'} /></div>}
     </div>
   );
@@ -291,8 +316,8 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
   };
   const track = (m: MItem) => ({ videoId: m.videoId!, title: m.title, thumbnail: m.thumbnail || stack.at(-1)?.thumbnail || '', channelTitle: m.sub.split(' • ').find((p) => !['เพลง', 'วิดีโอ'].includes(p)) || stack.at(-1)?.title || '', duration: m.duration }) as T;
   const openArtist = (m: MItem) => setStack((s) => [...s, artistTarget(m.by!, m.byId, m.thumbnail)]);
-  const stopMv = () => window.dispatchEvent(new Event('mv-stop')); // เลือกอะไรก็ตาม ให้ MV ปิดทันที
-  const a: Actions = { added, nextLabel, artist: (m) => { stopMv(); openArtist(m); }, open: (m) => { stopMv(); setStack((s) => [...s, m]); }, add: (m) => { stopMv(); onAdd(track(m)); }, next: onRequestNext && ((m) => { stopMv(); onRequestNext(track(m)); }) };
+  const stopMv = () => window.dispatchEvent(new Event('mv-stop')); // เปิดหน้าอื่นทับ ให้ MV หยุด (การเพิ่มเข้าคิวไม่ปิด MV)
+  const a: Actions = { added, nextLabel, artist: (m) => { stopMv(); openArtist(m); }, open: (m) => { stopMv(); setStack((s) => [...s, m]); }, add: (m) => onAdd(track(m)), next: onRequestNext && ((m) => onRequestNext(track(m))) };
   const typing = !!q.trim() && q !== sent;
   const query = typing ? live : sent;
   const searching = !!q.trim();

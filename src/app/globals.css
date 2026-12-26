@@ -1060,6 +1060,7 @@ html:not([data-seen]) .page-in{animation-delay:2.2s}
 .np-track-actions{justify-content:flex-end}
 .np .np-queue-actions{flex-wrap:wrap;gap:6px}
 .np .np-track-actions .queue-request-button{font-size:12px;min-height:34px;padding:0 7px}
+.np .np-track-actions .queue-request-button.danger{color:#ff9f9a;border-color:#ff9f9a66}
 .q-card:has(.np-track-actions){flex-wrap:wrap}
 @keyframes rise{from{opacity:0;transform:translateY(22px)}}
 .np{animation:sheet .45s cubic-bezier(.2,.9,.3,1)}@keyframes sheet{from{transform:translateY(100%)}}

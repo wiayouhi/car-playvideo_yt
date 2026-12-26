@@ -61,6 +61,7 @@ export interface IRoom extends Document {
   locked?: boolean;
   isPublic: boolean;
   lockQueue: boolean;
+  allowMemberRemove?: boolean;
   standbyMode: boolean;
   standbyMessage: string;
   createdAt: Date;
@@ -131,6 +132,7 @@ const RoomSchema = new Schema<IRoom>(
     autoPlay: { type: Boolean, default: false },
     isPublic: { type: Boolean, default: true },
     lockQueue: { type: Boolean, default: false },
+    allowMemberRemove: { type: Boolean, default: false },
     standbyMode: { type: Boolean, default: false },
     standbyMessage: { type: String, default: 'แวะพักสักครู่ เดี๋ยวกลับมาฟังกันต่อ' },
     createdAt: { type: Date, default: Date.now, expires: 86400 },
