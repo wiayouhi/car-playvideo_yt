@@ -360,3 +360,40 @@ export function computeLyricFocusIndex(lines: LyricLine[], currentIndex: number,
   }
   return currentIndex;
 }
+
+// เนื้อเพลงที่ไม่มีเวลารายคำของเสียงประสาน: ประมาณช่วงร้องจากความยาวตัวอักษร แล้วแบ่งให้แต่ละคำ
+export function estimateBackTiming(line: LyricLine, back: LyricBack): LyricBack {
+  if (back.parts.length) return back;
+  const mainLength = normalizeMatchText(line.main).length;
+  const length = Math.max(1, normalizeMatchText(back.text).length);
+  // ราว 0.16 วินาทีต่อตัวอักษรเป็นอย่างน้อย และไม่เกินความยาวบรรทัด
+  const sung = Math.min(line.end - line.at, Math.max(2, (mainLength + length) * 0.16));
+  const start = line.at + sung * (mainLength / (mainLength + length));
+  const end = line.at + sung;
+  const words: string[] = [];
+  for (const { segment, isWordLike } of new Intl.Segmenter('th', { granularity: 'word' }).segment(back.text)) {
+    if (isWordLike || !words.length) words.push(segment);
+    else words[words.length - 1] += segment;
+  }
+  let at = start;
+  const parts = words.map((text) => {
+    const from = at;
+    at += (end - start) * (normalizeMatchText(text).length / length);
+    return { text, start: from, end: Math.min(end, at) };
+  });
+  return { ...back, parts, start, end };
+}
+
+// เสียงสะท้อน = เสียงประสานที่ร้องซ้ำคำของบรรทัดนี้หรือบรรทัดก่อนหน้า
+export function isEchoBack(text: string, ...sources: string[]): boolean {
+  const target = normalizeMatchText(text);
+  return target.length >= 2 && sources.some((source) => normalizeMatchText(source).includes(target));
+}
+
+// คำที่ร้องซ้ำติดกัน เช่น "baby baby" คำหลังถือเป็นเสียงสะท้อน
+export function repeatedWordFlags(parts: LyricPart[]): boolean[] {
+  return parts.map((part, i) => {
+    const word = normalizeMatchText(part.text);
+    return i > 0 && word.length >= 2 && word === normalizeMatchText(parts[i - 1].text);
+  });
+}

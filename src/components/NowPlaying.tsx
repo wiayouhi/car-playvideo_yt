@@ -9,6 +9,9 @@ import { classifyCanvasAspect, isHlsUrl, isVideoUrl, type CanvasApiResponse, typ
 import {
   computeLyricFocusIndex,
   computeTitleWordFlags,
+  estimateBackTiming,
+  isEchoBack,
+  repeatedWordFlags,
   extractTrackSongName,
   lyricIndexAt,
   parseLyrics,
@@ -73,6 +76,7 @@ function Words({ parts, text, songTitle }: { parts: LyricPart[]; text: string; s
     () => (parts.length && songTitle ? computeTitleWordFlags(parts, songTitle) : []),
     [parts, songTitle]
   );
+  const echoFlags = useMemo(() => repeatedWordFlags(parts), [parts]);
   const plainSegments = useMemo(
     () => (!parts.length && songTitle ? splitTextByTitle(text, songTitle) : []),
     [parts.length, text, songTitle]
@@ -94,7 +98,8 @@ function Words({ parts, text, songTitle }: { parts: LyricPart[]; text: string; s
       {parts.map((part, i) => {
         const [, before, word, after] = part.text.match(/^(\s*)([\s\S]*?)(\s*)$/)!;
         const isTitle = Boolean(titleFlags[i]);
-        const isLong = part.end - part.start >= 1.15;
+        const isLong = part.end - part.start >= 1;
+        const isEcho = echoFlags[i];
         const wordEl = word ? (
           <span
             className={isTitle ? 'np-word is-title' : 'np-word'}
@@ -102,6 +107,8 @@ function Words({ parts, text, songTitle }: { parts: LyricPart[]; text: string; s
             data-end={part.end}
             data-title={isTitle ? 'true' : undefined}
             data-long={isLong ? 'true' : undefined}
+            data-echo={isEcho ? 'true' : undefined}
+            data-text={word}
           >
             {word}
           </span>
@@ -109,7 +116,7 @@ function Words({ parts, text, songTitle }: { parts: LyricPart[]; text: string; s
         return (
           <Fragment key={i}>
             {before}
-            {wordEl && (isTitle || isLong ? <span className="np-word-fx">{wordEl}</span> : wordEl)}
+            {wordEl && (isTitle || isLong || isEcho ? <span className="np-word-fx">{wordEl}</span> : wordEl)}
             {after}
           </Fragment>
         );
@@ -118,8 +125,9 @@ function Words({ parts, text, songTitle }: { parts: LyricPart[]; text: string; s
   );
 }
 
-function LyricRow({ line, index, current, focus, active, synced, translation, songTitle, onPick }: {
+function LyricRow({ line, previous, index, current, focus, active, synced, translation, songTitle, onPick }: {
   line: LyricLine;
+  previous?: string;
   index: number;
   current: number;
   focus: number;
@@ -158,11 +166,14 @@ function LyricRow({ line, index, current, focus, active, synced, translation, so
             </span>
           )}
           {translation && <span className="np-tr">{translation}</span>}
-          {line.backGroups.map((back, i) => (
-            <span className="np-back" data-start={back.start} data-end={Math.max(back.end + 0.6, line.end)} key={i}>
-              <span><span>(<Words parts={back.parts} text={back.text} songTitle="" />)</span></span>
-            </span>
-          ))}
+          {line.backGroups.map((group, i) => {
+            const back = estimateBackTiming(line, group);
+            return (
+              <span className={isEchoBack(back.text, line.main, previous || '') ? 'np-back is-echo' : 'np-back'} data-start={back.start} data-end={back.end} key={i}>
+                <span><span>(<Words parts={back.parts} text={back.text} songTitle="" />)</span></span>
+              </span>
+            );
+          })}
         </>
       )}
     </div>
@@ -459,7 +470,7 @@ export default function NowPlaying({
     if (reading || view !== 'lyrics' || !hasSyncClock || !lines.length) return;
     let frame = 0;
     let words: HTMLElement[] = [];
-    let backs: HTMLElement[] = [];
+    let backs: { el: HTMLElement; words: HTMLElement[]; start: number; end: number }[] = [];
     let index = -2;
     let focusIndex = -2;
     let activeKey = '';
@@ -487,8 +498,10 @@ export default function NowPlaying({
           line: lines[i],
           element: body.current?.querySelector<HTMLElement>('[data-lyric-index="' + i + '"]'),
         }));
-        words = rows.flatMap(({ element }) => (element ? Array.from(element.querySelectorAll<HTMLElement>('.np-word')) : []));
-        backs = Array.from(body.current?.querySelectorAll<HTMLElement>('.np-back') ?? []);
+        words = rows.flatMap(({ element }) => (element ? Array.from(element.querySelectorAll<HTMLElement>('.np-main .np-word')) : []));
+        backs = Array.from(body.current?.querySelectorAll<HTMLElement>('.np-back') ?? [], (el) => ({
+          el, words: Array.from(el.querySelectorAll<HTMLElement>('.np-word')), start: Number(el.dataset.start), end: Number(el.dataset.end),
+        }));
         gaps = rows.flatMap(({ line, element }) =>
           element && !line.main && !line.back
             ? [{ el: element, dots: Array.from(element.querySelectorAll<HTMLElement>('.np-dots i')), start: line.at, end: line.end }]
@@ -501,22 +514,28 @@ export default function NowPlaying({
           setSyncState({ key: trackKey, ready: true, current: index, focus: focusIndex, activeIndexes: singing });
         }
       }
-      for (const word of words) {
-        const fill = wordProgress(time, Number(word.dataset.start), Number(word.dataset.end));
+      const play = (word: HTMLElement) => {
+        const start = Number(word.dataset.start);
+        const end = Number(word.dataset.end);
+        const fill = wordProgress(time, start, end);
         word.style.setProperty('--fill', fill.toFixed(1));
         word.classList.toggle('is-sung', fill > 0);
-        // Directional streak aura only on main lyrics: song title words or genuinely held notes (>= 1.15s).
-        const isMain = !word.closest('.np-back');
-        const shouldGlow = isMain && (
-          (word.dataset.title === 'true' && fill > 0) ||
-          (word.dataset.long === 'true' && fill > 10 && fill < 96)
-        );
-        word.classList.toggle('is-glow', shouldGlow);
+        // ออร่าสะท้อนแสงตอนลากเสียง (>= 1 วิ) และชื่อเพลง ค่อย ๆ แรงขึ้นตามที่ลาก
+        const held = word.dataset.long === 'true' && fill > 6 && fill < 100;
+        const glow = held || (word.dataset.title === 'true' && fill > 0 && !word.closest('.np-back'));
+        word.classList.toggle('is-glow', glow);
+        if (glow) word.style.setProperty('--glow', (held ? 0.45 + Math.min(1, (time - start) / 1.4) * 0.55 : 0.4).toFixed(2));
+        word.classList.toggle('is-echoing', word.dataset.echo === 'true' && fill > 0 && time < end + 0.9);
         const fxHost = word.parentElement?.classList.contains('np-word-fx') ? word.parentElement : null;
-        if (fxHost) fxHost.classList.toggle('is-glow', shouldGlow);
-      }
+        fxHost?.classList.toggle('is-glow', glow);
+      };
+      words.forEach(play);
+      // ตัวเล็ก: ขึ้นเมื่อถึงช่วงของตัวเอง เล่นตามทีละคำ แล้วหายเมื่อร้องจบ
       for (const back of backs) {
-        back.classList.toggle('is-in', time >= Number(back.dataset.start) && time < Number(back.dataset.end));
+        const on = time >= back.start - 0.15 && time < back.end + 0.45;
+        const was = back.el.classList.contains('is-in');
+        back.el.classList.toggle('is-in', on);
+        if (on || was) back.words.forEach(play);
       }
       for (const { el, dots, start, end } of gaps) {
         const duration = Math.max(0.1, end - start);
@@ -814,7 +833,7 @@ export default function NowPlaying({
           <div className={'np-lyrics ' + (!hasSyncClock ? 'is-unsynced' : tools ? 'picking' : '')} key={trackKey + ':' + skip}>
             {!hasSyncClock && <small className="np-hint">เปิดจอภาพเพื่อให้เนื้อเพลงซิงค์ตามเวลาจริง</small>}
             {lines.map((line, i) => (
-              <LyricRow
+              <LyricRow previous={lines[i - 1]?.main}
                 key={i}
                 line={line}
                 index={i}

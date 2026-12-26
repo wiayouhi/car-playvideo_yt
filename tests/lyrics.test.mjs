@@ -107,3 +107,13 @@ test('look-ahead lyric focus advances during brief pauses and before breaks end'
   assert.equal(computeLyricFocusIndex(withGap, 0, 3.0), 0);
   assert.equal(computeLyricFocusIndex(withGap, 0, 4.3), 1);
 });
+
+test('backing vocals without word times get an estimated window inside the line', async () => {
+  const { estimateBackTiming, isEchoBack, repeatedWordFlags } = await import('../src/lib/lyrics.ts');
+  const [line] = parseLyrics('[00:10.00]ฉันยังรักเธอ (รักเธอ)\n[00:18.00]next');
+  const back = estimateBackTiming(line, line.backGroups[0]);
+  assert.ok(back.start > line.at && back.end > back.start && back.end <= line.end);
+  assert.equal(back.parts.map((p) => p.text).join(''), back.text);
+  assert.equal(isEchoBack(back.text, line.main), true);
+  assert.deepEqual(repeatedWordFlags([{ text: 'baby ' }, { text: 'baby' }]), [false, true]);
+});
