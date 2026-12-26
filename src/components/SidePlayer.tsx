@@ -15,7 +15,33 @@ export default function SidePlayer({ track, playing, onOpen, onArtist, children 
   const clock = useRef(emptyLyricClock());
   const box = useRef<HTMLDivElement>(null);
   const [tr, setTr] = useState<Record<string, string>>({});
-  const [fill, setFill] = useState(0);
+  const [open, setOpen] = useState(() => typeof window === 'undefined' || localStorage.getItem('side') !== '0');
+  useEffect(() => { localStorage.setItem('side', open ? '1' : '0'); }, [open]);
+  const [leaving, setLeaving] = useState(false);
+  const [width, setWidth] = useState(() => (typeof window !== 'undefined' && Number(localStorage.getItem('sideW'))) || 360);
+  useEffect(() => { document.body.style.setProperty('--side-w', `${width}px`); localStorage.setItem('sideW', String(width)); }, [width]);
+  const toggle = () => { setLeaving(true); setTimeout(() => { setOpen((v) => !v); setLeaving(false); }, 450); };
+  const drag = (e: React.PointerEvent) => {
+    const el = e.currentTarget; el.setPointerCapture(e.pointerId);
+    el.onpointermove = (m: PointerEvent) => setWidth(Math.min(560, Math.max(300, window.innerWidth - m.clientX)));
+    el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; };
+  };
+  useEffect(() => {
+    let frame = 0;
+    const tick = () => {
+      if (clock.current.sampled) {
+        const t = readLyricClock(clock.current, performance.now());
+        setAt(lyricIndexAt(lines, t));
+        box.current?.querySelectorAll<HTMLElement>('.on [data-s]').forEach((w) => {
+          const a = Number(w.dataset.s), b = Number(w.dataset.e);
+          w.style.setProperty('--fill', `${Math.min(100, Math.max(0, ((t - a) / Math.max(0.05, b - a)) * 100))}%`);
+        });
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [lines, open]);
   const [canvas, setCanvas] = useState('');
   useEffect(() => {
     setCanvas('');
@@ -59,13 +85,22 @@ export default function SidePlayer({ track, playing, onOpen, onArtist, children 
       clock.current = sampleLyricClock(clock.current, p.time, p.playing ?? playing, performance.now());
     };
     socket.on('progress', onProgress);
-    const timer = setInterval(() => { if (!clock.current.sampled) return; const t = readLyricClock(clock.current, performance.now()); const i = lyricIndexAt(lines, t); setAt(i); const l = lines[i]; setFill(l ? Math.min(100, Math.max(0, ((t - l.at) / Math.max(0.3, l.end - l.at)) * 100)) : 0); }, 150);
-    return () => { socket.off('progress', onProgress); clearInterval(timer); };
+    return () => { socket.off('progress', onProgress); };
   }, [lines, playing, track.videoId]);
   if (!wide) return null;
   const names = (track.channelTitle || '').replace(/ - Topic$/, '').split(/\s*(?:,|&| และ | feat\.? | ft\.? )\s*/).filter(Boolean);
   return (
-    <aside className="side">
+    !open ? (
+    <div className={`dock ${leaving ? 'bye' : ''}`}>
+      <button type="button" className="dock-art" onClick={onOpen} aria-label="เปิดหน้าเพลง"><img src={track.thumbnail} alt="" /></button>
+      <div className="dock-text"><b>{track.title}</b><small>{names.join(', ')}</small></div>
+      <div className="side-ctl">{children}</div>
+      <button type="button" className="dock-open" onClick={toggle}>ขยาย ‹</button>
+    </div>
+    ) : (
+    <aside className={`side ${leaving ? 'bye' : ''}`}>
+      <div className="side-grip" onPointerDown={drag} />
+      <button type="button" className="side-close" onClick={toggle} aria-label="ย่อแผง">✕</button>
       <div className="side-bg" style={{ backgroundImage: `url("${track.thumbnail}")` }} />
       <button type="button" className="side-cover" onClick={onOpen} aria-label="เปิดหน้าเพลง" style={{ backgroundImage: `url("${track.thumbnail}")` }}>
         {canvas && <CrossfadeMedia src={canvas} kind={isVideoUrl(canvas) || canvas.includes('.m3u8') ? 'video' : 'image'} className="side-canvas" mediaClassName="side-media" />}
@@ -73,9 +108,11 @@ export default function SidePlayer({ track, playing, onOpen, onArtist, children 
       </button>
       <p>{names.map((n) => <button type="button" key={n} onClick={() => onArtist(n)}>{n}</button>)}</p>
       <div className="side-lyrics" ref={box} onClick={onOpen}>
-        {lines.map((l, i) => <div key={i} className={i === at ? 'on' : ''}><span style={i === at ? ({ '--fill': `${fill}%` } as React.CSSProperties) : undefined}>{l.main || '• • •'}</span>{tr[l.main] && <small>{tr[l.main]}</small>}</div>)}
+        {!lines.length && <div className="on">ยังไม่มีเนื้อเพลง</div>}
+        {lines.map((l, i) => <div key={i} className={i === at ? 'on' : ''}>{l.mainParts?.length ? l.mainParts.map((p, j) => <span key={j} data-s={p.start} data-e={p.end}>{p.text}</span>) : <span data-s={l.at} data-e={l.end}>{l.main || '• • •'}</span>}{tr[l.main] && <small>{tr[l.main]}</small>}</div>)}
       </div>
       <div className="side-ctl">{children}</div>
     </aside>
+    )
   );
 }
