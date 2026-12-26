@@ -157,3 +157,42 @@
   .car-root .inv .inv-code b { font-size: clamp(18px, min(8cqw, 4.5cqh), 76px); }
   .car-root .inv .inv-code div { justify-content: center; }
 }
+
+/* ธีมขาวของแผนที่บนจอรถ */
+.car-root .tm-side .tm-inner { background: #fff; color: #12141c; border: 0; border-radius: 28px 0 0 28px; overflow: hidden; transform: none; opacity: 1; transition: none; }
+.car-root .tm-inner button { background: #eef0f4; border-color: transparent; color: #12141c; }
+.car-root .tm-inner .tm-turn { background: #f2f4f8; border-color: #e3e6ec; }
+.car-root .tm-inner li { background: #f2f4f8; border-color: #e3e6ec; }
+.car-root .tm-inner li em { background: #dfe3ea; }
+.car-root .tm-inner .tm-speed { background: #eef0f4; }
+.car-root .tm-turn i, .car-root .tm-mini i { color: #fff; }
+.car-root .tm-grip::after { background: rgba(18,20,28,.28); left: 7px; }
+.car-root :is(.tm-bar, .tm-mini, .tm-show) { background: #fff; color: #12141c; border-color: #e3e6ec; box-shadow: 0 10px 34px rgba(0,0,0,.3); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.car-root .tm-bar { border-radius: 28px 28px 0 0; }
+.car-root .tm-bar :is(.tm-speed, .tm-pct, button) { background: #eef0f4; color: #12141c; }
+.car-root .tm-track { background: repeating-linear-gradient(90deg, #c3c9d4 0 10px, #e8ebf0 10px 20px); }
+.car-root .tm-node { color: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+.car-root .tm-node small { color: #12141c; }
+
+/* เข้า/ออกทีละชิ้น */
+.car-root .tm-side { transition: width .55s cubic-bezier(.22,1,.36,1) .25s, visibility 0s .8s; }
+.car-root .tm-side.on { transition: width .55s cubic-bezier(.22,1,.36,1); }
+.car-root .tm-side.drag { transition: none; }
+.car-root .tm-inner > * { opacity: 0; translate: 48px 0; transition: opacity .25s var(--out, 0s), translate .35s cubic-bezier(.5,0,.75,0) var(--out, 0s); }
+.car-root .tm-side.on .tm-inner > * { opacity: 1; translate: 0 0; transition: opacity .45s var(--in, 0s), translate .65s cubic-bezier(.22,1,.36,1) var(--in, 0s); }
+.tm-inner > :nth-child(1) { --in: .25s; --out: 0s; } .tm-inner > :nth-child(2) { --in: .35s; --out: .04s; }
+.tm-inner > :nth-child(3) { --in: .45s; --out: .08s; } .tm-inner > :nth-child(4) { --in: .55s; --out: .12s; }
+.tm-inner > :nth-child(5) { --in: .65s; --out: .16s; }
+.car-root .tm-bar-head > * { animation: tm-rise .5s cubic-bezier(.22,1,.36,1) backwards; }
+.car-root .tm-bar-head > :nth-child(1) { animation-delay: .12s; } .car-root .tm-bar-head > :nth-child(2) { animation-delay: .18s; }
+.car-root .tm-bar-head > :nth-child(3) { animation-delay: .24s; } .car-root .tm-bar-head > :nth-child(4) { animation-delay: .3s; }
+.car-root .tm-bar-head > :nth-child(n+5) { animation-delay: .36s; }
+.car-root .tm-track { animation: tm-flow .8s linear infinite, tm-rise .55s .34s cubic-bezier(.22,1,.36,1) backwards; }
+.car-root .tm-bar.out { animation: tm-bar-out .42s cubic-bezier(.5,0,.75,0) forwards; pointer-events: none; }
+.car-root .tm-mini.out { animation: tm-mini-out .32s ease-in forwards; pointer-events: none; }
+@keyframes tm-rise { from { opacity: 0; translate: 0 18px; } }
+@keyframes tm-bar-out { to { opacity: 0; transform: translateY(100%); } }
+@keyframes tm-mini-out { to { opacity: 0; translate: -40px 0; } }
+.tm-eco .car-root :is(.tm-inner > *, .tm-bar, .tm-bar-head > *, .tm-track, .tm-mini) { animation: none; }
+.tm-eco .car-root .tm-inner > * { transition: none; }
+@media (prefers-reduced-motion: reduce) { .car-root :is(.tm-side, .tm-inner > *, .tm-bar, .tm-bar-head > *, .tm-track, .tm-mini) { animation-duration: .01s !important; animation-delay: 0s !important; transition-duration: .01s !important; transition-delay: 0s !important; } }

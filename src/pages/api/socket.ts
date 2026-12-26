@@ -226,7 +226,7 @@ const breakPostCooldown = new Map<string, number>();
 
 // แผนที่รถ: เก็บในหน่วยความจำ ค่าเริ่มต้นปิด
 type Point = { lat: number; lng: number; name?: string };
-type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini'; bar: boolean; eco: boolean; width?: number; widthAt?: number; follow?: boolean; barAuto?: boolean; showSpeed?: boolean; showProgress?: boolean; anim?: boolean; chip?: boolean; showInvite?: boolean; showReq?: boolean; showNext?: boolean; speed?: number | null; speedAt?: number; odo?: number; road?: { next: number; total: number; min: number; at: number } | null };
+type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini'; bar: boolean; eco: boolean; width?: number; widthAt?: number; follow?: boolean; barAuto?: boolean; showSpeed?: boolean; showProgress?: boolean; anim?: boolean; chip?: boolean; showInvite?: boolean; showReq?: boolean; showNext?: boolean; autoZoom?: boolean; autoTop?: boolean; speed?: number | null; speedAt?: number; odo?: number; road?: { next: number; total: number; min: number; at: number } | null };
 const trips = new Map<string, Trip>();
 const anchors = new Map<string, Point>(); // จุดล่าสุดที่ใช้สะสมระยะทาง
 const fixes = new Map<string, { pos: Point; at: number }>(); // ใช้คำนวณความเร็วเมื่ออุปกรณ์ไม่ส่งมา
@@ -235,7 +235,7 @@ const meters = (a: Point, b: Point) => {
   const r = Math.PI / 180;
   return Math.hypot((b.lng - a.lng) * r * Math.cos(((a.lat + b.lat) / 2) * r), (b.lat - a.lat) * r) * 6371000;
 };
-const tripOf = (id: string): Trip => trips.get(id) || { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null, origin: null, view: 'always', bar: false, eco: false, width: 0, widthAt: 0, follow: true, barAuto: true, showSpeed: true, showProgress: true, anim: true, chip: true, showInvite: true, showReq: true, showNext: true };
+const tripOf = (id: string): Trip => trips.get(id) || { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null, origin: null, view: 'always', bar: false, eco: false, width: 0, widthAt: 0, follow: true, barAuto: true, showSpeed: true, showProgress: true, anim: true, chip: true, showInvite: true, showReq: true, showNext: true, autoZoom: true, autoTop: true };
 const point = (p?: Point | null): Point | null => (p && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180 ? { lat: Number(p.lat), lng: Number(p.lng), name: String(p.name || '').slice(0, 100) } : null);
 
 function readBreakContent(roomId: string, allowMemberPosts = true): BreakContent {
@@ -1055,7 +1055,7 @@ export default async function SocketHandler(
         if (['always', 'near', 'mini'].includes(patch.view)) t.view = patch.view;
         if ('bar' in patch) t.bar = Boolean(patch.bar);
         if ('eco' in patch) t.eco = Boolean(patch.eco);
-        for (const k of ['follow', 'barAuto', 'showSpeed', 'showProgress', 'anim', 'chip', 'showInvite', 'showReq', 'showNext'] as const) if (k in patch) t[k] = Boolean(patch[k]);
+        for (const k of ['follow', 'barAuto', 'showSpeed', 'showProgress', 'anim', 'chip', 'showInvite', 'showReq', 'showNext', 'autoZoom', 'autoTop'] as const) if (k in patch) t[k] = Boolean(patch[k]);
         // 0 = อัตโนมัติ, ไม่งั้นเป็น % ของความกว้างจอ
         if (Number.isFinite(patch.width)) { t.width = patch.width ? Math.round(Math.max(20, Math.min(50, patch.width))) : 0; t.widthAt = Date.now(); }
         if ('origin' in patch) t.origin = point(patch.origin);

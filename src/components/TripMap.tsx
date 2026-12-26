@@ -5,8 +5,8 @@ import { getSocket } from '@/lib/socket';
 import './trip-map.css';
 
 export type Point = { lat: number; lng: number; name?: string };
-export type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini'; bar: boolean; eco: boolean; width?: number; widthAt?: number; follow?: boolean; barAuto?: boolean; showSpeed?: boolean; showProgress?: boolean; anim?: boolean; chip?: boolean; showInvite?: boolean; showReq?: boolean; showNext?: boolean; speed?: number | null; speedAt?: number; odo?: number; road?: { next: number; total: number; min: number; at: number } | null };
-const OFF: Trip = { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null, origin: null, view: 'always', bar: false, eco: false, width: 0, widthAt: 0, follow: true, barAuto: true, showSpeed: true, showProgress: true, anim: true, chip: true, showInvite: true, showReq: true, showNext: true };
+export type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini'; bar: boolean; eco: boolean; width?: number; widthAt?: number; follow?: boolean; barAuto?: boolean; showSpeed?: boolean; showProgress?: boolean; anim?: boolean; chip?: boolean; showInvite?: boolean; showReq?: boolean; showNext?: boolean; autoZoom?: boolean; autoTop?: boolean; speed?: number | null; speedAt?: number; odo?: number; road?: { next: number; total: number; min: number; at: number } | null };
+const OFF: Trip = { enabled: false, gpsSource: 'screen', dest: null, stops: [], pos: null, origin: null, view: 'always', bar: false, eco: false, width: 0, widthAt: 0, follow: true, barAuto: true, showSpeed: true, showProgress: true, anim: true, chip: true, showInvite: true, showReq: true, showNext: true, autoZoom: true, autoTop: true };
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const CDN = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl';
 let glLib: Promise<any> | null = null;
@@ -65,6 +65,8 @@ function pointAt(path: Path, d: number) {
   const [a, b] = [path.line[i - 1], path.line[i]];
   return { i, at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] };
 }
+/** จุดที่ต้องเลี้ยวจริง ไม่นับเบี่ยงเล็กน้อยหรือเปลี่ยนชื่อถนน */
+const sharp = ({ maneuver: { type, modifier = '' } }: Step) => type !== 'depart' && type !== 'arrive' && (type.includes('round') || type === 'rotary' || /^(sharp )?(left|right)$|uturn/.test(modifier));
 const heading = (a: number[], b: number[]) => (Math.atan2((b[1] - a[1]) * Math.cos((a[0] * Math.PI) / 180), b[0] - a[0]) * 180) / Math.PI;
 const geo = (line: number[][]) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: line.map(([y, x]) => [x, y]) } });
 
@@ -79,7 +81,7 @@ function MapView({ trip, follow, onGuide }: { trip: Trip; follow: boolean; onGui
     loadGl().then((gl) => {
       if (!live || !box.current) return;
       const map = new gl.Map({ container: box.current, style: 'https://tiles.openfreemap.org/styles/liberty', center: [100.5018, 13.7563], zoom: 11, maxPitch: 65, fadeDuration: trip.eco ? 0 : 150, ...(trip.eco ? { pixelRatio: 1, antialias: false } : {}) });
-      const s: any = { gl, map, marks: [], bus: null, path: null, key: '', at: 0, fix: null, shown: 0, pos: null, bearing: 0, follow: false, frame: 0 };
+      const s: any = { gl, map, marks: [], bus: null, path: null, key: '', at: 0, fix: null, shown: 0, pos: null, bearing: 0, follow: false, frame: 0, zoom: 17, pitch: 58, lift: 0.35, kmh: 0, kmhAt: 0, next: null, auto: { zoom: true, top: true } };
       m.current = s;
       map.on('load', () => {
         map.addSource('route', { type: 'geojson', data: geo([]) });
@@ -121,7 +123,18 @@ function MapView({ trip, follow, onGuide }: { trip: Trip; follow: boolean; onGui
       if (face !== null) s.bearing += (((face - s.bearing + 540) % 360) - 180) * (1 - Math.exp(-dt * 2.5));
       const at = [s.pos[1], s.pos[0]];
       s.bus.setLngLat(at).setRotation(s.bearing);
-      if (s.follow) s.map.jumpTo({ center: at, bearing: s.bearing, pitch: trip.eco ? 0 : 58, padding: { top: s.map.getContainer().clientHeight * 0.35, bottom: 0, left: 0, right: 0 } });
+      if (s.follow) {
+        // เลี้ยวหรือใกล้ถึง = มองตรงจากฟ้า, วิ่งเร็ว = ซูมออก, ช้า = ซูมเข้า
+        const turning = Boolean(s.path && f.on && (s.path as Path).steps.some((x) => sharp(x.step) && x.at - s.shown < 90 && x.at - s.shown > -25));
+        const near = Boolean(s.next && meters({ lat: s.pos[0], lng: s.pos[1] }, s.next) < 250);
+        const top = s.auto.top && (turning || near);
+        const kmh = now - s.kmhAt < 8000 ? Math.min(100, s.kmh) : 0;
+        const blend = 1 - Math.exp(-dt * 1.6);
+        s.pitch += ((trip.eco || top ? 0 : 58) - s.pitch) * blend;
+        s.lift += ((top ? 0.12 : 0.35) - s.lift) * blend;
+        if (s.auto.zoom) s.zoom += ((top ? 17.6 : 17.8 - (kmh / 100) * 3) - s.zoom) * blend;
+        s.map.jumpTo({ center: at, bearing: s.bearing, pitch: s.pitch, ...(s.auto.zoom ? { zoom: s.zoom } : {}), padding: { top: s.map.getContainer().clientHeight * s.lift, bottom: 0, left: 0, right: 0 } });
+      }
       if (!s.path || !f.on) return;
       if (now - drawn > (trip.eco ? 1000 : 200)) { drawn = now; s.map.getSource('route').setData(geo([want, ...s.path.line.slice(i)])); }
       if (now - told > 1000) {
@@ -140,6 +153,9 @@ function MapView({ trip, follow, onGuide }: { trip: Trip; follow: boolean; onGui
     if (!ready || !s) return;
     const { gl, map } = s;
     const points = [...trip.stops, ...(trip.dest ? [trip.dest] : [])];
+    s.next = points[0] || null;
+    s.auto = { zoom: trip.autoZoom !== false, top: trip.autoTop !== false };
+    if (trip.speed !== undefined && trip.speed !== null && trip.speedAt !== s.speedAt) { s.speedAt = trip.speedAt; s.kmh = trip.speed; s.kmhAt = performance.now(); }
     const from = trip.pos || trip.origin;
     const all = [...(from ? [from] : []), ...points];
     const key = JSON.stringify([points, trip.pos ? 'gps' : trip.origin]);
@@ -178,7 +194,7 @@ function MapView({ trip, follow, onGuide }: { trip: Trip; follow: boolean; onGui
     } else if (s.bus) { s.bus.remove(); s.bus = null; s.fix = null; }
 
     const following = follow && !!trip.pos;
-    if (following && !s.follow) map.jumpTo({ zoom: 17 });
+    if (following && !s.follow) { map.jumpTo({ zoom: 17 }); s.zoom = 17; s.pitch = map.getPitch(); }
     if (!following && (changed || s.follow)) overview();
     s.follow = following;
 
@@ -260,7 +276,17 @@ function useSpeed(trip: Trip) {
 /** สัดส่วนที่เดินทางมาแล้ว 0–1 */
 const progress = (odo = 0, remain?: number) => (remain === undefined || odo + remain <= 0 ? 0 : odo / (odo + remain));
 
-function LineBar({ trip, ahead, head, sub, speed, Icon, onOpen, onHide }: { trip: Trip; ahead: number[]; head: string; sub: string; speed: number | null; Icon: LucideIcon; onOpen: () => void; onHide: () => void }) {
+/** ค้างชิ้นส่วนไว้อีกครู่หลังสั่งซ่อน เพื่อให้เล่นอนิเมชันออกจนจบ */
+function useLinger(show: boolean, ms: number) {
+  const [kept, setKept] = useState(show);
+  useEffect(() => {
+    const t = setTimeout(() => setKept(show), show ? 0 : ms);
+    return () => clearTimeout(t);
+  }, [show, ms]);
+  return show || kept;
+}
+
+function LineBar({ trip, ahead, head, sub, speed, Icon, out, onOpen, onHide }: { out: boolean; trip: Trip; ahead: number[]; head: string; sub: string; speed: number | null; Icon: LucideIcon; onOpen: () => void; onHide: () => void }) {
   const bar = useRef<HTMLDivElement>(null);
   // บอกจอรถว่าแถบสูงเท่าไร หน้าจอจะหดขึ้นแทนการถูกบัง
   useEffect(() => {
@@ -275,7 +301,7 @@ function LineBar({ trip, ahead, head, sub, speed, Icon, onOpen, onHide }: { trip
   const total = ahead.at(-1);
   const done = progress(trip.odo, total) * 100;
   return (
-    <div ref={bar} className="tm-bar" onClick={onOpen}>
+    <div ref={bar} className={`tm-bar ${out ? 'out' : ''}`} onClick={onOpen}>
       <span className="tm-bar-head">
         <i><Icon size={22} /></i><b>{head}</b><small>{sub}</small>
         {speed !== null && <span className="tm-speed"><b>{speed}</b> กม./ชม.</span>}
@@ -323,9 +349,11 @@ export function TripChip({ roomId, fallback }: { roomId: string; fallback?: stri
 function SideWidth({ value }: { value: string }) {
   useEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty('--tm-side-w', value);
-    return () => { root.style.removeProperty('--tm-side-w'); };
+    // ตอนปิด รอให้ชิ้นส่วนในแผงออกก่อน แถบบนค่อยเลื่อนตาม
+    const t = setTimeout(() => root.style.setProperty('--tm-side-w', value), value === '0px' ? 250 : 0);
+    return () => clearTimeout(t);
   }, [value]);
+  useEffect(() => () => { document.documentElement.style.removeProperty('--tm-side-w'); }, []);
   return null;
 }
 
@@ -375,28 +403,38 @@ export default function TripScreen({ roomId, busy }: { roomId: string; mode?: 's
     document.documentElement.classList.toggle('tm-eco', trip.eco);
     return () => document.documentElement.classList.remove('tm-eco');
   }, [trip.eco]);
-  if (!trip.enabled) return null;
+  // alive: เปิดช้าหนึ่งจังหวะให้มีอนิเมชันเข้า และอยู่ต่อจนอนิเมชันออกจบ
+  const [alive, setAlive] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setAlive(trip.enabled), trip.enabled ? 60 : 1200);
+    return () => clearTimeout(t);
+  }, [trip.enabled]);
 
   const next = trip.stops[0] || trip.dest;
   const from = trip.pos || trip.origin;
   const away = next && from ? meters(from, next) : null;
   const near = away !== null && away < 1000;
-  const wanted = manual ?? (trip.view === 'always' || (trip.view === 'near' && near));
+  const wanted = trip.enabled && (manual ?? (trip.view === 'always' || (trip.view === 'near' && near)));
   // คิวเปิดอยู่: ยุบแผงข้างเป็นแถบล่าง จอจะได้ไม่แน่น
-  const open = wanted && !busy && free;
-  const hasBar = trip.bar || Boolean(trip.barAuto !== false && wanted && (busy || !free));
+  const open = alive && wanted && !busy && free;
+  const hasBar = trip.enabled && (trip.bar || Boolean(trip.barAuto !== false && wanted && (busy || !free)));
   const bar = hasBar && !hidden;
+  const mini = trip.enabled && !wanted && !bar && (trip.view !== 'near' || near || manual === false);
+  const keepBar = useLinger(bar, 450);
+  const keepMini = useLinger(mini, 350);
   const [Icon, label] = turn(guide.step);
   const toTurn = guide.toTurn;
   const head = guide.step ? `${label} ในอีก ${km(toTurn || 0)}` : next ? 'กำลังรอเส้นทาง' : 'ยังไม่ได้ตั้งปลายทาง';
   const sub = note || [next?.name, away !== null && `เหลือ ${km(away)}`].filter(Boolean).join(' • ');
 
+  if (!trip.enabled && !alive) return null;
+
   return (
     <>
-      {bar && <LineBar trip={trip} ahead={guide.ahead || []} head={head} sub={sub} speed={speed} Icon={Icon} onOpen={() => setManual(true)} onHide={() => setHidden(true)} />}
+      {keepBar && <LineBar out={!bar} trip={trip} ahead={guide.ahead || []} head={head} sub={sub} speed={speed} Icon={Icon} onOpen={() => setManual(true)} onHide={() => setHidden(true)} />}
       {hasBar && hidden && <button type="button" className="tm-show" onClick={() => setHidden(false)}><Route size={16} /> แถบเส้นทาง</button>}
-      {!open && !bar && (trip.view !== 'near' || near || manual === false) && (
-        <button type="button" className={`tm-mini ${near ? 'near' : ''}`} onClick={() => setManual(true)}>
+      {keepMini && (
+        <button type="button" className={`tm-mini ${near ? 'near' : ''} ${mini ? '' : 'out'}`} onClick={() => setManual(true)}>
           <i><Icon size={28} /></i><span><b>{head}</b><small>{sub}</small></span>
         </button>
       )}
@@ -435,7 +473,7 @@ export function TripSettings({ roomId, hostSecret }: { roomId: string; hostSecre
   const set = (patch: Partial<Trip>) => getSocket().emit('trip-set', { roomId, hostSecret, patch });
   const [draft, setDraft] = useState<number | null>(null);
   const commit = () => { if (draft !== null) set({ width: draft }); setDraft(null); };
-  const toggle = (key: 'follow' | 'barAuto' | 'showSpeed' | 'showProgress' | 'anim' | 'chip' | 'showInvite' | 'showReq' | 'showNext', label: string) => (
+  const toggle = (key: 'follow' | 'barAuto' | 'showSpeed' | 'showProgress' | 'anim' | 'chip' | 'showInvite' | 'showReq' | 'showNext' | 'autoZoom' | 'autoTop', label: string) => (
     <div className="tm-line tm-item" key={key}><span>{label}</span><button type="button" role="switch" aria-checked={trip[key] !== false} aria-label={label} className={`tm-switch ${trip[key] !== false ? 'on' : ''}`} onClick={() => set({ [key]: trip[key] === false })}><i /></button></div>
   );
   const search = async () => {
@@ -481,6 +519,8 @@ export function TripSettings({ roomId, hostSecret }: { roomId: string; hostSecre
           <div className="tm-line"><small style={{ flex: 1 }}>ความกว้างแผนที่: {(draft ?? trip.width) ? `${draft ?? trip.width}% ของจอ` : 'อัตโนมัติ'}</small><button type="button" onClick={() => { setDraft(null); set({ width: 0 }); }}>อัตโนมัติ</button></div>
           <input className="tm-range" type="range" min={20} max={50} aria-label="ความกว้างแผนที่" value={draft ?? (trip.width || 35)} onChange={(e) => setDraft(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
           {toggle('follow', 'แผนที่ตามรถ (ปิด = ดูทั้งเส้นทาง)')}
+          {toggle('autoZoom', 'ซูมแผนที่ตามความเร็ว')}
+          {toggle('autoTop', 'มองจากด้านบนตอนเลี้ยว/ใกล้ถึง')}
           {toggle('barAuto', 'ย่อเป็นแถบล่างตอนคิวเปิด')}
           {toggle('showSpeed', 'แสดงความเร็วรถ')}
           {toggle('showProgress', 'แสดงเปอร์เซ็นต์การเดินทาง')}
