@@ -108,6 +108,11 @@ interface ScreenNotif {
   thumbnail?: string;
 }
 
+// ตัดเป็นคำ (ภาษาไทยด้วย) เพื่อให้ข้อความเข้าทีละคำและตัดบรรทัดถูก
+const splitWords = (text: string): string[] => typeof Intl.Segmenter === 'function'
+  ? Array.from(new Intl.Segmenter('th', { granularity: 'word' }).segment(text), (x) => x.segment)
+  : text.split(/(\s+)/);
+
 interface FloatingReaction {
   id: string;
   emoji: string;
@@ -672,12 +677,19 @@ export default function MonitorDisplayPage() {
 
           {/* Floating Emoji Reactions */}
           <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden', zIndex: 60 }}>
-            {reactions.filter((r) => r.text).slice(-3).map((r, i) => (
-              <div key={r.id} className="say" style={{ bottom: `${18 + i * 17}%`, borderColor: r.color }}>
-                <small style={{ color: r.color }}>{r.sender}</small>
-                <p>{r.text}</p>
-              </div>
-            ))}
+            <div className="say-stack">
+              {reactions.filter((r) => r.text).slice(-3).map((r) => (
+                <div key={r.id} className="say">
+                  <i style={{ background: r.color }}>{Array.from(r.sender || '?')[0]}</i>
+                  <div>
+                    <small>{r.sender}</small>
+                    <p aria-label={r.text}>
+                      {splitWords(r.text!).map((w, i) => <span key={i} aria-hidden="true" style={{ animationDelay: `${420 + i * 70}ms` }}>{w}</span>)}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
             {reactions.filter((r) => !r.text).map((r) => (
               <div key={r.id} style={{ position: 'absolute', bottom: '56px', left: `${r.x}%`, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px', animation: 'reactionFloat 3.4s cubic-bezier(0.22, 1, 0.36, 1) forwards' }}>
                 <ReactionIcon id={r.emoji} size={46} />

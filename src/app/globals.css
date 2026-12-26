@@ -2738,12 +2738,15 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
   100% { filter: brightness(1) drop-shadow(0 0 14px rgba(255,255,255,.35)) drop-shadow(0 0 30px rgba(255,255,255,0)); }
 }
 
-.say { position: absolute; left: 4%; max-width: 70%; padding: 14px 26px; border-left: 6px solid; border-radius: 6px 26px 26px 6px; background: rgba(8,8,12,.82); color: #fff; overflow: hidden; animation: sayIn .8s cubic-bezier(.16,1,.3,1) both, sayOut .5s 6.4s ease-in forwards; }
-.say small { font-size: 15px; font-weight: 700; }
-.say p { margin: 0; font-size: clamp(22px, 3.4vw, 46px); font-weight: 800; overflow-wrap: anywhere; animation: sayText .7s .25s cubic-bezier(.16,1,.3,1) both; }
-.say::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, #ffffff59 50%, transparent 60%); translate: -100% 0; animation: shine 1s .5s ease-out forwards; }
-@keyframes sayIn { from { opacity: 0; transform: translateX(-120%) skewX(-18deg); clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
-@keyframes sayText { from { opacity: 0; transform: translateY(100%); filter: blur(8px); } }
-@keyframes shine { to { translate: 100% 0; } }
-@keyframes sayOut { to { opacity: 0; transform: translateX(-40px) scale(.94); } }
-@media (prefers-reduced-motion: reduce) { .say p, .say::after { animation: none; } }
+.say-stack { position: absolute; left: 3%; bottom: 18%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: min(60%, 420px); }
+.say { display: flex; align-items: center; gap: 10px; padding: 9px 18px 9px 10px; border-radius: 22px; color: #fff; background: linear-gradient(135deg, rgba(255,255,255,.2), rgba(255,255,255,.07)); -webkit-backdrop-filter: blur(22px) saturate(1.8); backdrop-filter: blur(22px) saturate(1.8); border: 1px solid rgba(255,255,255,.24); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 10px 30px rgba(0,0,0,.28); animation: sayIn .55s cubic-bezier(.2,1.2,.3,1) both, sayOut .5s 6.4s ease-in forwards; }
+.say i { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-weight: 800; color: #111; animation: sayDot .45s .18s cubic-bezier(.2,1.6,.4,1) both; }
+.say > div { min-width: 0; }
+.say small { display: block; font-size: 12px; opacity: .72; animation: sayWord .4s .3s both; }
+.say p { margin: 0; font-size: clamp(15px, 1.6vw, 20px); font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.say p span { display: inline-block; white-space: pre-wrap; max-width: 100%; animation: sayWord .45s cubic-bezier(.16,1,.3,1) both; }
+@keyframes sayIn { from { opacity: 0; transform: translateY(22px) scale(.88); } }
+@keyframes sayDot { from { opacity: 0; transform: scale(0); } }
+@keyframes sayWord { from { opacity: 0; transform: translateY(10px); filter: blur(6px); } }
+@keyframes sayOut { to { opacity: 0; transform: translateY(-14px) scale(.95); } }
+@media (prefers-reduced-motion: reduce) { .say i, .say small, .say p span { animation: none; } }
