@@ -21,7 +21,7 @@ export default function SidePlayer({ track, playing, onOpen, onArtist, children 
   const [width, setWidth] = useState(() => (typeof window !== 'undefined' && Number(localStorage.getItem('sideW'))) || 360);
   useEffect(() => { document.body.style.setProperty('--side-w', `${width}px`); localStorage.setItem('sideW', String(width)); }, [width]);
   const toggle = () => { setLeaving(true); setTimeout(() => { setOpen((v) => !v); setLeaving(false); }, 450); };
-  const drag = (e: React.PointerEvent) => {
+  const drag = (e: React.PointerEvent<HTMLDivElement>) => {
     const el = e.currentTarget; el.setPointerCapture(e.pointerId);
     el.onpointermove = (m: PointerEvent) => setWidth(Math.min(560, Math.max(300, window.innerWidth - m.clientX)));
     el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; };
