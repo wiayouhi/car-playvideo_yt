@@ -1,16 +1,43 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { CrossfadeMedia } from './NowPlayingCanvas';
+import { isVideoUrl, type CanvasApiResponse } from '@/lib/canvas';
 import { getSocket } from '@/lib/socket';
 import { emptyLyricClock, readLyricClock, sampleLyricClock } from '@/lib/lyricClock';
 import { lyricIndexAt, parseLyrics } from '@/lib/lyrics';
 
 type Track = { videoId: string; title: string; channelTitle?: string; duration?: string; thumbnail?: string };
 
-export default function SidePlayer({ track, playing, onOpen, onArtist }: { track: Track; playing: boolean; onOpen: () => void; onArtist: (name: string) => void }) {
+export default function SidePlayer({ track, playing, onOpen, onArtist, children }: { children?: React.ReactNode; track: Track; playing: boolean; onOpen: () => void; onArtist: (name: string) => void }) {
   const [wide, setWide] = useState(false);
   const [lines, setLines] = useState<ReturnType<typeof parseLyrics>>([]);
   const [at, setAt] = useState(-1);
   const clock = useRef(emptyLyricClock());
+  const box = useRef<HTMLDivElement>(null);
+  const [tr, setTr] = useState<Record<string, string>>({});
+  const [fill, setFill] = useState(0);
+  const [canvas, setCanvas] = useState('');
+  useEffect(() => {
+    setCanvas('');
+    if (!wide) return;
+    const c = new AbortController();
+    fetch('/api/canvas?' + new URLSearchParams({ title: track.title, artist: track.channelTitle || '', duration: track.duration || '' }), { signal: c.signal })
+      .then((r) => r.json()).then((d: CanvasApiResponse) => setCanvas(d.portraitVideoUrl || d.squareVideoUrl || d.hlsUrl || d.artworkUrl || '')).catch(() => {});
+    return () => c.abort();
+  }, [wide, track.videoId, track.title, track.channelTitle, track.duration]);
+  useEffect(() => {
+    setTr({});
+    const texts = lines.map((l) => l.main).filter(Boolean);
+    if (!texts.length) return;
+    const c = new AbortController();
+    fetch('/api/lyrics', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texts }), signal: c.signal })
+      .then((r) => r.json()).then((d) => setTr(d.tr || {})).catch(() => {});
+    return () => c.abort();
+  }, [lines]);
+  useEffect(() => {
+    const el = box.current?.children[at] as HTMLElement | undefined;
+    if (el && box.current) box.current.scrollTo({ top: el.offsetTop - box.current.clientHeight / 3, behavior: 'smooth' });
+  }, [at]);
   useEffect(() => {
     const m = window.matchMedia('(min-width: 1200px)');
     const sync = () => setWide(m.matches);
@@ -32,21 +59,23 @@ export default function SidePlayer({ track, playing, onOpen, onArtist }: { track
       clock.current = sampleLyricClock(clock.current, p.time, p.playing ?? playing, performance.now());
     };
     socket.on('progress', onProgress);
-    const timer = setInterval(() => { if (clock.current.sampled) setAt(lyricIndexAt(lines, readLyricClock(clock.current, performance.now()))); }, 250);
+    const timer = setInterval(() => { if (!clock.current.sampled) return; const t = readLyricClock(clock.current, performance.now()); const i = lyricIndexAt(lines, t); setAt(i); const l = lines[i]; setFill(l ? Math.min(100, Math.max(0, ((t - l.at) / Math.max(0.3, l.end - l.at)) * 100)) : 0); }, 150);
     return () => { socket.off('progress', onProgress); clearInterval(timer); };
   }, [lines, playing, track.videoId]);
   if (!wide) return null;
   const names = (track.channelTitle || '').replace(/ - Topic$/, '').split(/\s*(?:,|&| และ | feat\.? | ft\.? )\s*/).filter(Boolean);
-  const from = Math.max(at, 0);
   return (
     <aside className="side">
       <div className="side-bg" style={{ backgroundImage: `url("${track.thumbnail}")` }} />
-      <button type="button" className="side-cover" onClick={onOpen} aria-label="เปิดหน้าเพลง"><img key={track.videoId} src={track.thumbnail} alt="" /></button>
-      <h3>{track.title}</h3>
+      <button type="button" className="side-cover" onClick={onOpen} aria-label="เปิดหน้าเพลง" style={{ backgroundImage: `url("${track.thumbnail}")` }}>
+        {canvas && <CrossfadeMedia src={canvas} kind={isVideoUrl(canvas) || canvas.includes('.m3u8') ? 'video' : 'image'} className="side-canvas" mediaClassName="side-media" />}
+        <span><b>{track.title}</b></span>
+      </button>
       <p>{names.map((n) => <button type="button" key={n} onClick={() => onArtist(n)}>{n}</button>)}</p>
-      <div className="side-lyrics" onClick={onOpen}>
-        {lines.slice(from, from + 4).map((l, i) => <div key={from + i} className={from + i === at ? 'on' : ''}>{l.main}</div>)}
+      <div className="side-lyrics" ref={box} onClick={onOpen}>
+        {lines.map((l, i) => <div key={i} className={i === at ? 'on' : ''}><span style={i === at ? ({ '--fill': `${fill}%` } as React.CSSProperties) : undefined}>{l.main || '• • •'}</span>{tr[l.main] && <small>{tr[l.main]}</small>}</div>)}
       </div>
+      <div className="side-ctl">{children}</div>
     </aside>
   );
 }

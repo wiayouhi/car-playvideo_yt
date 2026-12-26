@@ -778,7 +778,7 @@ export default function NowPlaying({
       </div>
 
       {view !== 'art' && (
-        <div className="np-side-frame">
+        <div className="np-side-frame" style={{ backgroundImage: `url("${track.thumbnail}")`, backgroundSize: 'cover', backgroundPosition: 'center' }}>
           <CrossfadeMedia
             src={coverMediaSrc}
             kind={coverMediaKind}

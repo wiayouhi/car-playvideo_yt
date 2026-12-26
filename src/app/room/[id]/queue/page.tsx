@@ -1188,7 +1188,11 @@ export default function QueueRoomPage() {
           </button>
         ))}
       </nav>
-      {currentTrack && activeTab !== 'now' && !searchOpen && <SidePlayer track={currentTrack} playing={Boolean(room?.isPlaying)} onOpen={() => setActiveTab('now')} onArtist={(n) => { setArtist(n); setSearchOpen(true); }} />}
+      {currentTrack && activeTab !== 'now' && !searchOpen && <SidePlayer track={currentTrack} playing={Boolean(room?.isPlaying)} onOpen={() => setActiveTab('now')} onArtist={(n) => { setArtist(n); setSearchOpen(true); }}>
+        <button type="button" aria-label="คิวเพลง" onClick={() => setActiveTab('queue')}><ListMusic size={20} /></button>
+        <ReactionButton onSend={sendReaction} />
+        {!memberLockedByBreak && <button type="button" className="main" aria-label="ข้ามเพลง" onClick={() => skipCurrent()}><SkipForward size={22} /></button>}
+      </SidePlayer>}
       {activeTab === 'now' && currentTrack && (
         <NowPlaying
           onArtist={(name) => { setArtist(name); setSearchOpen(true); }}
