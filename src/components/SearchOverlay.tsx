@@ -42,39 +42,18 @@ async function loadDetail(t: MItem): Promise<Page> {
   return { sections: [{ title: 'เพลงของ ' + t.title, items: await legacy(t.title) }] };
 }
 
-async function searchPage(q: string, tab: string, partial?: (page: Page) => void): Promise<Page> {
+async function searchPage(q: string, tab: string): Promise<Page> {
   if (/^https?:/i.test(q)) return { sections: [{ title: 'จากลิงก์', items: await legacy(q) }] };
-  const keys = tab === 'all' ? TABS.slice(1).map((t) => t[0]) : [tab];
-  const lists: MItem[][] = keys.map(() => []);
-  const fetchKeys = (group: readonly string[]) => Promise.all(group.map(async (k) => {
-    lists[keys.indexOf(k as (typeof keys)[number])] = await find(q, k).catch(() => [] as MItem[]);
-  }));
-  // แท็บทั้งหมด: แสดงหมวดหลักก่อน แล้วค่อยเติมหมวดที่เหลือ
-  const first = tab === 'all' ? ['songs', 'videos', 'artists'] : keys;
-  await fetchKeys(first);
-  const rest = keys.filter((k) => !first.includes(k));
-  if (rest.length) {
-    if (lists.some((l) => l.length)) partial?.(arrange(q, tab, keys, lists));
-    await fetchKeys(rest);
+  // แท็บทั้งหมด: ค้นครั้งเดียวด้วยตัวค้นหาปกติ ถ้าไม่ได้ผลจึงใช้ YouTube Music
+  if (tab === 'all') {
+    const found = await legacy(q).catch(() => [] as MItem[]);
+    const [top, ...items] = found.length ? found : await find(q, 'songs');
+    return { top, sections: items.length ? [{ title: 'ผลการค้นหา', items }] : [] };
   }
-  // YouTube Music ไม่ตอบ: ใช้ตัวค้นหาเดิม
-  if (!lists.some((l) => l.length) && ['all', 'songs', 'videos'].includes(tab)) {
-    return arrange(q, tab, ['songs'], [await legacy(q)], 'ผลการค้นหา');
-  }
-  return arrange(q, tab, keys, lists);
-}
-
-function arrange(q: string, tab: string, keys: readonly string[], lists: MItem[][], heading?: string): Page {
-  const sections: Page['sections'] = keys.map((k, i) => ({ title: heading || TABS.find((t) => t[0] === k)![1], items: tab === 'all' && !heading ? lists[i].slice(0, 10) : [...lists[i]] })).filter((s) => s.items.length);
-  if (tab !== 'all') return { sections };
-  const norm = (v: string) => v.toLowerCase().replace(/\s+/g, '');
-  const n = norm(q);
-  const artist = lists[keys.indexOf('artists')]?.find((m) => norm(m.title).includes(n));
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const score = (m: MItem) => words.filter((w) => `${m.title} ${m.sub}`.toLowerCase().includes(w)).length;
-  sections.forEach((x) => x.items.sort((l, r) => score(r) - score(l)));
-  const top = artist || sections.find((x) => x.items[0]?.videoId)?.items[0] || sections[0]?.items[0];
-  return { top, sections: sections.map((x) => ({ ...x, items: x.items.filter((m) => m !== top) })).filter((x) => x.items.length) };
+  const items = await find(q, tab).catch((e) => { if (tab === 'songs' || tab === 'videos') return [] as MItem[]; throw e; });
+  if (items.length) return { sections: [{ title: TABS.find((t) => t[0] === tab)![1], items }] };
+  // YouTube Music ไม่ตอบ: แท็บเพลงและวิดีโอใช้ตัวค้นหาปกติแทน
+  return { sections: tab === 'songs' || tab === 'videos' ? [{ title: 'ผลการค้นหา', items: await legacy(q) }] : [] };
 }
 
 function Genre({ name, i, onPick }: { name: string; i: number; onPick: (s: string) => void }) {
@@ -111,12 +90,12 @@ function Discover({ a, onPick }: { a: Actions; onPick: (s: string) => void }) {
   );
 }
 
-function useLoad(load: ((partial: (page: Page) => void) => Promise<Page>) | null, key: string) {
+function useLoad(load: (() => Promise<Page>) | null, key: string) {
   const [state, setState] = useState<{ key: string; data?: Page; error?: string }>({ key: '' });
   useEffect(() => {
     if (!load) return;
     let live = true;
-    load((data) => { if (live) setState({ key, data }); }).then((data) => live && setState({ key, data }), (e) => live && setState({ key, error: e.message }));
+    load().then((data) => live && setState({ key, data }), (e) => live && setState({ key, error: e.message }));
     return () => { live = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return state.key === key ? state : { key };
@@ -167,9 +146,7 @@ function MvCard({ m, a }: { m: MItem; a: Actions }) {
     const singer = (m.artist ? m.title : m.by || m.sub.split(' • ')[0] || '').toLowerCase().split(/,|&/)[0].trim();
     const match = (list: MItem[]) => list.find((v) => v.videoId && v.title.toLowerCase().includes(name)
       && `${v.title} ${v.sub || ''} ${v.by || ''}`.toLowerCase().includes(singer));
-    // หาในหมวดวิดีโอของ YouTube Music ก่อน ไม่เจอค่อยค้น YouTube ทั่วไป
-    find(key, 'videos').then(match, () => undefined)
-      .then(async (hit) => hit || match(await legacy(key)))
+    legacy(key).then(match)
       .then((hit) => { if (live && hit?.videoId) setMv({ key, item: { ...hit, thumbnail: hit.thumbnail || `https://i.ytimg.com/vi/${hit.videoId}/hqdefault.jpg` } }); }, () => {});
     return () => { live = false; };
   }, [key, m.title, m.artist, m.by, m.sub]);
@@ -288,7 +265,7 @@ function AllSongs({ id, a }: { id: string; a: Actions }) {
 }
 
 function Results({ q, tab, a, limit }: { q: string; tab: string; a: Actions; limit?: number }) {
-  const { data, error } = useLoad((partial) => searchPage(q, tab, partial), `${tab}|${q}`);
+  const { data, error } = useLoad(() => searchPage(q, tab), `${tab}|${q}`);
   if (error) return <div className="so-empty">{error}</div>;
   if (!data) return <Skeleton />;
   if (limit) return <Sections page={{ sections: data.sections.map((x) => ({ title: tab === 'featured' ? 'เพลย์ลิสต์แนวนี้' : 'เพลงแนวนี้', items: x.items.slice(0, limit) })) }} a={a} grid={false} />;
