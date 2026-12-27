@@ -898,7 +898,7 @@ export default function NowPlaying({
             <div>
               {!reading && lines.length > 0 && <p>แตะบรรทัดที่กำลังร้อง เพื่อซิงค์ให้ตรง</p>}
               <button type="button" onClick={() => setOffset((v) => v - 0.25)}>ช้าลง</button>
-              <button type="button" onClick={() => setOffset(0)} aria-label="รีเซ็ตซิงค์">{offset > 0 ? '+' : ''}{offset.toFixed(2)} วิ</button>
+              <button type="button" onClick={() => setOffset(0)} aria-label="รีเซ็ตซิงค์"><span key={offset} className="np-offset">{offset > 0 ? '+' : ''}{offset.toFixed(2)} วิ</span></button>
               <button type="button" onClick={() => setOffset((v) => v + 0.25)}>เร็วขึ้น</button>
               <button type="button" onClick={() => {
                 const nextSkip = skip + 1;
@@ -939,7 +939,7 @@ export default function NowPlaying({
         <button type="button" className="request-badge" onClick={() => switchView(view === 'queue' ? 'art' : 'queue')} aria-label={canApproveRequests && requests.length ? `คิว มีคำขอรออนุมัติ ${requests.length} รายการ` : 'คิว'} aria-pressed={view === 'queue'}>
           <ListMusic /><span className="np-lbl">คิว</span>{canApproveRequests && requests.length > 0 && <small>{requests.length}</small>}
         </button>
-        {/* จอคอม: ปุ่มปรับเนื้อเพลงต่อท้ายแถบ เลื่อนเข้าออกโดยปุ่มอื่นไม่ขยับ */}
+        {/* จอคอม: ปุ่มปรับเนื้อเพลงอยู่ขวาสุดของแถบ ตอนเข้าออกปุ่มอื่นเลื่อนจัดตำแหน่งตาม */}
         <button
           type="button"
           className={'np-tune' + (view === 'lyrics' && lyr ? '' : ' off')}
