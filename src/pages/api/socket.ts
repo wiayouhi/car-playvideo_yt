@@ -1375,13 +1375,27 @@ export default async function SocketHandler(
     });
 
     // Play/Pause (verified Host/Mod or Display)
-    socket.on('progress', ({ roomId, time, videoId, playing }) => {
+    socket.on('progress', ({ roomId, time, videoId, playing, duration }) => {
       if (socket.rooms.has(roomId) && typeof time === 'number') {
         socket.to(roomId).emit('progress', {
           time,
           videoId: typeof videoId === 'string' ? videoId : undefined,
           playing: typeof playing === 'boolean' ? playing : undefined,
+          duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
         });
+      }
+    });
+
+    // เลื่อนเวลาเพลง: เฉพาะโฮสต์และผู้ช่วยแอดมิน
+    socket.on('seek', async ({ roomId, hostSecret, time, videoId } = {}) => {
+      try {
+        if (!Number.isFinite(time) || time < 0) return;
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        io.to(room.roomId).emit('seek', { time, videoId: typeof videoId === 'string' ? videoId : undefined });
+      } catch (err) {
+        console.error('seek error:', err);
       }
     });
 

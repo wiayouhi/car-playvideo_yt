@@ -1241,6 +1241,7 @@ export default function QueueRoomPage() {
           playing={Boolean(room?.isPlaying)}
           onClose={() => setActiveTab('feed')}
           onToggle={canControl ? () => getSocket().emit('play-pause', { roomId, hostSecret, isPlaying: !room?.isPlaying }) : undefined}
+          onSeek={canControl ? (time) => getSocket().emit('seek', { roomId, hostSecret, time, videoId: currentTrack.videoId }) : undefined}
           onMenu={(m) => { if (m === 'search') { setActiveTab('feed'); setSearchOpen(true); } else setActiveTab(m); }}
           roomName={`${room?.name || ''} (${roomId})`}
           roomLine={<TripChip roomId={roomId} fallback={`กำลังเล่นในห้อง ${room?.name || ''} (${roomId})`} />}

@@ -2644,12 +2644,12 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
 
 /* หน้าเพลงบนคอม: ปุ่มอยู่ขวาที่เดิมเสมอ ใช้พื้นที่เต็มจอ */
 @media (min-width: 900px) {
-  .np.np[class*="view-"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto auto; column-gap: 56px; justify-content: stretch; padding: 12px 56px 28px; }
+  .np.np[class*="view-"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto auto auto; column-gap: 56px; justify-content: stretch; padding: 12px 56px 28px; }
   .np.np[class*="view-"] > :not(.np-bg-stack) { max-width: none; min-width: 0; }
   .np.np[class*="view-"] > .np-room { grid-area: 1 / 1 / 2 / 3; }
   .np.np[class*="view-"] > .np-top { grid-area: 2 / 1 / 3 / 3; justify-self: center; }
   .np.np[class*="view-"] > .np-side-frame { grid-area: 3 / 1; place-self: center; width: min(100%, 54vh); margin: 0; }
-  .np.np[class*="view-"] > .np-body { grid-area: 3 / 2 / 7 / 3; min-height: 0; padding-bottom: 64px; }
+  .np.np[class*="view-"] > .np-body { grid-area: 3 / 2 / 8 / 3; min-height: 0; padding-bottom: 64px; }
   .np.np.view-art > .np-body { grid-area: 3 / 1 / 4 / 3; display: flex; }
   .np.np.view-art .np-cover-frame { width: min(100%, 54vh); }
   .np.np[class*="view-"] > h2 { grid-area: 4 / 1; margin: 18px 0 0; text-align: center; overflow-wrap: anywhere; }
@@ -2773,7 +2773,9 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
   .np.np .np-tabs button { min-width: 128px; padding: 0 20px; border-radius: 99px; font-weight: 600; transition: background .25s; }
   .np.np .np-top > button:hover, .np.np .np-tabs button:hover { background: #ffffff2e; }
 
-  .np.np[class*="view-"] > .np-ctl { grid-area: 6 / 1; justify-self: center; display: flex; flex-direction: row; justify-content: center !important; gap: 12px; width: min(100%, 54vh) !important; margin: 16px 0 0; padding: 0; background: none; border: 0; backdrop-filter: none; }
+  .np.np[class*="view-"] > .np-time { grid-area: 6 / 1; justify-self: center; width: min(100%, 54vh); margin: 12px 0 0; view-transition-name: np-time; }
+  .np.np.view-art[class] > .np-time { grid-column: 1 / -1; }
+  .np.np[class*="view-"] > .np-ctl { grid-area: 7 / 1; justify-self: center; display: flex; flex-direction: row; justify-content: center !important; gap: 12px; width: min(100%, 54vh) !important; margin: 10px 0 0; padding: 0; background: none; border: 0; backdrop-filter: none; }
   .np.np .np-ctl button { flex: 1; min-width: 0; height: 56px; display: flex; align-items: center; justify-content: center; gap: 9px; border-radius: 18px; background: #ffffff17; border: 1px solid #ffffff24; font-size: 14px; font-weight: 700; transition: background .25s, color .25s, translate .25s, scale .15s; }
   .np.np.view-art > .np-ctl button { max-width: 180px; }
   .np.np .np-ctl button svg { width: 22px; height: 22px; flex: none; }
@@ -2804,3 +2806,21 @@ html.np-vt::view-transition-new(np-panel) { animation: npPanelIn .5s .12s cubic-
 html.np-vt::view-transition-old(root) { display: none; }
 html.np-vt::view-transition-new(root) { animation: none; }
 html.np-vt .sam-nav .ytm-nav-item { view-transition-name: none !important; }
+
+/* แถบเวลาเพลง */
+.np-time { --p: 0; flex: none; user-select: none; -webkit-user-select: none; animation: lyricSetIn .4s ease both; }
+.np-time-track { position: relative; height: 24px; outline: none; }
+.np-time-rail { position: absolute; left: 0; right: 0; top: 9px; height: 6px; border-radius: 99px; overflow: hidden; background: #ffffff2b; transition: top .25s, height .25s cubic-bezier(.22, 1, .36, 1); }
+.np-time-rail i { display: block; height: 100%; background: #fff; transform-origin: left; transform: scaleX(var(--p)); }
+.np-time-head { position: absolute; inset: 0; pointer-events: none; transform: translateX(calc(var(--p) * 100%)); }
+.np-time-head b { position: absolute; left: -8px; top: 4px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 2px 10px #0008, 0 0 0 0 #ffffff40; scale: 0; transition: scale .25s cubic-bezier(.3, 1.5, .5, 1), box-shadow .25s; }
+.np-time.can-seek .np-time-track { cursor: pointer; touch-action: none; }
+.np-time.can-seek .np-time-head b { scale: .8; }
+.np-time.can-seek :is(.np-time-track:hover, .np-time-track:focus-visible) .np-time-rail, .np-time.is-dragging .np-time-rail { top: 7px; height: 10px; }
+.np-time.can-seek :is(.np-time-track:hover, .np-time-track:focus-visible) .np-time-head b { scale: 1; }
+.np-time.is-dragging .np-time-head b { scale: 1.3; box-shadow: 0 2px 10px #0008, 0 0 0 9px #ffffff30; }
+.np-time-labels { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; color: #ffffffb0; }
+.np-time-labels span { transition: color .2s, scale .2s; transform-origin: left; }
+.np-time-labels em { font-style: normal; opacity: .75; }
+.np-time.is-dragging .np-time-labels span:first-child { color: #fff; scale: 1.3; font-weight: 700; }
+html.np-vt .np .np-time { animation-duration: 1ms !important; }

@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { flushSync } from 'react-dom';
 import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward, SlidersHorizontal, RefreshCw, BookOpen, Trash2, GripVertical, X } from 'lucide-react';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
+import Timeline from './Timeline';
 import { AmbientCanvas, CrossfadeMedia, canPlayNativeHls } from './NowPlayingCanvas';
 import { getSocket } from '@/lib/socket';
 import { useDragSort } from '@/lib/useDragSort';
@@ -46,6 +47,7 @@ type Props = {
   onClose: () => void;
   onArtist?: (name: string) => void;
   onToggle?: () => void;
+  onSeek?: (time: number) => void;
   onSkip: () => void;
   roomName: string;
   roomLine?: React.ReactNode;
@@ -196,6 +198,7 @@ export default function NowPlaying({
   onClose,
   onArtist,
   onToggle,
+  onSeek,
   onSkip,
   onMenu,
   roomName,
@@ -763,7 +766,7 @@ export default function NowPlaying({
       onTouchStart={(e) => {
         const el = e.target as HTMLElement;
         const top = !el.closest('.np-body') || el.closest('.np-body')!.scrollTop <= 0;
-        touch.current = el.closest('input, .drag-grip') ? null : [e.touches[0].clientX, e.touches[0].clientY, top];
+        touch.current = el.closest('input, .drag-grip, .np-time') ? null : [e.touches[0].clientX, e.touches[0].clientY, top];
       }}
       onTouchEnd={(e) => {
         if (!touch.current) return;
@@ -929,6 +932,9 @@ export default function NowPlaying({
       <small className={'np-meta-text ' + (metaFading ? 'is-fading' : '')}>{onArtist && track.channelTitle && shownMeta.subtitle === track.channelTitle
         ? track.channelTitle.replace(/ - Topic$/, '').split(/\s*(?:,|&| และ | feat\.? | ft\.? )\s*/).filter(Boolean).map((name) => <button type="button" key={name} className="np-artist" onClick={() => onArtist(name)}>{name}</button>)
         : shownMeta.subtitle}</small>
+      {!standbyLocked && track.duration !== 'LIVE' && (
+        <Timeline key={track.videoId || track.title} videoId={track.videoId} fallback={track.duration} onSeek={onSeek} />
+      )}
       <div className="np-ctl">
         <button type="button" onClick={() => switchView(view === 'lyrics' ? 'art' : 'lyrics')} aria-label="เนื้อเพลง" aria-pressed={view === 'lyrics'}><MessageSquareQuote /><span className="np-lbl">เนื้อเพลง</span></button>
         {onToggle && <button type="button" onClick={onToggle} aria-label={playing ? 'พัก' : 'เล่น'}>{playing ? <Pause size={38} /> : <Play size={38} />}<span className="np-lbl">{playing ? 'พัก' : 'เล่น'}</span></button>}

@@ -262,7 +262,7 @@ export default function MonitorDisplayPage() {
       try {
         const time = player.getCurrentTime();
         const playing = player.getPlayerState() === 1;
-        if (Number.isFinite(time)) getSocket().emit('progress', { roomId, videoId, time, playing });
+        if (Number.isFinite(time)) getSocket().emit('progress', { roomId, videoId, time, playing, duration: player.getDuration() });
       } catch {
         // The player can briefly be unavailable while a video loads.
       }
@@ -439,6 +439,7 @@ export default function MonitorDisplayPage() {
       socket.off('force-play');
       socket.off('sync-playback');
       socket.off('set-volume');
+      socket.off('seek');
       socket.off('toggle-car-queue');
       socket.off('song-added');
       socket.off('toast-notify');
@@ -503,6 +504,12 @@ export default function MonitorDisplayPage() {
         } catch {
           // ignore
         }
+      });
+
+      socket.on('seek', ({ time, videoId }: { time: number; videoId?: string }) => {
+        if (!playerRef.current || !playerReadyRef.current) return;
+        if (videoId && videoId !== lastLoadedVideoIdRef.current) return;
+        try { (playerRef.current as unknown as { seekTo: (s: number, ahead: boolean) => void }).seekTo(time, true); } catch { /* ignore */ }
       });
 
       socket.on('set-volume', ({ volume }: { volume: number }) => {
