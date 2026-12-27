@@ -70,10 +70,28 @@ const FILTERS: Record<string, string> = {
   featured: 'EgeKAQQoADgB' + F, community: 'EgeKAQQoAEAB' + F,
 };
 
+// ตัวตัดวงจร: ล้มติดกันหลายครั้งให้พักการเรียก 60 วินาที หน้าเว็บจะไปใช้ตัวค้นหาสำรองได้ทันที
+let fails = 0;
+let pausedUntil = 0;
+async function guardedSearch(body: object) {
+  if (Date.now() < pausedUntil) throw new Error('ytmusic paused');
+  try {
+    const data = await call('search', body);
+    fails = 0;
+    return data;
+  } catch (err) {
+    if (++fails >= 5) {
+      pausedUntil = Date.now() + 60_000;
+      console.warn('ytmusic: พักการเรียก 60 วินาที', String(err));
+    }
+    throw err;
+  }
+}
+
 export async function musicSearch(query: string, tab: string): Promise<MItem[]> {
   if (!FILTERS[tab]) return [];
   const out: Section[] = [];
-  collect(await searchSlot(() => call('search', { query, params: FILTERS[tab] })), out);
+  collect(await searchSlot(() => guardedSearch({ query, params: FILTERS[tab] })), out);
   return out.flatMap((s) => s.items).filter((m) => (tab === 'songs' || tab === 'videos' ? m.videoId : tab === 'artists' ? m.artist : m.browseId && !m.artist));
 }
 
