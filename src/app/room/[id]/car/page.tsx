@@ -255,6 +255,8 @@ export default function MonitorDisplayPage() {
 
   // Publish the actual player clock, including pauses and buffering.
   useEffect(() => {
+    // ส่งทุก 1 วินาที และส่งทันทีเมื่อสถานะเปลี่ยนหรือเลื่อนเวลา (ลดโหลดเซิร์ฟเวอร์)
+    let sent = { videoId: '', time: 0, playing: false, at: 0 };
     const t = setInterval(() => {
       const player = playerRef.current;
       const videoId = lastLoadedVideoIdRef.current;
@@ -262,7 +264,12 @@ export default function MonitorDisplayPage() {
       try {
         const time = player.getCurrentTime();
         const playing = player.getPlayerState() === 1;
-        if (Number.isFinite(time)) getSocket().emit('progress', { roomId, videoId, time, playing, duration: player.getDuration() });
+        if (!Number.isFinite(time)) return;
+        const now = Date.now();
+        const expected = sent.time + (sent.playing ? (now - sent.at) / 1000 : 0);
+        if (now - sent.at < 1000 && videoId === sent.videoId && playing === sent.playing && Math.abs(time - expected) < 0.75) return;
+        sent = { videoId, time, playing, at: now };
+        getSocket().emit('progress', { roomId, videoId, time, playing, duration: player.getDuration() });
       } catch {
         // The player can briefly be unavailable while a video loads.
       }

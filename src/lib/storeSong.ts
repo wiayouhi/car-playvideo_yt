@@ -30,7 +30,7 @@ async function queryItunes(term: string, country: string): Promise<{ songs: Stor
   try {
     const response = await fetch('https://itunes.apple.com/search?' + params.toString(), {
       signal: AbortSignal.timeout(3500),
-      headers: { Accept: 'application/json', 'User-Agent': 'webyoutube/0.1.0' },
+      headers: typeof window === 'undefined' ? { Accept: 'application/json', 'User-Agent': 'webyoutube/0.1.0' } : undefined,
     });
     if (!response.ok) return { songs: [], failed: true };
     const data = (await response.json()) as { results?: ItunesResult[] };

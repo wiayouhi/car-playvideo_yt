@@ -1,4 +1,5 @@
 'use client';
+import { getCanvas, getLyrics, getTranslation } from '@/lib/clientData';
 import { useEffect, useRef, useState } from 'react';
 import { CrossfadeMedia, canPlayNativeHls } from './NowPlayingCanvas';
 import { isHlsUrl, isVideoUrl, type CanvasApiResponse } from '@/lib/canvas';
@@ -46,19 +47,18 @@ export default function SidePlayer({ track, playing, onOpen, onArtist, children 
   useEffect(() => {
     setCanvas('');
     if (!wide) return;
-    const c = new AbortController();
-    fetch('/api/canvas?' + new URLSearchParams({ title: track.title, artist: track.channelTitle || '', duration: track.duration || '' }), { signal: c.signal })
-      .then((r) => r.json()).then((d: CanvasApiResponse) => setCanvas([d.portraitVideoUrl, d.squareVideoUrl, d.hlsUrl].find((u) => u && (!isHlsUrl(u) || canPlayNativeHls())) || d.artworkUrl || '')).catch(() => {});
-    return () => c.abort();
+    let alive = true;
+    getCanvas<CanvasApiResponse>(new URLSearchParams({ title: track.title, artist: track.channelTitle || '', duration: track.duration || '' }))
+      .then((d) => { if (alive) setCanvas([d.portraitVideoUrl, d.squareVideoUrl, d.hlsUrl].find((u) => u && (!isHlsUrl(u) || canPlayNativeHls())) || d.artworkUrl || ''); }).catch(() => {});
+    return () => { alive = false; };
   }, [wide, track.videoId, track.title, track.channelTitle, track.duration]);
   useEffect(() => {
     setTr({});
     const texts = lines.map((l) => l.main).filter(Boolean);
     if (!texts.length) return;
-    const c = new AbortController();
-    fetch('/api/lyrics', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texts }), signal: c.signal })
-      .then((r) => r.json()).then((d) => setTr(d.tr || {})).catch(() => {});
-    return () => c.abort();
+    let alive = true;
+    getTranslation(texts).then((d) => { if (alive) setTr(d.tr || {}); }).catch(() => {});
+    return () => { alive = false; };
   }, [lines]);
   useEffect(() => {
     const el = box.current?.children[at] as HTMLElement | undefined;
@@ -73,10 +73,10 @@ export default function SidePlayer({ track, playing, onOpen, onArtist, children 
   useEffect(() => {
     setLines([]); setAt(-1); clock.current = emptyLyricClock();
     if (!wide) return;
-    const c = new AbortController();
-    fetch('/api/lyrics?' + new URLSearchParams({ title: track.title, artist: track.channelTitle || '', duration: track.duration || '', skip: '0' }), { signal: c.signal })
-      .then((r) => r.json()).then((d) => setLines(parseLyrics(d.synced || ''))).catch(() => {});
-    return () => c.abort();
+    let alive = true;
+    getLyrics({ title: track.title, artist: track.channelTitle || '', duration: track.duration || '', skip: '0' })
+      .then((d) => { if (alive) setLines(parseLyrics(d.synced || '')); }).catch(() => {});
+    return () => { alive = false; };
   }, [wide, track.videoId, track.title, track.channelTitle, track.duration]);
   useEffect(() => {
     const socket = getSocket();

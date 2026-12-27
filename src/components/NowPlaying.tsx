@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward, SlidersHorizontal, RefreshCw, BookOpen, Trash2, GripVertical, X } from 'lucide-react';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
 import Timeline from './Timeline';
+import { getCanvas, getLyrics, getTranslation } from '@/lib/clientData';
 import { AmbientCanvas, CrossfadeMedia, canPlayNativeHls } from './NowPlayingCanvas';
 import { getSocket } from '@/lib/socket';
 import { useDragSort } from '@/lib/useDragSort';
@@ -370,19 +371,11 @@ export default function NowPlaying({
 
   // Fetch lyrics for active track.
   useEffect(() => {
-    const controller = new AbortController();
-    const query = new URLSearchParams({
-      title: track.title, artist: track.channelTitle || '', duration: track.duration || '', skip: String(skip),
-    });
-    fetch('/api/lyrics?' + query.toString(), { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : { synced: '', plain: '' }))
-      .then((data: LyricsData) => {
-        if (!controller.signal.aborted) setLyrState({ key: trackKey, skip, data });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setLyrState({ key: trackKey, skip, data: { synced: '', plain: '' } });
-      });
-    return () => controller.abort();
+    let alive = true;
+    getLyrics({ title: track.title, artist: track.channelTitle || '', duration: track.duration || '', skip: String(skip) })
+      .then((data) => { if (alive) setLyrState({ key: trackKey, skip, data }); })
+      .catch(() => { if (alive) setLyrState({ key: trackKey, skip, data: { synced: '', plain: '' } }); });
+    return () => { alive = false; };
   }, [trackKey, track.title, track.channelTitle, track.duration, skip]);
 
   // Fetch free looping video Canvas (Better Lyrics / Apple Music) + high-res 1:1 cover artwork.
@@ -393,9 +386,8 @@ export default function NowPlaying({
       artist: track.channelTitle || '',
       duration: track.duration || '',
     });
-    fetch('/api/canvas?' + query.toString(), { signal: controller.signal })
-      .then((r) => (r.ok ? r.json() : { artworkUrl: '', aspect: 'landscape' }))
-      .then((data: CanvasApiResponse) => {
+    getCanvas<CanvasApiResponse>(query)
+      .then((data) => {
         if (!controller.signal.aborted) {
           setCanvasState({ key: trackKey, data });
         }
@@ -479,19 +471,11 @@ export default function NowPlaying({
   useEffect(() => {
     const texts = [...new Set([...lines.map((l) => l.main), ...(lyr?.plain || '').split('\n')].map((t) => t.trim()).filter(Boolean))];
     if (!texts.length) return;
-    const controller = new AbortController();
-    fetch('/api/lyrics', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texts }),
-      signal: controller.signal,
-    })
-      .then((r) => r.json())
-      .then((data: { tr?: Record<string, string> }) => {
-        if (!controller.signal.aborted) setTrState({ key: trackKey, map: data.tr || {} });
-      })
+    let alive = true;
+    getTranslation(texts)
+      .then((data) => { if (alive) setTrState({ key: trackKey, map: data.tr || {} }); })
       .catch(() => {});
-    return () => controller.abort();
+    return () => { alive = false; };
   }, [trackKey, lines, lyr]);
 
   const maxEnds = useMemo(() => {
