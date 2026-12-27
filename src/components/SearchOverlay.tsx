@@ -264,6 +264,25 @@ function AllSongs({ id, a }: { id: string; a: Actions }) {
     <div ref={end}>{next !== undefined && 'กำลังโหลด…'}</div></div></section>;
 }
 
+// หมวดเพิ่มเติมของแท็บทั้งหมด: ค้นเมื่อเลื่อนมาถึงเท่านั้น
+function LazySection({ q, tab, a }: { q: string; tab: (typeof TABS)[number][0]; a: Actions }) {
+  const [items, setItems] = useState<MItem[] | null>(null);
+  const spot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let live = true;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      find(q, tab).then((r) => r.slice(0, 10), () => [] as MItem[]).then((r) => { if (live) setItems(r); });
+    });
+    if (spot.current) io.observe(spot.current);
+    return () => { live = false; io.disconnect(); };
+  }, [q, tab]);
+  if (!items) return <div ref={spot} style={{ minHeight: 260 }} />;
+  if (!items.length) return null;
+  return <Sections page={{ sections: [{ title: TABS.find((t) => t[0] === tab)![1], items }] }} a={a} grid={false} />;
+}
+
 function Results({ q, tab, a, limit }: { q: string; tab: string; a: Actions; limit?: number }) {
   const { data, error } = useLoad(() => searchPage(q, tab), `${tab}|${q}`);
   if (error) return <div className="so-empty">{error}</div>;
@@ -272,7 +291,10 @@ function Results({ q, tab, a, limit }: { q: string; tab: string; a: Actions; lim
   return (
     <div className={data.top && data.sections.length ? 'sv-all' : ''}>
       {data.top && <div className="sv-hit"><Big m={data.top} a={a} label="ผลลัพธ์ที่ตรงที่สุด" /><MvCard m={data.top} a={a} /></div>}
-      {(!data.top || data.sections.length > 0) && <div className="sv-col"><Sections page={data} a={a} grid={tab !== 'all'} /></div>}
+      {(!data.top || data.sections.length > 0) && <div className="sv-col">
+        <Sections page={data} a={a} grid={tab !== 'all'} />
+        {tab === 'all' && !/^https?:/i.test(q) && (['artists', 'albums', 'mv', 'featured', 'community'] as const).map((k) => <LazySection key={`${k}|${q}`} q={q} tab={k} a={a} />)}
+      </div>}
     </div>
   );
 }
