@@ -1,6 +1,7 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward, SlidersHorizontal, RefreshCw, BookOpen, Trash2, GripVertical, X } from 'lucide-react';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
 import { AmbientCanvas, CrossfadeMedia, canPlayNativeHls } from './NowPlayingCanvas';
@@ -282,6 +283,7 @@ export default function NowPlaying({
   const staggerRafRef = useRef(0);
   const staggerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollRafRef = useRef(0);
+  const viewRun = useRef(0);
 
   useEffect(() => { playingRef.current = playing; }, [playing]);
   useEffect(() => { offsetRef.current = offset; }, [offset]);
@@ -300,6 +302,18 @@ export default function NowPlaying({
       return { ...prev, [offsetKey]: nextVal };
     });
   }, [offsetKey]);
+
+  // สลับ ปก / เนื้อเพลง / คิว บนจอคอมแบบต่อเนื่อง (ปกเลื่อนไปหาตำแหน่งใหม่ เนื้อเพลงเลื่อนเข้าออก)
+  const switchView = (to: View) => {
+    const root = document.documentElement;
+    const smooth = typeof document.startViewTransition === 'function'
+      && window.matchMedia('(min-width: 900px) and (prefers-reduced-motion: no-preference)').matches;
+    if (!smooth) { setView(to); return; }
+    root.classList.add('np-vt');
+    const run = ++viewRun.current;
+    const done = () => { if (run === viewRun.current) root.classList.remove('np-vt'); };
+    document.startViewTransition(() => flushSync(() => setView(to))).finished.then(done, done);
+  };
 
   const leave = (then: () => void) => {
     if (leaveTimer.current) return;
@@ -575,7 +589,9 @@ export default function NowPlaying({
   // Buttery staggered cascade scroll with look-ahead pre-scrolling on short pauses.
   useLayoutEffect(() => {
     const container = body.current;
-    if (reading || view !== 'lyrics' || !hasSyncClock || !container) return;
+    // ออกจากหน้าเนื้อเพลงแล้วกลับมาต้องเลื่อนไปบรรทัดปัจจุบันใหม่
+    if (view !== 'lyrics') { lastViewRef.current = view; return; }
+    if (reading || !hasSyncClock || !container) return;
 
     const clearStagger = () => {
       cancelAnimationFrame(staggerRafRef.current);
@@ -786,9 +802,11 @@ export default function NowPlaying({
       <small className="np-room">{roomLine || `กำลังเล่นในห้อง ${roomName}`}</small>
       <div className="np-top">
         <button type="button" onClick={() => leave(onClose)} aria-label="ปิด"><ChevronDown size={28} /></button>
+        <div className="np-tabs">
         <button type="button" onClick={() => leave(() => onMenu('feed'))}>หน้าแรก</button>
         <button type="button" onClick={() => leave(() => onMenu('search'))}>ค้นหา</button>
         <button type="button" onClick={() => leave(() => onMenu('playlist'))}>คลังเพลง</button>
+        </div>
       </div>
 
       {view !== 'art' && (
@@ -912,8 +930,8 @@ export default function NowPlaying({
         ? track.channelTitle.replace(/ - Topic$/, '').split(/\s*(?:,|&| และ | feat\.? | ft\.? )\s*/).filter(Boolean).map((name) => <button type="button" key={name} className="np-artist" onClick={() => onArtist(name)}>{name}</button>)
         : shownMeta.subtitle}</small>
       <div className="np-ctl">
-        <button type="button" onClick={() => setView(view === 'lyrics' ? 'art' : 'lyrics')} aria-label="เนื้อเพลง" aria-pressed={view === 'lyrics'}><MessageSquareQuote /></button>
-        {onToggle && <button type="button" onClick={onToggle} aria-label={playing ? 'พัก' : 'เล่น'}>{playing ? <Pause size={38} /> : <Play size={38} />}</button>}
+        <button type="button" onClick={() => switchView(view === 'lyrics' ? 'art' : 'lyrics')} aria-label="เนื้อเพลง" aria-pressed={view === 'lyrics'}><MessageSquareQuote /><span className="np-lbl">เนื้อเพลง</span></button>
+        {onToggle && <button type="button" onClick={onToggle} aria-label={playing ? 'พัก' : 'เล่น'}>{playing ? <Pause size={38} /> : <Play size={38} />}<span className="np-lbl">{playing ? 'พัก' : 'เล่น'}</span></button>}
         <button
           type="button"
           disabled={standbyLocked}
@@ -923,9 +941,10 @@ export default function NowPlaying({
           style={standbyLocked ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
         >
           <SkipForward size={30} />
+          <span className="np-lbl">{canApproveRequests ? 'ข้ามเพลง' : 'ขอข้าม'}</span>
         </button>
-        <button type="button" className="request-badge" onClick={() => setView(view === 'queue' ? 'art' : 'queue')} aria-label={canApproveRequests && requests.length ? `คิว มีคำขอรออนุมัติ ${requests.length} รายการ` : 'คิว'} aria-pressed={view === 'queue'}>
-          <ListMusic />{canApproveRequests && requests.length > 0 && <small>{requests.length}</small>}
+        <button type="button" className="request-badge" onClick={() => switchView(view === 'queue' ? 'art' : 'queue')} aria-label={canApproveRequests && requests.length ? `คิว มีคำขอรออนุมัติ ${requests.length} รายการ` : 'คิว'} aria-pressed={view === 'queue'}>
+          <ListMusic /><span className="np-lbl">คิว</span>{canApproveRequests && requests.length > 0 && <small>{requests.length}</small>}
         </button>
       </div>
     </div>

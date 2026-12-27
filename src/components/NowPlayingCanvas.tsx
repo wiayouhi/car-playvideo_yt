@@ -25,6 +25,20 @@ export function AmbientCanvas({ src, trackKey }: { src: string; trackKey: string
   const currentPaletteRef = useRef<RgbColor[]>(DEFAULT_CANVAS_PALETTE.map((c) => [...c] as RgbColor));
   const targetPaletteRef = useRef<RgbColor[]>(DEFAULT_CANVAS_PALETTE.map((c) => [...c] as RgbColor));
   const lastDrawRef = useRef(0);
+  const coverRef = useRef<{ now: HTMLImageElement | null; old: HTMLImageElement | null; at: number }>({ now: null, old: null, at: 0 });
+
+  // โหลดปกแยกแบบไม่ขอ CORS เพื่อให้วาดได้แม้เซิร์ฟเวอร์รูปไม่อนุญาตอ่านสี
+  useEffect(() => {
+    if (!src) return;
+    let cancelled = false;
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      coverRef.current = { now: img, old: coverRef.current.now, at: performance.now() };
+    };
+    img.src = src;
+    return () => { cancelled = true; };
+  }, [src]);
 
   useEffect(() => {
     if (!src) return;
@@ -60,8 +74,8 @@ export function AmbientCanvas({ src, trackKey }: { src: string; trackKey: string
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const width = 160;
-    const height = 160;
+    const width = 96;
+    const height = 96;
     canvas.width = width;
     canvas.height = height;
 
@@ -79,26 +93,52 @@ export function AmbientCanvas({ src, trackKey }: { src: string; trackKey: string
         cur[i] = lerpColor(cur[i], tgt[i], blend);
       }
 
+      ctx.globalAlpha = 1;
       ctx.fillStyle = '#090a10';
       ctx.fillRect(0, 0, width, height);
 
-      const orbs: [number, number, number, number][] = [
-        [0.24 + Math.sin(elapsedSec * 0.23) * 0.16, 0.26 + Math.cos(elapsedSec * 0.19) * 0.14, 0.72, 0.92],
-        [0.76 + Math.cos(elapsedSec * 0.21) * 0.15, 0.28 + Math.sin(elapsedSec * 0.17) * 0.16, 0.7, 0.88],
-        [0.32 + Math.cos(elapsedSec * 0.15) * 0.18, 0.78 + Math.sin(elapsedSec * 0.22) * 0.12, 0.74, 0.85],
-        [0.72 + Math.sin(elapsedSec * 0.18) * 0.14, 0.74 + Math.cos(elapsedSec * 0.24) * 0.14, 0.68, 0.82],
-      ];
+      const { now: cover, old, at } = coverRef.current;
+      if (cover) {
+        const mix = reduce || !old ? 1 : Math.min(1, (now - at) / 1200);
+        if (old && mix < 1) drawLiquid(old, elapsedSec, 1);
+        drawLiquid(cover, elapsedSec, mix);
+        return;
+      }
+
+      // ยังไม่มีปก: ใช้แสงจากสีของเพลงไปก่อน
       for (let i = 0; i < 4; i++) {
-        const [ox, oy, rad, alpha] = orbs[i];
-        const cx = ox * width;
-        const cy = oy * height;
-        const r = rad * width;
-        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-        grad.addColorStop(0, rgbToCss(cur[i], alpha));
-        grad.addColorStop(0.55, rgbToCss(cur[i], alpha * 0.36));
+        const x = (0.5 + Math.sin(elapsedSec * 0.3 + i * 1.7) * 0.32) * width;
+        const y = (0.5 + Math.cos(elapsedSec * 0.26 + i * 2.1) * 0.32) * height;
+        const grad = ctx.createRadialGradient(x, y, 0, x, y, width * 0.7);
+        grad.addColorStop(0, rgbToCss(cur[i], 0.85));
         grad.addColorStop(1, rgbToCss(cur[i], 0));
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, width, height);
+      }
+    };
+
+    // ปกหลายชั้น หมุน ลอย และยืดหดคนละจังหวะ
+    const drawLiquid = (img: HTMLImageElement, t: number, alpha: number) => {
+      const layers = [
+        // ตำแหน่ง x, y, ขนาด, ความเร็วหมุน, เฟส, ความทึบ
+        [0.5, 0.5, 1.75, 0.11, 0, 1],
+        [0.2, 0.25, 1.05, -0.26, 1.9, 0.82],
+        [0.82, 0.7, 1.1, 0.21, 3.7, 0.78],
+        [0.45, 0.85, 0.8, -0.34, 5.2, 0.7],
+      ];
+      for (const [x, y, size, spin, phase, opacity] of layers) {
+        const d = size * width;
+        ctx.save();
+        ctx.globalAlpha = opacity * alpha;
+        ctx.translate(
+          (x + Math.sin(t * 0.37 + phase) * 0.2) * width,
+          (y + Math.cos(t * 0.29 + phase) * 0.2) * height,
+        );
+        ctx.rotate(t * spin + phase);
+        ctx.scale(1 + Math.sin(t * 0.53 + phase) * 0.28, 1 + Math.cos(t * 0.41 + phase) * 0.28);
+        if (size < 1.5) { ctx.beginPath(); ctx.arc(0, 0, d / 2, 0, Math.PI * 2); ctx.clip(); }
+        ctx.drawImage(img, -d / 2, -d / 2, d, d);
+        ctx.restore();
       }
     };
 

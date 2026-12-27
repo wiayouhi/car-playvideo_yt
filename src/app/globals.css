@@ -2644,19 +2644,18 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
 
 /* หน้าเพลงบนคอม: ปุ่มอยู่ขวาที่เดิมเสมอ ใช้พื้นที่เต็มจอ */
 @media (min-width: 900px) {
-  .np.np[class*="view-"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto; column-gap: 56px; justify-content: stretch; padding: 12px 128px 28px 56px; }
+  .np.np[class*="view-"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto auto; column-gap: 56px; justify-content: stretch; padding: 12px 56px 28px; }
   .np.np[class*="view-"] > :not(.np-bg-stack) { max-width: none; min-width: 0; }
   .np.np[class*="view-"] > .np-room { grid-area: 1 / 1 / 2 / 3; }
   .np.np[class*="view-"] > .np-top { grid-area: 2 / 1 / 3 / 3; justify-self: center; }
-  .np.np[class*="view-"] > .np-side-frame { grid-area: 3 / 1; place-self: center; width: min(100%, 60vh); margin: 0; }
-  .np.np[class*="view-"] > .np-body { grid-area: 3 / 2 / 4 / 3; min-height: 0; }
+  .np.np[class*="view-"] > .np-side-frame { grid-area: 3 / 1; place-self: center; width: min(100%, 54vh); margin: 0; }
+  .np.np[class*="view-"] > .np-body { grid-area: 3 / 2 / 7 / 3; min-height: 0; padding-bottom: 64px; }
   .np.np.view-art > .np-body { grid-area: 3 / 1 / 4 / 3; display: flex; }
-  .np.np.view-art .np-cover-frame { width: min(100%, 64vh); }
-  .np.np[class*="view-"] > h2 { grid-area: 4 / 1; margin: 12px 0 0; text-align: left; overflow-wrap: anywhere; }
-  .np.np[class*="view-"] > h2 + small { grid-area: 5 / 1; text-align: left; }
-  .np.np[class*="view-"] > .np-sync { grid-area: 4 / 2 / 6 / 3; }
-  .np.np[class*="view-"] > .np-ctl { position: fixed; right: 28px; top: 50%; translate: 0 -50%; z-index: 5; flex-direction: column; width: 76px !important; gap: 22px !important; margin: 0; padding: 22px 8px !important; border-radius: 99px; }
-  .np > .np-ctl button[aria-pressed="true"] { background: #fff; color: #111; border-radius: 50%; }
+  .np.np.view-art .np-cover-frame { width: min(100%, 54vh); }
+  .np.np[class*="view-"] > h2 { grid-area: 4 / 1; margin: 18px 0 0; text-align: center; overflow-wrap: anywhere; }
+  .np.np[class*="view-"] > h2 + small { grid-area: 5 / 1; text-align: center; }
+  .np.np.view-art[class] > :is(h2, h2 + small, .np-ctl) { grid-column: 1 / -1; }
+  .np.np[class*="view-"] > .np-sync { position: fixed; right: 32px; bottom: 24px; z-index: 5; width: min(460px, 42vw); align-items: flex-end; padding: 0; }
 }
 
 /* แบนเนอร์คุกกี้แบบกระจก */
@@ -2763,3 +2762,45 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
 .drag-list[data-sorting] > [data-dragging] { position: relative; z-index: 3; transition: none; background: #3b3d4c; box-shadow: 0 14px 30px #000a; }
 .np .drag-list[data-sorting] > [data-dragging] { background: #3b3d4c; }
 .drag-list[data-sorting] > [data-dragging] .drag-grip { cursor: grabbing; opacity: 1; }
+
+/* หน้าเพลงคอม: แถบเมนู ปุ่มควบคุม และการสลับหน้าแบบต่อเนื่อง */
+.np-tabs { display: contents; }
+.np-lbl { display: none; }
+@media (min-width: 900px) {
+  .np.np[class*="view-"] > .np-top { position: relative; width: 100%; justify-content: center; min-height: 52px; padding: 0; background: none; backdrop-filter: none; border-radius: 0; }
+  .np.np .np-top > button { position: absolute; left: 0; top: 0; width: 52px; height: 52px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: #ffffff17; border: 1px solid #ffffff24; }
+  .np .np-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 99px; background: #0000002e; border: 1px solid #ffffff1f; backdrop-filter: blur(20px); }
+  .np.np .np-tabs button { min-width: 128px; padding: 0 20px; border-radius: 99px; font-weight: 600; transition: background .25s; }
+  .np.np .np-top > button:hover, .np.np .np-tabs button:hover { background: #ffffff2e; }
+
+  .np.np[class*="view-"] > .np-ctl { grid-area: 6 / 1; justify-self: center; display: flex; flex-direction: row; justify-content: center !important; gap: 12px; width: min(100%, 54vh) !important; margin: 16px 0 0; padding: 0; background: none; border: 0; backdrop-filter: none; }
+  .np.np .np-ctl button { flex: 1; min-width: 0; height: 56px; display: flex; align-items: center; justify-content: center; gap: 9px; border-radius: 18px; background: #ffffff17; border: 1px solid #ffffff24; font-size: 14px; font-weight: 700; transition: background .25s, color .25s, translate .25s, scale .15s; }
+  .np.np.view-art > .np-ctl button { max-width: 180px; }
+  .np.np .np-ctl button svg { width: 22px; height: 22px; flex: none; }
+  .np.np .np-ctl button:hover:not(:disabled) { background: #ffffff2e; translate: 0 -2px; }
+  .np.np .np-ctl button:active:not(:disabled) { scale: .95; }
+  .np.np .np-ctl button[aria-pressed="true"] { background: #fff; color: #111; border-radius: 18px; }
+  .np.np .np-ctl .np-lbl { display: inline; white-space: nowrap; }
+  .np.np .np-ctl .request-badge small { opacity: 1; }
+
+  .np.np > .np-side-frame, .np.np.view-art .np-cover-frame { view-transition-name: np-art; }
+  .np.np:not(.view-art) > .np-body { view-transition-name: np-panel; }
+  .np.np > h2 { view-transition-name: np-title; }
+  .np.np > h2 + small { view-transition-name: np-sub; }
+  .np.np > .np-ctl { view-transition-name: np-ctl; }
+  .np.np > .np-sync { view-transition-name: np-sync; }
+}
+.np:not(.has-portrait-canvas) .np-ambient-canvas { opacity: 1; filter: blur(34px) saturate(1.45) brightness(.66); transform: scale(1.2); }
+.np.np:not(.has-portrait-canvas) .np-canvas-scrim { background: linear-gradient(180deg, #08090d3d, #08090d26 45%, #08090d80); }
+
+html.np-vt .np, html.np-vt .np .np-body, html.np-vt .np .np-side-frame, html.np-vt .np .np-line, html.np-vt .np .np-lyrics, html.np-vt .np .q-card { animation-duration: 1ms !important; animation-delay: 0s !important; }
+html.np-vt::view-transition-group(*) { animation-duration: .6s; animation-timing-function: cubic-bezier(.32, .72, 0, 1); }
+html.np-vt::view-transition-old(np-art), html.np-vt::view-transition-new(np-art) { width: 100%; height: 100%; object-fit: cover; border-radius: 22px; }
+html.np-vt::view-transition-old(np-panel) { animation: npPanelOut .28s ease both; }
+html.np-vt::view-transition-new(np-panel) { animation: npPanelIn .5s .12s cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes npPanelOut { to { opacity: 0; translate: 48px 0; } }
+@keyframes npPanelIn { from { opacity: 0; translate: 72px 0; } }
+/* ระหว่างสลับหน้าเพลง ไม่ใช้อนิเมชั่นทั้งหน้าของเว็บ กันจอกะพริบ */
+html.np-vt::view-transition-old(root) { display: none; }
+html.np-vt::view-transition-new(root) { animation: none; }
+html.np-vt .sam-nav .ytm-nav-item { view-transition-name: none !important; }
