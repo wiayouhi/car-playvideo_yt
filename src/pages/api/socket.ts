@@ -220,7 +220,7 @@ function verifyHostOrMod(
   room: {
     hostSecret: string;
     hostSocketId: string;
-    members: { socketId: string; isMod?: boolean; isHost?: boolean }[];
+    members: { socketId: string; isMod?: boolean; isHost?: boolean; perms?: ModPerms }[];
   },
   socketId: string,
   hostSecret?: string,
@@ -229,7 +229,8 @@ function verifyHostOrMod(
   if (verifyHost(room, socketId, hostSecret)) return true;
   const member = room.members.find((m) => m.socketId === socketId);
   if (!member?.isMod) return false;
-  return !perm || (room as { modPerms?: ModPerms }).modPerms?.[perm] !== false;
+  // สิทธิ์รายคนมาก่อน ไม่ได้ตั้งไว้ใช้ค่าของห้อง
+  return !perm || (member.perms?.[perm] ?? (room as { modPerms?: ModPerms }).modPerms?.[perm]) !== false;
 }
 
 /** Strip sensitive fields before broadcasting room state to clients */
@@ -265,6 +266,7 @@ function sanitizeRoom(roomDoc: { toObject: () => Record<string, unknown> }) {
   delete obj.hostSecret;
   delete obj.hostSocketId;
   delete obj.modKeys;
+  delete obj.modOverrides;
   return obj;
 }
 
@@ -569,6 +571,7 @@ export default async function SocketHandler(
             room.members[existingIdx].isHost = isVerifiedHost;
             room.members[existingIdx].isMod = isMod;
             room.members[existingIdx].ownerId = ownerId;
+            if (ownerId) room.members[existingIdx].perms = room.modOverrides?.[ownerId];
           } else {
             room.members.push({
               socketId: socket.id,
@@ -576,6 +579,7 @@ export default async function SocketHandler(
               isHost: isVerifiedHost,
               isMod,
               ownerId,
+              perms: ownerId ? room.modOverrides?.[ownerId] : undefined,
               joinedAt: new Date(),
             });
           }
@@ -1491,13 +1495,26 @@ export default async function SocketHandler(
     });
 
     // Toggle Mod (verified Host ONLY)
-    socket.on('set-mod-perms', async ({ roomId, hostSecret, perms } = {}) => {
+    socket.on('set-mod-perms', async ({ roomId, hostSecret, perms, targetSocketId } = {}) => {
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room || !verifyHost(room, socket.id, hostSecret)) return;
+        const changes: ModPerms = {};
         for (const { key } of MOD_PERMS) {
-          if (typeof perms?.[key] === 'boolean') room.set(`modPerms.${key}`, perms[key]);
+          if (typeof perms?.[key] === 'boolean') changes[key] = perms[key];
+        }
+        if (targetSocketId) {
+          const target = room.members.find((m: { socketId: string }) => m.socketId === targetSocketId);
+          if (!target?.isMod) return;
+          target.perms = { ...target.perms, ...changes };
+          room.markModified('members');
+          if (target.ownerId) {
+            room.modOverrides = { ...room.modOverrides, [target.ownerId]: target.perms };
+            room.markModified('modOverrides');
+          }
+        } else {
+          for (const [key, value] of Object.entries(changes)) room.set(`modPerms.${key}`, value);
         }
         await room.save();
         io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
@@ -1547,8 +1564,9 @@ export default async function SocketHandler(
         room.hostNickname = targetMember.nickname;
         room.hostSocketId = targetMember.socketId;
         room.members = room.members.map(
-          (m: { socketId: string; nickname: string; isMod: boolean; joinedAt: Date; ownerId?: string }) => ({
+          (m: { socketId: string; nickname: string; isMod: boolean; joinedAt: Date; ownerId?: string; perms?: ModPerms }) => ({
             ownerId: m.ownerId,
+            perms: m.perms,
             socketId: m.socketId,
             nickname: m.nickname,
             isMod: m.isMod,

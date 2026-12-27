@@ -53,7 +53,7 @@ export default function Timeline({ videoId, fallback, onSeek }: { videoId?: stri
       const length = totalRef.current;
       const target = drag.current ?? Math.min(length, readLyricClock(clock.current, now));
       shown.current = drag.current !== null ? target : shown.current + (target - shown.current) * (1 - Math.exp(-dt / 90));
-      root.current?.style.setProperty('--p', String(length ? Math.min(1, Math.max(0, shown.current / length)) : 0));
+      root.current?.style.setProperty('--tl', String(length ? Math.min(1, Math.max(0, shown.current / length)) : 0));
       const text = clock.current.sampled || drag.current !== null ? format(target) : '--:--';
       if (nowLabel.current && nowLabel.current.textContent !== text) {
         nowLabel.current.textContent = text;

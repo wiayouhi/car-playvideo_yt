@@ -86,6 +86,7 @@ interface Member {
   isHost: boolean;
   isMod?: boolean;
   ownerId?: string;
+  perms?: ModPerms;
 }
 
 interface DisplayInfo {
@@ -588,7 +589,8 @@ export default function QueueRoomPage() {
   };
 
   const canControl = isHost || isMod;
-  const can = (perm: ModPerm) => isHost || (isMod && room?.modPerms?.[perm] !== false);
+  const [permsFor, setPermsFor] = useState('');
+  const can = (perm: ModPerm) => isHost || (isMod && (room?.members.find((m) => m.socketId === mySocketId)?.perms?.[perm] ?? room?.modPerms?.[perm]) !== false);
   const isStandby = Boolean(room?.standbyMode);
   const memberLockedByBreak = isStandby && !canControl;
   const currentTrack = room && room.currentIndex >= 0 ? room.queue[room.currentIndex] : undefined;
@@ -1140,7 +1142,8 @@ export default function QueueRoomPage() {
               {canControl && <ModPermsPanel perms={room?.modPerms} onChange={isHost ? (perms) => getSocket().emit('set-mod-perms', { roomId, hostSecret, perms }) : undefined} />}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '8px' }}>
                 {room?.members.map((m) => (
-                  <div key={m.socketId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: '10px', background: '#111', border: '1px solid var(--border)' }}>
+                  <div key={m.socketId} className="mod-one">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: '10px', background: '#111', border: '1px solid var(--border)' }}>
                     <span style={{ fontSize: '13.5px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
                       {m.nickname}
                       {m.isHost && <Crown size={13} color="#fbc02d" />}
@@ -1151,6 +1154,7 @@ export default function QueueRoomPage() {
                         <button type="button" className="btn btn-secondary btn-sm" style={{ height: '28px', padding: '0 8px', fontSize: '11px' }} onClick={() => getSocket().emit('toggle-mod', { roomId, hostSecret, targetSocketId: m.socketId })}>
                           {m.isMod ? 'ปลด Mod' : 'ตั้ง Mod'}
                         </button>
+                        {m.isMod && <button type="button" className="btn btn-secondary btn-sm" style={{ height: '28px', padding: '0 8px', fontSize: '11px' }} aria-expanded={permsFor === m.socketId} onClick={() => setPermsFor(permsFor === m.socketId ? '' : m.socketId)}>สิทธิ์</button>}
                         <button type="button" className="btn btn-outline btn-sm" style={{ height: '28px', padding: '0 8px', fontSize: '11px' }} onClick={() => getSocket().emit('transfer-host', { roomId, hostSecret, targetSocketId: m.socketId })}>
                           โอน
                         </button>
@@ -1159,6 +1163,10 @@ export default function QueueRoomPage() {
                         </button>
                       </div>
                     )}
+                  </div>
+                  {isHost && m.isMod && !m.isHost && permsFor === m.socketId && (
+                    <ModPermsPanel perms={{ ...room?.modPerms, ...m.perms }} onChange={(perms) => getSocket().emit('set-mod-perms', { roomId, hostSecret, perms, targetSocketId: m.socketId })} />
+                  )}
                   </div>
                 ))}
               </div>
