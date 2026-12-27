@@ -53,7 +53,7 @@ import {
   X,
   Pin,
 } from 'lucide-react';
-import { ensureSocketEndpoint, getSocket } from '@/lib/socket';
+import { ensureSocketEndpoint, getClientKey, getSocket } from '@/lib/socket';
 import {
   addRecentSearch,
   getLastFeedCategory,
@@ -75,6 +75,7 @@ interface QueueItem {
   duration: string;
   channelTitle: string;
   addedBy: string;
+  ownerId?: string;
 }
 
 interface Member {
@@ -171,6 +172,7 @@ export default function QueueRoomPage() {
   const [isMod, setIsMod] = useState(false);
   const [connected, setConnected] = useState(false);
   const [mySocketId, setMySocketId] = useState('');
+  const [myId, setMyId] = useState('');
   const [initialLoading, setInitialLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('feed');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -379,6 +381,7 @@ export default function QueueRoomPage() {
           isCarView: false,
           hostSecret: session.hostSecret || '',
           access: session.access,
+          clientKey: getClientKey(),
         });
         socket.emit('car-queue-get', { roomId });
       };
@@ -397,7 +400,8 @@ export default function QueueRoomPage() {
         setInitialLoading(false);
       };
 
-      socket.on('room-joined', ({ room: r, effectiveNickname, isVerifiedHost }: { room: RoomData; effectiveNickname?: string; isVerifiedHost?: boolean }) => {
+      socket.on('room-joined', ({ room: r, effectiveNickname, isVerifiedHost, ownerId }: { room: RoomData; effectiveNickname?: string; isVerifiedHost?: boolean; ownerId?: string }) => {
+        setMyId(ownerId || '');
         if (effectiveNickname) setNickname(effectiveNickname);
         syncRole(r, effectiveNickname, isVerifiedHost);
       });
@@ -615,8 +619,9 @@ export default function QueueRoomPage() {
     skipApproval,
     onVote: (requestId) => { getSocket().emit('vote-song-request', { roomId, requestId }); },
   };
-  const allowMemberRemove = Boolean(room?.allowMemberRemove);
-  const canRemoveUpcoming = canControl || (allowMemberRemove && !isStandby && !room?.lockQueue && !room?.locked);
+  const allowMemberRemove = room?.allowMemberRemove !== false;
+  const canRemoveOwn = allowMemberRemove && !isStandby && !room?.lockQueue && !room?.locked;
+  const reorderTrack = (id: string, toId: string) => getSocket().emit('admin-queue', { roomId, hostSecret, action: 'move', id, toId });
   const removeTrack = (itemId: string) => getSocket().emit('remove-from-queue', { roomId, itemId, hostSecret });
   const toggleMemberRemove = () => getSocket().emit('toggle-member-remove', { roomId, hostSecret, enabled: !allowMemberRemove });
   const displayedGrid = searchQuery.trim() ? searchResults : feedItems;
@@ -702,7 +707,7 @@ export default function QueueRoomPage() {
 
       {/* Main Content */}
       <main className="ytm-main"
-        onTouchStart={(e) => { swipeX.current = (e.target as HTMLElement).closest('.chip-row, [style*="overflow-x"], input') ? null : [e.touches[0].clientX, e.touches[0].clientY]; }}
+        onTouchStart={(e) => { swipeX.current = (e.target as HTMLElement).closest('.chip-row, [style*="overflow-x"], input, .drag-grip') ? null : [e.touches[0].clientX, e.touches[0].clientY]; }}
         onTouchEnd={(e) => {
           if (!swipeX.current) return;
           const dx = e.changedTouches[0].clientX - swipeX.current[0];
@@ -802,7 +807,7 @@ export default function QueueRoomPage() {
             </button>
             {canControl && (
               <button type="button" className={`vote-switch ${allowMemberRemove ? 'on' : ''}`} style={{ alignSelf: 'flex-start' }} aria-pressed={allowMemberRemove} onClick={toggleMemberRemove}>
-                <i />ให้ทุกคนลบเพลงในคิว: {allowMemberRemove ? 'เปิด' : 'ปิด'}
+                <i />ให้สมาชิกลบเพลงของตัวเอง: {allowMemberRemove ? 'เปิด' : 'ปิด'}
               </button>
             )}
             <SongRequests requests={visibleRequests} canApprove={canControl} onDecision={decideRequest} voting={requestVoting} />
@@ -817,7 +822,9 @@ export default function QueueRoomPage() {
                 queue={room.queue}
                 currentIndex={room.currentIndex}
                 canControl={canControl}
-                canRemoveUpcoming={canRemoveUpcoming}
+                canRemoveOwn={canRemoveOwn}
+                myId={myId}
+                onReorder={canControl ? reorderTrack : undefined}
                 locked={memberLockedByBreak}
                 skipLabel={canControl ? 'ข้ามเพลง' : hasVoted ? (skipApproval ? 'ยกเลิกคำขอข้าม' : 'ยกเลิกโหวตข้าม') : 'ขอข้ามเพลง'}
                 onSkip={skipCurrent}
@@ -979,6 +986,8 @@ export default function QueueRoomPage() {
                 queue={room.queue}
                 currentIndex={room.currentIndex}
                 canControl={canControl}
+                myId={myId}
+                onReorder={reorderTrack}
                 locked={memberLockedByBreak}
                 skipLabel={canControl ? 'ข้ามเพลง' : hasVoted ? (skipApproval ? 'ยกเลิกคำขอข้าม' : 'ยกเลิกโหวตข้าม') : 'ขอข้ามเพลง'}
                 onSkip={skipCurrent}
@@ -1043,7 +1052,7 @@ export default function QueueRoomPage() {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
                     <span style={{ fontSize: '13.5px' }}>
-                      ให้คนทั่วไปลบเพลงในคิวได้
+                      ให้คนทั่วไปลบเพลงของตัวเองได้
                       <small style={{ display: 'block', fontSize: '11px', color: 'var(--text-muted)' }}>เฉพาะเพลงที่รอคิว ใช้ไม่ได้ตอนล็อกคิวหรือพักหน้าจอ</small>
                     </span>
                     <MdSwitch checked={allowMemberRemove} onChange={(c) => getSocket().emit('toggle-member-remove', { roomId, hostSecret, enabled: c })} />
@@ -1240,7 +1249,9 @@ export default function QueueRoomPage() {
           canApproveRequests={canControl}
           onRequestTrack={requestTrackNext}
           onRequestJump={requestTrackJump}
-          onRemoveTrack={canRemoveUpcoming ? removeTrack : undefined}
+          onRemoveTrack={canControl || canRemoveOwn ? removeTrack : undefined}
+          myId={myId}
+          onReorder={canControl ? reorderTrack : undefined}
           allowMemberRemove={allowMemberRemove}
           onToggleMemberRemove={canControl ? toggleMemberRemove : undefined}
           onRequestDecision={decideRequest}

@@ -1,10 +1,11 @@
 'use client';
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward, SlidersHorizontal, RefreshCw, BookOpen, Trash2, X } from 'lucide-react';
+import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward, SlidersHorizontal, RefreshCw, BookOpen, Trash2, GripVertical, X } from 'lucide-react';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
 import { AmbientCanvas, CrossfadeMedia, canPlayNativeHls } from './NowPlayingCanvas';
 import { getSocket } from '@/lib/socket';
+import { useDragSort } from '@/lib/useDragSort';
 import { classifyCanvasAspect, isHlsUrl, isVideoUrl, type CanvasApiResponse, type CanvasAspect } from '@/lib/canvas';
 import {
   computeLyricFocusIndex,
@@ -29,6 +30,7 @@ type Track = {
   title: string;
   thumbnail: string;
   addedBy?: string;
+  ownerId?: string;
   channelTitle?: string;
   duration?: string;
   canvasUrl?: string;
@@ -54,6 +56,8 @@ type Props = {
   onRemoveTrack?: (id: string) => void;
   allowMemberRemove?: boolean;
   onToggleMemberRemove?: () => void;
+  myId?: string;
+  onReorder?: (id: string, toId: string) => void;
   onRequestDecision: (id: string, approved: boolean) => void;
   requestVoting: RequestVoting;
   hasVotedSkip: boolean;
@@ -202,6 +206,8 @@ export default function NowPlaying({
   onRemoveTrack,
   allowMemberRemove = false,
   onToggleMemberRemove,
+  myId,
+  onReorder,
   onRequestDecision,
   requestVoting,
   hasVotedSkip,
@@ -214,6 +220,7 @@ export default function NowPlaying({
   const [tools, setTools] = useState(false);
   const [reading, setReading] = useState(false);
   const [closing, setClosing] = useState(false);
+  const { sorted: waiting, listRef: queueRef, grip } = useDragSort(next, onReorder);
 
   const trackKey = JSON.stringify([track.videoId, track.title, track.channelTitle, track.duration]);
   const versionKey = 'lyric-version2:' + (track.videoId || track.title);
@@ -740,7 +747,7 @@ export default function NowPlaying({
       onTouchStart={(e) => {
         const el = e.target as HTMLElement;
         const top = !el.closest('.np-body') || el.closest('.np-body')!.scrollTop <= 0;
-        touch.current = el.closest('input') ? null : [e.touches[0].clientX, e.touches[0].clientY, top];
+        touch.current = el.closest('input, .drag-grip') ? null : [e.touches[0].clientX, e.touches[0].clientY, top];
       }}
       onTouchEnd={(e) => {
         if (!touch.current) return;
@@ -823,22 +830,30 @@ export default function NowPlaying({
               )}
               <button type="button" onClick={() => leave(() => onMenu('search'))}><Plus size={17} /> ค้นหาเพื่อขอเพลง</button>
               {onToggleMemberRemove && (
-                <button type="button" onClick={onToggleMemberRemove} aria-pressed={allowMemberRemove}><Trash2 size={17} /> ให้ทุกคนลบคิว: {allowMemberRemove ? 'เปิด' : 'ปิด'}</button>
+                <button type="button" onClick={onToggleMemberRemove} aria-pressed={allowMemberRemove}><Trash2 size={17} /> สมาชิกลบเพลงตัวเอง: {allowMemberRemove ? 'เปิด' : 'ปิด'}</button>
               )}
             </div>
             <SongRequests requests={requests} canApprove={canApproveRequests} onDecision={onRequestDecision} voting={requestVoting} />
-            {next.length ? next.map((t, i) => (
-              <div key={t.id || i} className="q-card">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={t.thumbnail} alt="" />
-                <span><b>{t.title}</b><small>{i === 0 ? 'เพลงถัดไป · ' : ''}ขอโดย {t.addedBy}</small></span>
-                {t.id && !standbyLocked && <div className="np-track-actions">
-                  {i > 0 && <button type="button" className="queue-request-button" onClick={() => onRequestTrack(t.id!)}><ListPlus size={16} /> {canApproveRequests ? 'แซงคิว' : 'ขอแซงคิว'}</button>}
-                  <button type="button" className="queue-request-button" onClick={() => onRequestJump(t.id!)}><Play size={16} /> {canApproveRequests ? 'ข้ามไป' : 'ขอข้ามไป'}</button>
-                  {onRemoveTrack && <button type="button" className="queue-request-button danger" onClick={() => { if (window.confirm(`ลบ “${t.title}” ออกจากคิว?`)) onRemoveTrack(t.id!); }}><Trash2 size={16} /> ลบ</button>}
-                </div>}
+            {waiting.length ? (
+              <div ref={queueRef} className="drag-list">
+                {waiting.map((t, i) => {
+                  const mine = Boolean(myId) && t.ownerId === myId;
+                  return (
+                    <div key={t.id || i} className="q-card">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={t.thumbnail} alt="" />
+                      <span><b>{t.title}</b><small>{i === 0 ? 'เพลงถัดไป · ' : ''}{mine ? 'เพลงของคุณ' : `ขอโดย ${t.addedBy}`}</small></span>
+                      {onReorder && t.id && waiting.length > 1 && <button type="button" className="drag-grip" aria-label={`ย้าย ${t.title} (ลาก หรือกดลูกศรขึ้นลง)`} {...grip(t.id)}><GripVertical size={20} /></button>}
+                      {t.id && !standbyLocked && (canApproveRequests || mine) && <div className="np-track-actions">
+                        {i > 0 && <button type="button" className="queue-request-button" onClick={() => onRequestTrack(t.id!)}><ListPlus size={16} /> {canApproveRequests ? 'แซงคิว' : 'ขอแซงคิว'}</button>}
+                        <button type="button" className="queue-request-button" onClick={() => onRequestJump(t.id!)}><Play size={16} /> {canApproveRequests ? 'ข้ามไป' : 'ขอข้ามไป'}</button>
+                        {onRemoveTrack && <button type="button" className="queue-request-button danger" onClick={() => { if (window.confirm(`ลบ “${t.title}” ออกจากคิว?`)) onRemoveTrack(t.id!); }}><Trash2 size={16} /> ลบ</button>}
+                      </div>}
+                    </div>
+                  );
+                })}
               </div>
-            )) : <p>ยังไม่มีเพลงถัดไป</p>}
+            ) : <p>ยังไม่มีเพลงถัดไป</p>}
           </>
         ) : !lyr ? (
           <p className="np-loading-text">กำลังหาเนื้อเพลง...</p>

@@ -1,4 +1,17 @@
 import { io, Socket } from 'socket.io-client';
+import { nanoid } from 'nanoid';
+
+// รหัสประจำเครื่อง ให้เซิร์ฟเวอร์รู้ว่าเพลงไหนเราเป็นคนขอ (ไม่แสดงให้คนอื่นเห็น)
+let memoryKey = '';
+export const getClientKey = () => {
+  try {
+    let key = localStorage.getItem('client-key');
+    if (!key) localStorage.setItem('client-key', key = nanoid(32));
+    return key;
+  } catch {
+    return (memoryKey ||= nanoid(32));
+  }
+};
 
 let socket: Socket | null = null;
 let endpointReady = false;

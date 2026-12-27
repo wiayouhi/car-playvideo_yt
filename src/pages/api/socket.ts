@@ -5,7 +5,7 @@ import { NextApiRequest, NextApiResponse } from 'next';
 import connectDB from '@/lib/mongodb';
 import Room, { type IQueueItem, type ISongRequest } from '@/models/Room';
 import { findAutoplayCandidate } from '@/lib/ytsearch';
-import { jumpToQueueTrack, moveQueuedTrackNext, nextRequestPosition, queueSnapshotFilter } from '@/lib/queueOrder';
+import { jumpToQueueTrack, moveQueuedTrackNext, nextRequestPosition, queueSnapshotFilter, reorderQueuedTrack } from '@/lib/queueOrder';
 import {
   clampVotePercent,
   defaultBreakContent,
@@ -88,6 +88,7 @@ function requestTrack(request: ISongRequest): IQueueItem {
     duration: request.duration,
     channelTitle: request.channelTitle,
     addedBy: request.addedBy,
+    ownerId: request.ownerId,
     addedAt: request.addedAt,
     requestedNext: request.position !== 'end',
   };
@@ -572,6 +573,7 @@ export default async function SocketHandler(
           assignedDisplay,
           effectiveNickname: finalNickname,
           isVerifiedHost,
+          ownerId: socket.data.ownerId,
         });
         io.to(room.roomId).emit('room-update', { room: safeRoom });
 
@@ -619,6 +621,7 @@ export default async function SocketHandler(
           duration: item.duration || '',
           channelTitle: item.channelTitle || '',
           addedBy: item.addedBy || 'ไม่ระบุชื่อ',
+          ownerId: socket.data.ownerId || '',
           addedAt: new Date(),
           requestedNext: position === 'next',
         };
@@ -716,6 +719,10 @@ export default async function SocketHandler(
           return;
         }
         const track = room.queue[index];
+        if (!canApprove && (!socket.data.ownerId || track.ownerId !== socket.data.ownerId)) {
+          socket.emit('error', { message: 'จัดการได้เฉพาะเพลงที่คุณขอเอง' });
+          return;
+        }
         if (canApprove) {
           if (action === 'jump') {
             const updated = await jumpToExistingTrack(room.roomId, itemId);
@@ -731,7 +738,7 @@ export default async function SocketHandler(
         const member = room.members.find((m: { socketId: string }) => m.socketId === socket.id);
         const request: ISongRequest = {
           id: nanoid(), videoId: track.videoId, title: track.title, thumbnail: track.thumbnail,
-          duration: track.duration, channelTitle: track.channelTitle,
+          duration: track.duration, channelTitle: track.channelTitle, ownerId: track.ownerId,
           addedBy: member?.nickname || 'ผู้ฟัง', addedAt: new Date(), requestedNext: true,
           queueItemId: itemId, requesterSocketId: socket.id, position: 'next', action,
         };
@@ -822,6 +829,7 @@ export default async function SocketHandler(
           duration: item.duration || '',
           channelTitle: item.channelTitle || '',
           addedBy: addedBy || 'Playlist',
+          ownerId: socket.data.ownerId || '',
           addedAt: new Date(),
         }));
 
@@ -856,19 +864,21 @@ export default async function SocketHandler(
     });
 
     // Remove from queue (verified Host or Mod only!)
-    // สมาชิกทั่วไปลบได้เฉพาะเพลงที่ยังรอคิว และเฉพาะเมื่อแอดมินเปิดไว้
+    // สมาชิกทั่วไปลบได้เฉพาะเพลงที่ตัวเองขอและยังรอคิว (แอดมินปิดได้)
     const removeAsMember = async (roomId: string, itemId: string) => {
       const deny = (message: string) => { socket.emit('error', { message }); };
       for (let attempt = 0; attempt < 5; attempt++) {
         const room = await Room.findOne({ roomId });
         if (!room) return;
         const member = room.members.find((m: { socketId: string }) => m.socketId === socket.id);
-        if (!member || !room.allowMemberRemove) return deny('เฉพาะแอดมินหรือผู้ดูแลเท่านั้นที่ลบคิวได้');
+        if (!member || room.allowMemberRemove === false) return deny('เฉพาะแอดมินหรือผู้ดูแลเท่านั้นที่ลบคิวได้');
         if (room.standbyMode) return deny('ตอนพักหน้าจอ สามารถเพิ่มเพลงรอไว้ได้อย่างเดียว');
         if (room.lockQueue || room.locked) return deny('แอดมินล็อกคิวเพลงชั่วคราว');
         const index = room.queue.findIndex((track: IQueueItem) => track.id === itemId);
+        if (index < 0) return;
+        const track = room.queue[index];
+        if (!socket.data.ownerId || track.ownerId !== socket.data.ownerId) return deny('ลบได้เฉพาะเพลงที่คุณขอเอง');
         if (room.currentIndex < 0 || index <= room.currentIndex) return deny('ลบได้เฉพาะเพลงที่ยังรอคิวอยู่');
-        const { title } = room.queue[index];
         // ลบเมื่อคิวยังเหมือนที่ตรวจไว้เท่านั้น กันลบโดนเพลงที่เพิ่งเริ่มเล่น
         const updated = await Room.findOneAndUpdate(
           queueSnapshotFilter(room),
@@ -877,10 +887,25 @@ export default async function SocketHandler(
         );
         if (!updated) continue;
         io.to(roomId).emit('room-update', { room: sanitizeRoom(updated) });
-        io.to(roomId).emit('toast-notify', { title: `${member.nickname} ลบเพลงออกจากคิว`, subtitle: title });
+        socket.emit('toast-notify', { title: 'ลบเพลงของคุณแล้ว', subtitle: track.title });
         return;
       }
       deny('คิวกำลังเปลี่ยนแปลง กรุณาลองอีกครั้ง');
+    };
+
+    // แอดมินลากสลับลำดับเพลงที่รอคิว
+    const moveTrack = async (roomId: string, id: string, toId: string) => {
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const room = await Room.findOne({ roomId });
+        if (!room) return;
+        const queue = reorderQueuedTrack(room.toObject().queue as IQueueItem[], room.currentIndex, id, toId);
+        if (!queue) break;
+        const updated = await Room.findOneAndUpdate(queueSnapshotFilter(room), { $set: { queue } }, { returnDocument: 'after' });
+        if (!updated) continue;
+        io.to(roomId).emit('room-update', { room: sanitizeRoom(updated) });
+        return;
+      }
+      socket.emit('error', { message: 'คิวเปลี่ยนไปแล้ว กรุณาลองอีกครั้ง' });
     };
 
     socket.on('remove-from-queue', async ({ roomId, itemId, hostSecret }) => {
@@ -928,7 +953,7 @@ export default async function SocketHandler(
       }
     });
 
-    // Toggle: สมาชิกทั่วไปลบเพลงที่รอคิวได้ (Host/Mod)
+    // Toggle: สมาชิกลบเพลงของตัวเองได้ (Host/Mod)
     socket.on('toggle-member-remove', async ({ roomId, hostSecret, enabled }) => {
       try {
         await connectDB();
@@ -939,7 +964,7 @@ export default async function SocketHandler(
         await room.save();
         io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
         io.to(room.roomId).emit('toast-notify', {
-          title: room.allowMemberRemove ? 'แอดมินเปิดให้ทุกคนลบเพลงในคิวได้' : 'แอดมินปิดการลบเพลงของสมาชิกแล้ว',
+          title: room.allowMemberRemove ? 'แอดมินเปิดให้สมาชิกลบเพลงของตัวเองได้' : 'แอดมินปิดการลบเพลงของสมาชิกแล้ว',
           subtitle: '',
         });
       } catch (err) {
@@ -1495,11 +1520,12 @@ export default async function SocketHandler(
       }
     });
 
-    socket.on('admin-queue', async ({ roomId, hostSecret, action, id }) => {
+    socket.on('admin-queue', async ({ roomId, hostSecret, action, id, toId }) => {
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (action === 'move') { await moveTrack(room.roomId, String(id), String(toId)); return; }
         const from = room.currentIndex + 1;
         if (action === 'clear') room.queue.splice(from);
         else if (action === 'shuffle' || action === 'dedupe') {

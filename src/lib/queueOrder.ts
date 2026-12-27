@@ -29,6 +29,16 @@ export function moveQueuedTrackNext<T extends IdentifiedTrack>(queue: T[], curre
   return reordered;
 }
 
+// ลากเพลงที่รอคิวไปวางแทนตำแหน่งของอีกเพลง ขยับได้เฉพาะช่วงหลังเพลงที่กำลังเล่น
+export function reorderQueuedTrack<T extends IdentifiedTrack>(queue: T[], currentIndex: number, id: string, toId: string): T[] | null {
+  const from = queue.findIndex((track) => track.id === id);
+  const to = queue.findIndex((track) => track.id === toId);
+  if (currentIndex < 0 || from <= currentIndex || to <= currentIndex || from === to) return null;
+  const reordered = [...queue];
+  reordered.splice(to, 0, ...reordered.splice(from, 1));
+  return reordered;
+}
+
 export function jumpToQueueTrack<T extends IdentifiedTrack>(queue: T[], currentIndex: number, targetId: string) {
   const targetIndex = queue.findIndex((track) => track.id === targetId);
   if (targetIndex < 0) return null;

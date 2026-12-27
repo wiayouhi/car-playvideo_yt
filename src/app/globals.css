@@ -2751,3 +2751,15 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
 @keyframes sayWord { from { opacity: 0; transform: translateY(10px); filter: blur(6px); } }
 @keyframes sayOut { to { opacity: 0; transform: translateY(-14px) scale(.95); } }
 @media (prefers-reduced-motion: reduce) { .say i, .say small, .say p span { animation: none; } }
+
+/* ลากสลับลำดับคิว (แอดมิน) */
+.ql-line { display: flex; align-items: center; }
+.ql-line > .ql-main { flex: 1; min-width: 0; }
+.ql .ql-hint { display: flex; align-items: center; gap: 4px; margin-top: -4px; font-size: 12px; opacity: .65; }
+.ql .drag-grip, .np .q-card .drag-grip { display: grid; place-items: center; flex: none; width: 44px; height: 52px; padding: 0; border: 0; background: none; color: inherit; opacity: .65; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.drag-list { position: relative; }
+.np .drag-list { flex: none; }
+.drag-list[data-sorting] > * { transition: transform .18s ease; }
+.drag-list[data-sorting] > [data-dragging] { position: relative; z-index: 3; transition: none; background: #3b3d4c; box-shadow: 0 14px 30px #000a; }
+.np .drag-list[data-sorting] > [data-dragging] { background: #3b3d4c; }
+.drag-list[data-sorting] > [data-dragging] .drag-grip { cursor: grabbing; opacity: 1; }

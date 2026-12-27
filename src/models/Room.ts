@@ -8,6 +8,7 @@ export interface IQueueItem {
   duration: string;
   channelTitle: string;
   addedBy: string;
+  ownerId?: string;
   addedAt: Date;
   requestedNext?: boolean;
 }
@@ -76,6 +77,7 @@ const queueItemFields = {
   duration: { type: String, default: '' },
   channelTitle: { type: String, default: '' },
   addedBy: { type: String, required: true },
+  ownerId: { type: String, default: '' },
   addedAt: { type: Date, default: Date.now },
   requestedNext: { type: Boolean, default: false },
 };
@@ -132,7 +134,7 @@ const RoomSchema = new Schema<IRoom>(
     autoPlay: { type: Boolean, default: false },
     isPublic: { type: Boolean, default: true },
     lockQueue: { type: Boolean, default: false },
-    allowMemberRemove: { type: Boolean, default: false },
+    allowMemberRemove: { type: Boolean, default: true },
     standbyMode: { type: Boolean, default: false },
     standbyMessage: { type: String, default: 'แวะพักสักครู่ เดี๋ยวกลับมาฟังกันต่อ' },
     createdAt: { type: Date, default: Date.now, expires: 86400 },

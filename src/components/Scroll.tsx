@@ -35,7 +35,7 @@ export function PullRefresh({ onRefresh }: { onRefresh: () => void }) {
   const [pull, setPull] = useState(0);
   useEffect(() => {
     let y: number | null = null, d = 0;
-    const start = (e: TouchEvent) => { y = window.scrollY <= 0 && !(e.target as HTMLElement).closest('.so,.np') ? e.touches[0].clientY : null; d = 0; };
+    const start = (e: TouchEvent) => { y = window.scrollY <= 0 && !(e.target as HTMLElement).closest('.so,.np,.drag-grip') ? e.touches[0].clientY : null; d = 0; };
     const move = (e: TouchEvent) => { if (y !== null) setPull(d = Math.max(0, Math.min(110, (e.touches[0].clientY - y) / 2))); };
     const end = () => { if (d > 70) onRefresh(); d = 0; y = null; setPull(0); };
     window.addEventListener('touchstart', start); window.addEventListener('touchmove', move); window.addEventListener('touchend', end);

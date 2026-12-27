@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import mongoose from 'mongoose';
@@ -26,6 +26,8 @@ function waitFor(socket, event, matches = () => true) {
 
 test('normal additions enter the queue and priority actions need approval or votes', { timeout: 120000 }, async () => {
   let database, app, server, host, listener, secondListener;
+  const listenerKey = 'listener-client-key-000';
+  const listenerId = createHash('sha256').update(listenerKey).digest('hex').slice(0, 32);
   try {
     database = await MongoMemoryServer.create();
     process.env.MONGODB_URI = database.getUri();
@@ -37,7 +39,7 @@ test('normal additions enter the queue and priority actions need approval or vot
     await Room.create({
       roomId: 'TESTROOM', name: 'Test', password: 'test-hash', hostNickname: 'host',
       hostSecret: 'test-host', currentIndex: 0, isPlaying: true,
-      queue: ['current', 'second', 'third'].map(song),
+      queue: ['current', 'second', 'third'].map((id) => ({ ...song(id), ownerId: listenerId })),
     });
     app = next({ dev: false, hostname: '127.0.0.1' });
     await app.prepare();
@@ -54,8 +56,8 @@ test('normal additions enter the queue and priority actions need approval or vot
     const secondJoined = waitFor(secondListener, 'room-joined');
     host.on('connect', () => host.emit('join-room', { roomId: 'TESTROOM', nickname: 'host', hostSecret: 'test-host' }));
     const access = createHmac('sha256', 'test-hash').update('TESTROOM').digest('hex');
-    listener.on('connect', () => listener.emit('join-room', { roomId: 'TESTROOM', nickname: 'listener', access }));
-    secondListener.on('connect', () => secondListener.emit('join-room', { roomId: 'TESTROOM', nickname: 'second-listener', access }));
+    listener.on('connect', () => listener.emit('join-room', { roomId: 'TESTROOM', nickname: 'listener', access, clientKey: listenerKey }));
+    secondListener.on('connect', () => secondListener.emit('join-room', { roomId: 'TESTROOM', nickname: 'second-listener', access, clientKey: 'second-client-key-0000' }));
     await Promise.all([hostJoined, listenerJoined, secondJoined]);
     const update = (predicate) => waitFor(host, 'room-update', ({ room }) => predicate(room));
 
@@ -73,6 +75,10 @@ test('normal additions enter the queue and priority actions need approval or vot
     host.emit('decide-song-request', { roomId: 'TESTROOM', requestId: room.pendingRequests[0].id, approved: true });
     room = (await received).room;
     assert.equal(room.queue[1].videoId, 'new');
+
+    const refused = waitFor(secondListener, 'error');
+    secondListener.emit('request-queue-next', { roomId: 'TESTROOM', itemId: 'third' });
+    await refused;
 
     received = update((r) => r.pendingRequests.length === 1);
     listener.emit('request-queue-next', { roomId: 'TESTROOM', itemId: 'third' });
