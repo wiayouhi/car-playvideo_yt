@@ -20,6 +20,8 @@ import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
 import QueueList from '@/components/QueueList';
 import VotePrompt from '@/components/VotePrompt';
+import ModPermsPanel from '@/components/ModPermsPanel';
+import type { ModPerm, ModPerms } from '@/lib/modPerms';
 import VoteSettingsCard from '@/components/VoteSettingsCard';
 import QueueTools from '@/components/QueueTools';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from '@/components/SongRequests';
@@ -83,6 +85,7 @@ interface Member {
   nickname: string;
   isHost: boolean;
   isMod?: boolean;
+  ownerId?: string;
 }
 
 interface DisplayInfo {
@@ -92,6 +95,7 @@ interface DisplayInfo {
 }
 
 interface RoomData {
+  modPerms?: ModPerms;
   roomId: string;
   name: string;
   hostNickname: string;
@@ -392,7 +396,7 @@ export default function QueueRoomPage() {
       const syncRole = (r: RoomData, myNick?: string, verifiedHost?: boolean) => {
         setRoom(r);
         const nickToMatch = myNick || session.nickname;
-        const member = r.members.find((m) => m.socketId === socket.id || m.nickname === nickToMatch);
+        const member = r.members.find((m) => m.socketId === socket.id || (!m.ownerId && m.nickname === nickToMatch));
         const hostOk = typeof verifiedHost === 'boolean' ? verifiedHost : Boolean(member?.isHost && session.hostSecret);
         if (typeof verifiedHost === 'boolean') setIsHost(verifiedHost);
         else if (member?.isHost && session.hostSecret) setIsHost(true);
@@ -584,6 +588,7 @@ export default function QueueRoomPage() {
   };
 
   const canControl = isHost || isMod;
+  const can = (perm: ModPerm) => isHost || (isMod && room?.modPerms?.[perm] !== false);
   const isStandby = Boolean(room?.standbyMode);
   const memberLockedByBreak = isStandby && !canControl;
   const currentTrack = room && room.currentIndex >= 0 ? room.queue[room.currentIndex] : undefined;
@@ -598,7 +603,7 @@ export default function QueueRoomPage() {
   const decideRequest = (requestId: string, approved: boolean) => getSocket().emit('decide-song-request', { roomId, hostSecret, requestId, approved });
   const skipCurrent = () => {
     if (memberLockedByBreak) { showToast('ตอนพักหน้าจอ สามารถเพิ่มเพลงรอไว้ได้อย่างเดียว', 'info'); return; }
-    if (canControl) getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id });
+    if (can('playback')) getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id });
     else getSocket().emit('vote-skip', { roomId, voter: nickname, itemId: currentTrack?.id });
   };
   const voteMode = normalizeVoteMode(room?.voteMode);
@@ -606,8 +611,8 @@ export default function QueueRoomPage() {
   // โหมดแอดมินอนุมัติ (หรือปิดโหวต) = เป็นคำขอ เห็นเฉพาะคนขอกับแอดมิน
   const skipApproval = room?.voteEnabled === false || normalizeVoteMode(room?.voteMode) === 'admin';
   const jumpApproval = room?.requestVoteEnabled === false || normalizeVoteMode(room?.requestVoteMode) === 'admin';
-  const skipVotes = skipApproval && !canControl && !(room?.skipVotes || []).includes(nickname) ? [] : room?.skipVotes || [];
-  const visibleRequests = (room?.pendingRequests || []).filter((r) => canControl || !jumpApproval || r.addedBy === nickname);
+  const skipVotes = skipApproval && !can('playback') && !(room?.skipVotes || []).includes(nickname) ? [] : room?.skipVotes || [];
+  const visibleRequests = (room?.pendingRequests || []).filter((r) => can('queue') || !jumpApproval || r.addedBy === nickname);
   const skipThreshold = getVoteThreshold(room?.members?.length || 1, votePercent);
   const hasVoted = skipVotes.includes(nickname);
   const skipVoteCount = skipVotes.filter((name) => room?.members.some((member) => member.nickname === name)).length;
@@ -658,7 +663,7 @@ export default function QueueRoomPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          {canControl && Boolean(room?.pendingRequests?.length) && (
+          {can('queue') && Boolean(room?.pendingRequests?.length) && (
             <button type="button" className="btn-icon request-badge" title="ดูคำขอเพลงรออนุมัติ" aria-label={`คำขอเพลงรออนุมัติ ${room?.pendingRequests?.length} รายการ`} onClick={() => setActiveTab('queue')}>
               <ListMusic size={19} /><small>{room?.pendingRequests?.length}</small>
             </button>
@@ -666,7 +671,7 @@ export default function QueueRoomPage() {
           <button type="button" className="btn-icon" title="แชร์ห้อง (IG/TikTok/LINE)" onClick={() => setShareOpen(true)}>
             <Share2 size={19} />
           </button>
-          {canControl && (
+          {can('queue') && (
             <Link href={`/room/${roomId}/car`} className="btn-icon" title="เปิดจอภาพ">
               <Cast size={20} />
             </Link>
@@ -721,7 +726,7 @@ export default function QueueRoomPage() {
         <TripChip roomId={roomId} />
         {isStandby && (
           <div className="standby-banner-wrap">
-            <StandbyHero roomId={roomId} message={room?.standbyMessage} canControl={canControl} now={currentTrack} next={room && room.currentIndex >= 0 ? room.queue.slice(room.currentIndex + 1) : []} onSearch={() => setSearchOpen(true)} hidden={searchOpen}
+            <StandbyHero roomId={roomId} message={room?.standbyMessage} canControl={can('break')} now={currentTrack} next={room && room.currentIndex >= 0 ? room.queue.slice(room.currentIndex + 1) : []} onSearch={() => setSearchOpen(true)} hidden={searchOpen}
               onControl={() => { setActiveTab('admin'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
               onOff={() => getSocket().emit('toggle-standby', { roomId, hostSecret, standbyMode: false })}
               composer={<BreakComposer
@@ -729,15 +734,15 @@ export default function QueueRoomPage() {
               hostSecret={hostSecret}
               nickname={nickname}
               allowed={room?.breakAllowMemberPosts !== false}
-              isAdmin={canControl}
+              isAdmin={can('break')}
               standbyMode={isStandby}
             />} />
-            {canControl && <BreakComposer
+            {can('break') && <BreakComposer
               roomId={roomId}
               hostSecret={hostSecret}
               nickname={nickname}
               allowed={room?.breakAllowMemberPosts !== false}
-              isAdmin={canControl}
+              isAdmin={can('break')}
               standbyMode={isStandby}
             />}
           </div>
@@ -805,12 +810,12 @@ export default function QueueRoomPage() {
             <button type="button" className="btn btn-secondary" onClick={() => setSearchOpen(true)}>
               <Search size={16} /> ค้นหาเพื่อขอเพลง
             </button>
-            {canControl && (
+            {can('queue') && (
               <button type="button" className={`vote-switch ${allowMemberRemove ? 'on' : ''}`} style={{ alignSelf: 'flex-start' }} aria-pressed={allowMemberRemove} onClick={toggleMemberRemove}>
                 <i />ให้สมาชิกลบเพลงของตัวเอง: {allowMemberRemove ? 'เปิด' : 'ปิด'}
               </button>
             )}
-            <SongRequests requests={visibleRequests} canApprove={canControl} onDecision={decideRequest} voting={requestVoting} />
+            <SongRequests requests={visibleRequests} canApprove={can('queue')} onDecision={decideRequest} voting={requestVoting} />
 
             {!room?.queue.length ? (
               <div className="card" style={{ padding: '40px 20px', textAlign: 'center' }}>
@@ -821,12 +826,12 @@ export default function QueueRoomPage() {
               <QueueList
                 queue={room.queue}
                 currentIndex={room.currentIndex}
-                canControl={canControl}
+                canControl={can('queue')}
                 canRemoveOwn={canRemoveOwn}
                 myId={myId}
-                onReorder={canControl ? reorderTrack : undefined}
+                onReorder={can('queue') ? reorderTrack : undefined}
                 locked={memberLockedByBreak}
-                skipLabel={canControl ? 'ข้ามเพลง' : hasVoted ? (skipApproval ? 'ยกเลิกคำขอข้าม' : 'ยกเลิกโหวตข้าม') : 'ขอข้ามเพลง'}
+                skipLabel={can('queue') ? 'ข้ามเพลง' : hasVoted ? (skipApproval ? 'ยกเลิกคำขอข้าม' : 'ยกเลิกโหวตข้าม') : 'ขอข้ามเพลง'}
                 onSkip={skipCurrent}
                 onNext={requestTrackNext}
                 onJump={requestTrackJump}
@@ -842,7 +847,7 @@ export default function QueueRoomPage() {
         {/* TAB 4: PER-USER GOOGLE YOUTUBE PLAYLIST SYNC */}
         {activeTab === 'playlist' && (
           <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-            {canControl && <button type="button" className={`vote-switch ${room?.voteEnabled === false ? '' : 'on'}`} aria-pressed={room?.voteEnabled !== false} onClick={() => getSocket().emit('toggle-vote', { roomId, hostSecret, enabled: room?.voteEnabled === false })}><i />โหวตข้าม: {room?.voteEnabled === false ? 'ปิด' : 'เปิด'}</button>}
+            {can('settings') && <button type="button" className={`vote-switch ${room?.voteEnabled === false ? '' : 'on'}`} aria-pressed={room?.voteEnabled !== false} onClick={() => getSocket().emit('toggle-vote', { roomId, hostSecret, enabled: room?.voteEnabled === false })}><i />โหวตข้าม: {room?.voteEnabled === false ? 'ปิด' : 'เปิด'}</button>}
             <button type="button" className="btn btn-secondary" onClick={() => setActiveTab('admin')}><Shield size={16} /> {isHost ? 'แอดมิน' : 'สมาชิก'}</button>
           </div>
         )}
@@ -977,19 +982,19 @@ export default function QueueRoomPage() {
             </dl>
           </div>
         )}
-        {activeTab === 'admin' && canControl && (
+        {activeTab === 'admin' && can('break') && (
           <AdminBreak roomId={roomId} hostSecret={hostSecret} allowMemberPosts={room?.breakAllowMemberPosts !== false} />
         )}
-        {activeTab === 'admin' && canControl && room && room.queue.length > 0 && (
+        {activeTab === 'admin' && can('queue') && room && room.queue.length > 0 && (
           <div style={{ maxWidth: 820, margin: '0 auto 16px' }}>
               <QueueList
                 queue={room.queue}
                 currentIndex={room.currentIndex}
-                canControl={canControl}
+                canControl={can('queue')}
                 myId={myId}
                 onReorder={reorderTrack}
                 locked={memberLockedByBreak}
-                skipLabel={canControl ? 'ข้ามเพลง' : hasVoted ? (skipApproval ? 'ยกเลิกคำขอข้าม' : 'ยกเลิกโหวตข้าม') : 'ขอข้ามเพลง'}
+                skipLabel={can('queue') ? 'ข้ามเพลง' : hasVoted ? (skipApproval ? 'ยกเลิกคำขอข้าม' : 'ยกเลิกโหวตข้าม') : 'ขอข้ามเพลง'}
                 onSkip={skipCurrent}
                 onNext={requestTrackNext}
                 onJump={requestTrackJump}
@@ -1000,13 +1005,13 @@ export default function QueueRoomPage() {
               />
           </div>
         )}
-        {activeTab === 'admin' && canControl && <TripSettings roomId={roomId} hostSecret={hostSecret} />}
+        {activeTab === 'admin' && can('trip') && <TripSettings roomId={roomId} hostSecret={hostSecret} />}
         {activeTab === 'admin' && (
           <>
           <VoteSettingsCard
             roomId={roomId}
             hostSecret={hostSecret}
-            canControl={canControl}
+            canControl={can('settings')}
             voteEnabled={room?.voteEnabled !== false}
             voteMode={voteMode}
             votePercent={votePercent}
@@ -1017,7 +1022,7 @@ export default function QueueRoomPage() {
             target="request"
             roomId={roomId}
             hostSecret={hostSecret}
-            canControl={canControl}
+            canControl={can('settings')}
             voteEnabled={room?.requestVoteEnabled !== false}
             voteMode={normalizeVoteMode(room?.requestVoteMode)}
             votePercent={clampVotePercent(room?.requestVotePercent, 50)}
@@ -1132,6 +1137,7 @@ export default function QueueRoomPage() {
               <h3 style={{ fontSize: '16px', fontWeight: 700, marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '7px' }}>
                 <Users size={18} /> สมาชิกในห้อง ({room?.members.length || 0})
               </h3>
+              {canControl && <ModPermsPanel perms={room?.modPerms} onChange={isHost ? (perms) => getSocket().emit('set-mod-perms', { roomId, hostSecret, perms }) : undefined} />}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '8px' }}>
                 {room?.members.map((m) => (
                   <div key={m.socketId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: '10px', background: '#111', border: '1px solid var(--border)' }}>
@@ -1240,21 +1246,22 @@ export default function QueueRoomPage() {
           next={room?.queue.slice(room.currentIndex + 1) || []}
           playing={Boolean(room?.isPlaying)}
           onClose={() => setActiveTab('feed')}
-          onToggle={canControl ? () => getSocket().emit('play-pause', { roomId, hostSecret, isPlaying: !room?.isPlaying }) : undefined}
-          onSeek={canControl ? (time) => getSocket().emit('seek', { roomId, hostSecret, time, videoId: currentTrack.videoId }) : undefined}
+          onToggle={can('playback') ? () => getSocket().emit('play-pause', { roomId, hostSecret, isPlaying: !room?.isPlaying }) : undefined}
+          onSeek={can('playback') ? (time) => getSocket().emit('seek', { roomId, hostSecret, time, videoId: currentTrack.videoId }) : undefined}
           onMenu={(m) => { if (m === 'search') { setActiveTab('feed'); setSearchOpen(true); } else setActiveTab(m); }}
           roomName={`${room?.name || ''} (${roomId})`}
           roomLine={<TripChip roomId={roomId} fallback={`กำลังเล่นในห้อง ${room?.name || ''} (${roomId})`} />}
           onSkip={skipCurrent}
           requests={visibleRequests}
-          canApproveRequests={canControl}
+          canApproveRequests={can('queue')}
+          canSkip={can('playback')}
           onRequestTrack={requestTrackNext}
           onRequestJump={requestTrackJump}
-          onRemoveTrack={canControl || canRemoveOwn ? removeTrack : undefined}
+          onRemoveTrack={can('queue') || canRemoveOwn ? removeTrack : undefined}
           myId={myId}
-          onReorder={canControl ? reorderTrack : undefined}
+          onReorder={can('queue') ? reorderTrack : undefined}
           allowMemberRemove={allowMemberRemove}
-          onToggleMemberRemove={canControl ? toggleMemberRemove : undefined}
+          onToggleMemberRemove={can('settings') ? toggleMemberRemove : undefined}
           onRequestDecision={decideRequest}
           requestVoting={requestVoting}
           hasVotedSkip={hasVoted}
@@ -1274,9 +1281,9 @@ export default function QueueRoomPage() {
         startedAt={room?.skipVoteAt}
         title={currentTrack?.title}
         voted={hasVoted}
-        onVote={canControl ? undefined : () => getSocket().emit('vote-skip', { roomId, voter: nickname, itemId: currentTrack?.id })}
-        onApprove={canControl ? () => getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id }) : undefined}
-        onReject={canControl ? () => getSocket().emit('clear-votes', { roomId, hostSecret }) : undefined}
+        onVote={can('playback') ? undefined : () => getSocket().emit('vote-skip', { roomId, voter: nickname, itemId: currentTrack?.id })}
+        onApprove={can('playback') ? () => getSocket().emit('skip-track', { roomId, hostSecret, itemId: currentTrack?.id }) : undefined}
+        onReject={can('playback') ? () => getSocket().emit('clear-votes', { roomId, hostSecret }) : undefined}
       />
       {(() => {
         const list = visibleRequests.filter((r) => r.position !== 'end');
@@ -1289,16 +1296,16 @@ export default function QueueRoomPage() {
           names={[r.addedBy]} count={votes.length} need={requestVoting.threshold}
           startedAt={(r as { addedAt?: string }).addedAt}
           title={list.length > 1 ? `${r.title} (รออีก ${list.length - 1} คำขอ)` : r.title}
-          onVote={!canControl && requestVoting.enabled && !votes.includes(mySocketId) ? () => requestVoting.onVote(r.id) : undefined}
-          onApprove={canControl ? () => decideRequest(r.id, true) : undefined}
-          onReject={canControl ? () => decideRequest(r.id, false) : undefined}
+          onVote={!can('queue') && requestVoting.enabled && !votes.includes(mySocketId) ? () => requestVoting.onVote(r.id) : undefined}
+          onApprove={can('queue') ? () => decideRequest(r.id, true) : undefined}
+          onReject={can('queue') ? () => decideRequest(r.id, false) : undefined}
         />;
       })()}
       </div>
       <CoverTheme src={currentTrack?.thumbnail} />
-      {canControl && <TripGps roomId={roomId} hostSecret={hostSecret} />}
+      {can('trip') && <TripGps roomId={roomId} hostSecret={hostSecret} />}
       <DockOnScroll />
-      {searchOpen && <SearchOverlay<VideoItem> nextLabel={canControl ? 'เล่นถัดไป' : 'ขอแซงคิว'} initialArtist={artist} onClose={() => { setSearchOpen(false); setArtist(''); }} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
+      {searchOpen && <SearchOverlay<VideoItem> nextLabel={can('queue') ? 'เล่นถัดไป' : 'ขอแซงคิว'} initialArtist={artist} onClose={() => { setSearchOpen(false); setArtist(''); }} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
 
       <VoteBurst count={skipApproval ? 0 : skipVoteCount} need={skipThreshold} mode={voteMode} percent={votePercent} />
       <ShareSheet

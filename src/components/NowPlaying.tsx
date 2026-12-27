@@ -54,6 +54,7 @@ type Props = {
   onMenu: (m: 'feed' | 'search' | 'playlist') => void;
   requests: SongRequestSummary[];
   canApproveRequests: boolean;
+  canSkip: boolean;
   onRequestTrack: (id: string) => void;
   onRequestJump: (id: string) => void;
   onRemoveTrack?: (id: string) => void;
@@ -205,6 +206,7 @@ export default function NowPlaying({
   roomLine,
   requests,
   canApproveRequests,
+  canSkip,
   onRequestTrack,
   onRequestJump,
   onRemoveTrack,
@@ -308,6 +310,7 @@ export default function NowPlaying({
 
   // สลับ ปก / เนื้อเพลง / คิว บนจอคอมแบบต่อเนื่อง (ปกเลื่อนไปหาตำแหน่งใหม่ เนื้อเพลงเลื่อนเข้าออก)
   const switchView = (to: View) => {
+    if (to !== 'lyrics') setTools(false);
     const root = document.documentElement;
     const smooth = typeof document.startViewTransition === 'function'
       && window.matchMedia('(min-width: 900px) and (prefers-reduced-motion: no-preference)').matches;
@@ -844,7 +847,7 @@ export default function NowPlaying({
             <div className="np-queue-actions">
               {!standbyLocked && (
                 <button type="button" onClick={onSkip} aria-pressed={!canApproveRequests && hasVotedSkip}>
-                  <SkipForward size={17} /> {canApproveRequests ? 'ข้ามเพลงปัจจุบัน' : hasVotedSkip ? (!requestVoting.skipApproval ? 'ยกเลิกโหวตข้าม' : 'ยกเลิกคำขอข้าม') : 'ขอข้ามเพลงปัจจุบัน'}
+                  <SkipForward size={17} /> {canSkip ? 'ข้ามเพลงปัจจุบัน' : hasVotedSkip ? (!requestVoting.skipApproval ? 'ยกเลิกโหวตข้าม' : 'ยกเลิกคำขอข้าม') : 'ขอข้ามเพลงปัจจุบัน'}
                   {requestVoting.enabled && skipVoteCount > 0 && <small>{skipVoteCount}/{requestVoting.threshold} ({votePercent}%)</small>}
                   {!canApproveRequests && requestVoting.enabled && voteMode === 'admin' && <small>รอแอดมิน</small>}
                 </button>
@@ -867,7 +870,7 @@ export default function NowPlaying({
                       {onReorder && t.id && waiting.length > 1 && <button type="button" className="drag-grip" aria-label={`ย้าย ${t.title} (ลาก หรือกดลูกศรขึ้นลง)`} {...grip(t.id)}><GripVertical size={20} /></button>}
                       {t.id && !standbyLocked && (canApproveRequests || mine) && <div className="np-track-actions">
                         {i > 0 && <button type="button" className="queue-request-button" onClick={() => onRequestTrack(t.id!)}><ListPlus size={16} /> {canApproveRequests ? 'แซงคิว' : 'ขอแซงคิว'}</button>}
-                        <button type="button" className="queue-request-button" onClick={() => onRequestJump(t.id!)}><Play size={16} /> {canApproveRequests ? 'ข้ามไป' : 'ขอข้ามไป'}</button>
+                        <button type="button" className="queue-request-button" onClick={() => onRequestJump(t.id!)}><Play size={16} /> {canSkip ? 'ข้ามไป' : 'ขอข้ามไป'}</button>
                         {onRemoveTrack && <button type="button" className="queue-request-button danger" onClick={() => { if (window.confirm(`ลบ “${t.title}” ออกจากคิว?`)) onRemoveTrack(t.id!); }}><Trash2 size={16} /> ลบ</button>}
                       </div>}
                     </div>
@@ -942,15 +945,26 @@ export default function NowPlaying({
           type="button"
           disabled={standbyLocked}
           onClick={onSkip}
-          aria-label={standbyLocked ? 'พักหน้าจอ เพิ่มเพลงได้อย่างเดียว' : canApproveRequests ? 'ข้ามเพลง' : 'ขอข้ามเพลง'}
-          aria-pressed={!canApproveRequests && hasVotedSkip}
+          aria-label={standbyLocked ? 'พักหน้าจอ เพิ่มเพลงได้อย่างเดียว' : canSkip ? 'ข้ามเพลง' : 'ขอข้ามเพลง'}
+          aria-pressed={!canSkip && hasVotedSkip}
           style={standbyLocked ? { opacity: 0.3, cursor: 'not-allowed' } : undefined}
         >
           <SkipForward size={30} />
-          <span className="np-lbl">{canApproveRequests ? 'ข้ามเพลง' : 'ขอข้าม'}</span>
+          <span className="np-lbl">{canSkip ? 'ข้ามเพลง' : 'ขอข้าม'}</span>
         </button>
         <button type="button" className="request-badge" onClick={() => switchView(view === 'queue' ? 'art' : 'queue')} aria-label={canApproveRequests && requests.length ? `คิว มีคำขอรออนุมัติ ${requests.length} รายการ` : 'คิว'} aria-pressed={view === 'queue'}>
           <ListMusic /><span className="np-lbl">คิว</span>{canApproveRequests && requests.length > 0 && <small>{requests.length}</small>}
+        </button>
+        {/* จอคอม: ปุ่มปรับเนื้อเพลงต่อท้ายแถบ เลื่อนเข้าออกโดยปุ่มอื่นไม่ขยับ */}
+        <button
+          type="button"
+          className={'np-tune' + (view === 'lyrics' && lyr ? '' : ' off')}
+          onClick={() => setTools(!tools)}
+          aria-expanded={tools}
+          aria-hidden={view !== 'lyrics' || !lyr}
+          tabIndex={view === 'lyrics' && lyr ? 0 : -1}
+        >
+          {tools ? <X /> : <SlidersHorizontal />}<span className="np-lbl">{tools ? 'ซ่อน' : 'ปรับเนื้อเพลง'}</span>
         </button>
       </div>
     </div>

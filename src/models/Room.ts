@@ -22,6 +22,7 @@ export interface ISongRequest extends IQueueItem {
 }
 
 export interface IMember {
+  ownerId?: string;
   socketId: string;
   nickname: string;
   isHost: boolean;
@@ -37,6 +38,8 @@ export interface IDisplay {
 }
 
 export interface IRoom extends Document {
+  modKeys?: string[];
+  modPerms?: Partial<Record<'playback' | 'queue' | 'break' | 'trip' | 'settings', boolean>>;
   roomId: string;
   name: string;
   password: string;
@@ -97,6 +100,7 @@ const MemberSchema = new Schema<IMember>({
   nickname: { type: String, required: true },
   isHost: { type: Boolean, default: false },
   isMod: { type: Boolean, default: false },
+  ownerId: { type: String, default: '' },
   joinedAt: { type: Date, default: Date.now },
 });
 
@@ -116,6 +120,14 @@ const RoomSchema = new Schema<IRoom>(
     hostSecret: { type: String, required: true, default: '' },
     hostSocketId: { type: String, default: '' },
     members: { type: [MemberSchema], default: [] },
+    modKeys: { type: [String], default: [] },
+    modPerms: {
+      playback: { type: Boolean, default: true },
+      queue: { type: Boolean, default: true },
+      break: { type: Boolean, default: true },
+      trip: { type: Boolean, default: true },
+      settings: { type: Boolean, default: true },
+    },
     displays: { type: [DisplaySchema], default: [] },
     queue: { type: [QueueItemSchema], default: [] },
     pendingRequests: { type: [SongRequestSchema], default: [] },

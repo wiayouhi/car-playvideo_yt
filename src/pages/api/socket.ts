@@ -3,6 +3,7 @@ import { Server as NetServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { NextApiRequest, NextApiResponse } from 'next';
 import connectDB from '@/lib/mongodb';
+import { MOD_PERMS, type ModPerm, type ModPerms } from '@/lib/modPerms';
 import Room, { type IQueueItem, type ISongRequest } from '@/models/Room';
 import { findAutoplayCandidate } from '@/lib/ytsearch';
 import { jumpToQueueTrack, moveQueuedTrackNext, nextRequestPosition, queueSnapshotFilter, reorderQueuedTrack } from '@/lib/queueOrder';
@@ -222,11 +223,13 @@ function verifyHostOrMod(
     members: { socketId: string; isMod?: boolean; isHost?: boolean }[];
   },
   socketId: string,
-  hostSecret?: string
+  hostSecret?: string,
+  perm?: ModPerm
 ): boolean {
   if (verifyHost(room, socketId, hostSecret)) return true;
   const member = room.members.find((m) => m.socketId === socketId);
-  return Boolean(member?.isMod);
+  if (!member?.isMod) return false;
+  return !perm || (room as { modPerms?: ModPerms }).modPerms?.[perm] !== false;
 }
 
 /** Strip sensitive fields before broadcasting room state to clients */
@@ -261,6 +264,7 @@ function sanitizeRoom(roomDoc: { toObject: () => Record<string, unknown> }) {
   delete obj.password;
   delete obj.hostSecret;
   delete obj.hostSocketId;
+  delete obj.modKeys;
   return obj;
 }
 
@@ -285,6 +289,15 @@ async function createAutoplaySong(
     console.error('Autoplay error:', err);
     return null;
   }
+}
+
+const joinChains = new Map<string, Promise<void>>();
+function inJoinOrder(roomId: string, task: () => Promise<void>) {
+  const key = roomId.trim().toUpperCase();
+  const next: Promise<void> = (joinChains.get(key) || Promise.resolve()).then(task).catch((err) => console.error('join order error:', err))
+    .finally(() => { if (joinChains.get(key) === next) joinChains.delete(key); });
+  joinChains.set(key, next);
+  return next;
 }
 
 export default async function SocketHandler(
@@ -489,7 +502,7 @@ export default async function SocketHandler(
     // ให้จอวัด ping: ตอบกลับทันที
     socket.on('latency', (reply: unknown) => { if (typeof reply === 'function') reply(); });
     // Join Room with strict Host impersonation protection
-    socket.on('join-room', async ({ roomId, nickname, isCarView, hostSecret }) => {
+    socket.on('join-room', ({ roomId, nickname, isCarView, hostSecret }) => void inJoinOrder(String(roomId), async () => {
       try {
         if (!roomId) return;
         await connectDB();
@@ -540,21 +553,29 @@ export default async function SocketHandler(
           }
 
           if (!Array.isArray(room.members)) room.members = [];
-          const existingIdx = room.members.findIndex(
-            (m: { socketId: string; nickname: string; isHost?: boolean }) =>
-              m.socketId === socket.id || (isVerifiedHost && m.isHost)
-          );
+          const ownerId: string = socket.data.ownerId || '';
+          const isMine = (m: { socketId: string; ownerId?: string; isHost?: boolean }) =>
+            m.socketId === socket.id || Boolean(ownerId && m.ownerId === ownerId) || Boolean(isVerifiedHost && m.isHost);
+          // ตัดรายการที่หลุดไปแล้ว และรายการซ้ำของเครื่องเดียวกัน
+          const previous = room.members.find(isMine);
+          room.members = room.members.filter((m: { socketId: string; ownerId?: string; isHost?: boolean }) =>
+            m === previous || (!isMine(m) && io.sockets.sockets.has(m.socketId)));
+          const isMod = Boolean(previous?.isMod) || Boolean(ownerId && room.modKeys?.includes(ownerId));
+          const existingIdx = previous ? room.members.indexOf(previous) : -1;
 
           if (existingIdx >= 0) {
             room.members[existingIdx].socketId = socket.id;
             room.members[existingIdx].nickname = finalNickname;
             room.members[existingIdx].isHost = isVerifiedHost;
+            room.members[existingIdx].isMod = isMod;
+            room.members[existingIdx].ownerId = ownerId;
           } else {
             room.members.push({
               socketId: socket.id,
               nickname: finalNickname,
               isHost: isVerifiedHost,
-              isMod: false,
+              isMod,
+              ownerId,
               joinedAt: new Date(),
             });
           }
@@ -588,7 +609,7 @@ export default async function SocketHandler(
         socket.emit('error', { message: 'ไม่สามารถเข้าร่วมห้องได้ กรุณาลองใหม่' });
         console.error('join-room error:', err);
       }
-    });
+    }));
 
     socket.on('request-sync', async ({ roomId }) => {
       try {
@@ -630,12 +651,12 @@ export default async function SocketHandler(
         if (!room) return;
 
         // Check if Admin locked the queue for non-host/non-mod users
-        if (room.lockQueue && !verifyHostOrMod(room, socket.id, hostSecret || item?.hostSecret)) {
+        if (room.lockQueue && !verifyHostOrMod(room, socket.id, hostSecret || item?.hostSecret, 'queue')) {
           socket.emit('error', { message: 'แอดมินล็อกคิวเพลงชั่วคราว ไม่สามารถเพิ่มเพลงได้' });
           return;
         }
 
-        if (position === 'next' && !verifyHostOrMod(room, socket.id, hostSecret || item?.hostSecret)) {
+        if (position === 'next' && !verifyHostOrMod(room, socket.id, hostSecret || item?.hostSecret, 'queue')) {
           if (room.standbyMode) {
             socket.emit('error', { message: 'ตอนพักหน้าจอ สามารถเพิ่มเพลงต่อท้ายคิวได้อย่างเดียว' });
             return;
@@ -704,7 +725,7 @@ export default async function SocketHandler(
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room) return;
-        const canApprove = verifyHostOrMod(room, socket.id, hostSecret);
+        const canApprove = verifyHostOrMod(room, socket.id, hostSecret, 'queue');
         if (room.standbyMode && !canApprove) {
           socket.emit('error', { message: 'ตอนพักหน้าจอ สามารถเพิ่มเพลงรอไว้ได้อย่างเดียว' });
           return;
@@ -793,7 +814,7 @@ export default async function SocketHandler(
         if (!roomId || typeof requestId !== 'string' || typeof approved !== 'boolean') return;
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'queue')) return;
         const request = room.pendingRequests.find((r: ISongRequest) => r.id === requestId) as ISongRequest | undefined;
         if (!request) return;
         if (approved) {
@@ -835,7 +856,7 @@ export default async function SocketHandler(
 
         const existing = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!existing) return;
-        const canApprove = verifyHostOrMod(existing, socket.id, hostSecret);
+        const canApprove = verifyHostOrMod(existing, socket.id, hostSecret, 'queue');
         if (!canApprove && (existing.lockQueue || existing.locked)) {
           socket.emit('error', { message: 'แอดมินล็อกคิวเพลงชั่วคราว' });
           return;
@@ -913,7 +934,7 @@ export default async function SocketHandler(
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room) return;
-        if (!verifyHostOrMod(room, socket.id, hostSecret)) {
+        if (!verifyHostOrMod(room, socket.id, hostSecret, 'queue')) {
           await removeAsMember(room.roomId, itemId);
           return;
         }
@@ -958,7 +979,7 @@ export default async function SocketHandler(
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'settings')) return;
 
         room.allowMemberRemove = Boolean(enabled);
         await room.save();
@@ -1003,7 +1024,7 @@ export default async function SocketHandler(
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'playback')) return;
         room.skipVotes = [];
         await room.save();
         io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
@@ -1016,7 +1037,7 @@ export default async function SocketHandler(
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'break')) return;
         const nextAllow = typeof allowMemberPosts === 'boolean' ? allowMemberPosts : room.breakAllowMemberPosts !== false;
         if (typeof allowMemberPosts === 'boolean' && room.breakAllowMemberPosts !== nextAllow) {
           room.breakAllowMemberPosts = nextAllow;
@@ -1044,7 +1065,7 @@ export default async function SocketHandler(
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'break')) return;
         const nextAllow = Boolean(allowMemberPosts);
         room.breakAllowMemberPosts = nextAllow;
         await room.save();
@@ -1067,7 +1088,7 @@ export default async function SocketHandler(
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room) return;
-        const isAdmin = verifyHostOrMod(room, socket.id, hostSecret);
+        const isAdmin = verifyHostOrMod(room, socket.id, hostSecret, 'break');
         if (!isAdmin && room.breakAllowMemberPosts === false) {
           socket.emit('error', { message: 'แอดมินปิดการส่งข้อความและรูปบนหน้าพักชั่วคราว' });
           return;
@@ -1113,7 +1134,7 @@ export default async function SocketHandler(
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'break')) return;
         const prev = readBreakContent(room.roomId, room.breakAllowMemberPosts !== false);
         const posts = clearAll ? [] : prev.posts.filter((p) => p.id !== postId);
         const content: BreakContent = { ...prev, posts, updatedAt: Date.now() };
@@ -1144,7 +1165,7 @@ export default async function SocketHandler(
     const tripAdmin = async (id: string, hostSecret?: string) => {
       await connectDB();
       const room = await Room.findOne({ roomId: id });
-      return Boolean(room && verifyHostOrMod(room, socket.id, hostSecret));
+      return Boolean(room && verifyHostOrMod(room, socket.id, hostSecret, 'trip'));
     };
     socket.on('trip-set', async ({ roomId, hostSecret, patch } = {}) => {
       try {
@@ -1215,7 +1236,7 @@ export default async function SocketHandler(
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || (!fromDisplay && !verifyHostOrMod(room, socket.id, hostSecret))) return;
+        if (!room || (!(fromDisplay && room.displays.some((d: { socketId: string }) => d.socketId === socket.id)) && !verifyHostOrMod(room, socket.id, hostSecret, 'settings'))) return;
         room.voteEnabled = Boolean(enabled);
         if (!room.voteEnabled) room.skipVotes = [];
         await room.save();
@@ -1230,7 +1251,7 @@ export default async function SocketHandler(
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'settings')) return;
         if (target === 'request') {
           if (typeof voteEnabled === 'boolean') room.requestVoteEnabled = voteEnabled;
           if (voteMode !== undefined) room.requestVoteMode = normalizeVoteMode(voteMode);
@@ -1323,7 +1344,7 @@ export default async function SocketHandler(
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room) return;
-        if (!verifyHostOrMod(room, socket.id, hostSecret)) {
+        if (!verifyHostOrMod(room, socket.id, hostSecret, 'playback')) {
           socket.emit('error', { message: 'เฉพาะแอดมินหรือผู้ดูแลเท่านั้นที่ข้ามเพลงได้' });
           return;
         }
@@ -1347,7 +1368,7 @@ export default async function SocketHandler(
         const id = String(roomId).trim().toUpperCase();
         const room = await Room.findOne({ roomId: id });
         if (!room) return;
-        if (!verifyHostOrMod(room, socket.id, hostSecret)) {
+        if (!verifyHostOrMod(room, socket.id, hostSecret, 'playback')) {
           socket.emit('error', { message: 'เฉพาะแอดมินหรือผู้ดูแลเท่านั้นที่เลือกเพลงได้' });
           return;
         }
@@ -1392,7 +1413,7 @@ export default async function SocketHandler(
         if (!Number.isFinite(time) || time < 0) return;
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'playback')) return;
         io.to(room.roomId).emit('seek', { time, videoId: typeof videoId === 'string' ? videoId : undefined });
       } catch (err) {
         console.error('seek error:', err);
@@ -1415,7 +1436,7 @@ export default async function SocketHandler(
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
         if (!room) return;
-        if (!fromDisplay && !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!(fromDisplay && room.displays.some((d: { socketId: string }) => d.socketId === socket.id)) && !verifyHostOrMod(room, socket.id, hostSecret, 'playback')) return;
 
         room.isPlaying = Boolean(isPlaying);
         await room.save();
@@ -1459,7 +1480,7 @@ export default async function SocketHandler(
         if (!['auto', 'pin', 'off'].includes(mode)) return reply?.(false);
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return reply?.(false);
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'settings')) return reply?.(false);
         carQueueModes.set(room.roomId, mode);
         io.to(room.roomId).emit('toggle-car-queue', { mode });
         reply?.(true);
@@ -1470,6 +1491,21 @@ export default async function SocketHandler(
     });
 
     // Toggle Mod (verified Host ONLY)
+    socket.on('set-mod-perms', async ({ roomId, hostSecret, perms } = {}) => {
+      try {
+        await connectDB();
+        const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
+        if (!room || !verifyHost(room, socket.id, hostSecret)) return;
+        for (const { key } of MOD_PERMS) {
+          if (typeof perms?.[key] === 'boolean') room.set(`modPerms.${key}`, perms[key]);
+        }
+        await room.save();
+        io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
+      } catch (err) {
+        console.error('set-mod-perms error:', err);
+      }
+    });
+
     socket.on('toggle-mod', async ({ roomId, hostSecret, targetSocketId }) => {
       try {
         await connectDB();
@@ -1479,15 +1515,13 @@ export default async function SocketHandler(
           return;
         }
 
-        room.members = room.members.map(
-          (m: { socketId: string; nickname: string; isHost: boolean; isMod: boolean; joinedAt: Date }) => ({
-            socketId: m.socketId,
-            nickname: m.nickname,
-            isHost: m.isHost,
-            joinedAt: m.joinedAt,
-            isMod: m.socketId === targetSocketId ? !m.isMod : m.isMod,
-          })
-        );
+        const target = room.members.find((m: { socketId: string }) => m.socketId === targetSocketId);
+        if (!target) return;
+        target.isMod = !target.isMod;
+        if (target.ownerId) {
+          const others = (room.modKeys || []).filter((k: string) => k !== target.ownerId);
+          room.modKeys = target.isMod ? [...others, target.ownerId] : others;
+        }
         await room.save();
         io.to(room.roomId).emit('room-update', { room: sanitizeRoom(room) });
       } catch (err) {
@@ -1513,7 +1547,8 @@ export default async function SocketHandler(
         room.hostNickname = targetMember.nickname;
         room.hostSocketId = targetMember.socketId;
         room.members = room.members.map(
-          (m: { socketId: string; nickname: string; isMod: boolean; joinedAt: Date }) => ({
+          (m: { socketId: string; nickname: string; isMod: boolean; joinedAt: Date; ownerId?: string }) => ({
+            ownerId: m.ownerId,
             socketId: m.socketId,
             nickname: m.nickname,
             isMod: m.isMod,
@@ -1538,7 +1573,7 @@ export default async function SocketHandler(
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'queue')) return;
         if (action === 'move') { await moveTrack(room.roomId, String(id), String(toId)); return; }
         const from = room.currentIndex + 1;
         if (action === 'clear') room.queue.splice(from);
@@ -1571,7 +1606,7 @@ export default async function SocketHandler(
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'settings')) return;
 
         room.autoPlay = Boolean(autoPlay);
         await room.save();
@@ -1586,7 +1621,7 @@ export default async function SocketHandler(
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'settings')) return;
 
         room.lockQueue = Boolean(lockQueue);
         await room.save();
@@ -1606,7 +1641,7 @@ export default async function SocketHandler(
       try {
         await connectDB();
         const room = await Room.findOne({ roomId: String(roomId).trim().toUpperCase() });
-        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret, 'break')) return;
 
         room.standbyMode = Boolean(standbyMode);
         if (typeof standbyMessage === 'string' && standbyMessage.trim()) {

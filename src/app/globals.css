@@ -2644,18 +2644,20 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
 
 /* หน้าเพลงบนคอม: ปุ่มอยู่ขวาที่เดิมเสมอ ใช้พื้นที่เต็มจอ */
 @media (min-width: 900px) {
-  .np.np[class*="view-"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto auto auto; column-gap: 56px; justify-content: stretch; padding: 12px 56px 28px; }
+  .np.np[class*="view-"] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto auto minmax(0, 1fr) auto auto auto auto; column-gap: 56px; justify-content: stretch; padding: 12px 56px 100px; }
   .np.np[class*="view-"] > :not(.np-bg-stack) { max-width: none; min-width: 0; }
   .np.np[class*="view-"] > .np-room { grid-area: 1 / 1 / 2 / 3; }
   .np.np[class*="view-"] > .np-top { grid-area: 2 / 1 / 3 / 3; justify-self: center; }
   .np.np[class*="view-"] > .np-side-frame { grid-area: 3 / 1; place-self: center; width: min(100%, 54vh); margin: 0; }
-  .np.np[class*="view-"] > .np-body { grid-area: 3 / 2 / 8 / 3; min-height: 0; padding-bottom: 64px; }
+  .np.np[class*="view-"] > .np-body { grid-area: 3 / 2 / 8 / 3; min-height: 0; padding-bottom: 8px; }
   .np.np.view-art > .np-body { grid-area: 3 / 1 / 4 / 3; display: flex; }
   .np.np.view-art .np-cover-frame { width: min(100%, 54vh); }
   .np.np[class*="view-"] > h2 { grid-area: 4 / 1; margin: 18px 0 0; text-align: center; overflow-wrap: anywhere; }
   .np.np[class*="view-"] > h2 + small { grid-area: 5 / 1; text-align: center; }
   .np.np.view-art[class] > :is(h2, h2 + small, .np-ctl) { grid-column: 1 / -1; }
-  .np.np[class*="view-"] > .np-sync { position: fixed; right: 32px; bottom: 24px; z-index: 5; width: min(460px, 42vw); align-items: flex-end; padding: 0; }
+  .np.np[class*="view-"] > .np-sync { position: fixed; left: 50%; bottom: 90px; translate: -50% 0; z-index: 6; width: min(600px, 90vw); padding: 0; }
+  .np.np .np-sync > .np-fab { display: none; }
+  .np.np .np-tools > div { background: #14151ecc; }
 }
 
 /* แบนเนอร์คุกกี้แบบกระจก */
@@ -2775,9 +2777,8 @@ body:has(.dock) .ytm-main{padding-bottom:120px!important}body:has(.dock) .mp{dis
 
   .np.np[class*="view-"] > .np-time { grid-area: 6 / 1; justify-self: center; width: min(100%, 54vh); margin: 12px 0 0; view-transition-name: np-time; }
   .np.np.view-art[class] > .np-time { grid-column: 1 / -1; }
-  .np.np[class*="view-"] > .np-ctl { grid-area: 7 / 1; justify-self: center; display: flex; flex-direction: row; justify-content: center !important; gap: 12px; width: min(100%, 54vh) !important; margin: 10px 0 0; padding: 0; background: none; border: 0; backdrop-filter: none; }
-  .np.np .np-ctl button { flex: 1; min-width: 0; height: 56px; display: flex; align-items: center; justify-content: center; gap: 9px; border-radius: 18px; background: #ffffff17; border: 1px solid #ffffff24; font-size: 14px; font-weight: 700; transition: background .25s, color .25s, translate .25s, scale .15s; }
-  .np.np.view-art > .np-ctl button { max-width: 180px; }
+  .np.np[class*="view-"] > .np-ctl { position: fixed; left: 50%; bottom: 22px; translate: -50% 0; z-index: 6; display: flex; flex-direction: row; justify-content: center !important; gap: 12px; width: max-content !important; margin: 0; padding: 0; background: none; border: 0; backdrop-filter: none; }
+  .np.np .np-ctl button { flex: none; width: 150px; height: 56px; display: flex; align-items: center; justify-content: center; gap: 9px; border-radius: 18px; background: #ffffff17; border: 1px solid #ffffff24; font-size: 14px; font-weight: 700; transition: background .25s, color .25s, translate .25s, scale .15s; }
   .np.np .np-ctl button svg { width: 22px; height: 22px; flex: none; }
   .np.np .np-ctl button:hover:not(:disabled) { background: #ffffff2e; translate: 0 -2px; }
   .np.np .np-ctl button:active:not(:disabled) { scale: .95; }
@@ -2824,3 +2825,24 @@ html.np-vt .sam-nav .ytm-nav-item { view-transition-name: none !important; }
 .np-time-labels em { font-style: normal; opacity: .75; }
 .np-time.is-dragging .np-time-labels span:first-child { color: #fff; scale: 1.3; font-weight: 700; }
 html.np-vt .np .np-time { animation-duration: 1ms !important; }
+
+/* ปุ่มปรับเนื้อเพลงในแถบ: เกาะด้านขวา ปุ่มหลักไม่ขยับ */
+.np.np .np-ctl .np-tune { display: none; }
+@media (min-width: 900px) {
+  .np.np .np-ctl .np-tune { display: flex; position: absolute; left: calc(100% + 12px); top: 0; width: 160px; transition: opacity .3s, translate .45s cubic-bezier(.3, 1.25, .4, 1), scale .45s cubic-bezier(.3, 1.25, .4, 1), background .25s, color .25s, visibility .45s; }
+  .np.np .np-ctl .np-tune.off { opacity: 0; translate: -36px 0; scale: .8; visibility: hidden; pointer-events: none; }
+  .np.np .np-ctl .np-tune[aria-expanded="true"] { background: #fff; color: #111; }
+}
+
+/* สิทธิ์ Mod */
+.mod-perms { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.mod-perms h4 { grid-column: 1 / -1; font-size: 14px; }
+.mod-perms button { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #111; border: 1px solid var(--border); color: inherit; text-align: left; cursor: pointer; }
+.mod-perms button:disabled { cursor: default; opacity: .75; }
+.mod-perms b, .mod-perms small { display: block; }
+.mod-perms b { font-size: 13.5px; }
+.mod-perms small { font-size: 11.5px; opacity: .65; }
+.mod-perms i { flex: none; position: relative; width: 38px; height: 22px; border-radius: 99px; background: #ffffff30; transition: background .25s; }
+.mod-perms i::after { content: ''; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: translate .3s cubic-bezier(.3, 1.3, .5, 1); }
+.mod-perms [aria-checked="true"] i { background: #22c55e; }
+.mod-perms [aria-checked="true"] i::after { translate: 16px 0; }
