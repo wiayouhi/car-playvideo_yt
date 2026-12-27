@@ -1,4 +1,5 @@
 import { musicRadio } from './ytmusic';
+import { BusyError, limiter } from './limiter';
 import ytSearch from 'yt-search';
 import { liveVideoIdFromPage, parseYouTubeInput } from './youtubeLink';
 
@@ -39,6 +40,11 @@ function getCache(key: string): VideoResult[] | null {
   }
   return entry.data;
 }
+
+const pending = new Map<string, Promise<VideoResult[]>>();
+const fastSlot = limiter(8, 60, 8000);
+// ตัวสำรองต้องแกะหน้า HTML ซึ่งกิน CPU มาก จึงให้ทำทีละงาน
+const slowSlot = limiter(1, 4, 4000);
 
 function normalizeThumbnail(videoId: string, raw?: string): string {
   if (raw && raw.startsWith('http')) return raw;
@@ -167,13 +173,23 @@ export async function searchYouTubeUnlimited(query: string, limit = 14, page = 1
   const cached = getCache(cacheKey);
   if (cached) return cached;
 
+  // คำค้นเดียวกันที่กำลังค้นอยู่ ให้รอผลชุดเดียวกัน
+  let job = pending.get(cacheKey);
+  if (!job) {
+    job = runSearch(cleanQuery, cacheKey, limit, page).finally(() => pending.delete(cacheKey));
+    pending.set(cacheKey, job);
+  }
+  return job;
+}
+
+async function runSearch(cleanQuery: string, cacheKey: string, limit: number, page: number): Promise<VideoResult[]> {
   if (page === 1) {
-    const quick = (await fastSearch(cleanQuery)).slice(0, limit);
+    const quick = (await fastSlot(() => fastSearch(cleanQuery))).slice(0, limit);
     if (quick.length) { setCache(cacheKey, quick, SEARCH_TTL_MS); return quick; }
   }
 
   try {
-    const result = await ytSearch({ query: cleanQuery, pageStart: page, pageEnd: page } as unknown as string);
+    const result = await slowSlot(() => withTimeout(ytSearch({ query: cleanQuery, pageStart: page, pageEnd: page } as unknown as string), 8000));
     const videos: VideoResult[] = (result.videos || [])
       .filter((v) => v && v.videoId && v.title)
       .slice(0, limit)
@@ -209,6 +225,7 @@ export async function searchYouTubeUnlimited(query: string, limit = 14, page = 1
     }
     return videos;
   } catch (err) {
+    if (err instanceof BusyError) throw err;
     console.error('yt-search keyword error:', err);
     return [];
   }
@@ -234,7 +251,7 @@ export async function findAutoplayCandidate(
   const fresh = pick(radio.filter(otherArtist));
   if (fresh) return fresh;
   for (const term of ['เพลงฮิตมาใหม่ official mv', 'เพลงไทย ฮิต ฟังสบาย']) {
-    const found = pick((await searchYouTubeUnlimited(term, 20)).filter((v) => unused(v) && otherArtist(v)));
+    const found = pick((await searchYouTubeUnlimited(term, 20).catch(() => [] as VideoResult[])).filter((v) => unused(v) && otherArtist(v)));
     if (found) return found;
   }
   return pick(radio);

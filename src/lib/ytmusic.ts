@@ -3,6 +3,10 @@ export type Section = { title: string; items: MItem[]; more?: { browseId: string
 export type Page = { top?: MItem; header?: { title: string; sub: string; description: string; thumbnail: string }; sections: Section[]; more?: string };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { limiter } from './limiter';
+
+// คำค้นต่างกันจำนวนมากต้องเข้าคิว ไม่ยิงออกพร้อมกันทั้งหมด
+const searchSlot = limiter(16, 500, 15000);
 const text = (t: any): string => t?.simpleText || t?.runs?.map((r: any) => r.text).join('') || '';
 function find(n: any, key: string): any {
   if (!n || typeof n !== 'object') return;
@@ -69,7 +73,7 @@ const FILTERS: Record<string, string> = {
 export async function musicSearch(query: string, tab: string): Promise<MItem[]> {
   if (!FILTERS[tab]) return [];
   const out: Section[] = [];
-  collect(await call('search', { query, params: FILTERS[tab] }), out);
+  collect(await searchSlot(() => call('search', { query, params: FILTERS[tab] })), out);
   return out.flatMap((s) => s.items).filter((m) => (tab === 'songs' || tab === 'videos' ? m.videoId : tab === 'artists' ? m.artist : m.browseId && !m.artist));
 }
 

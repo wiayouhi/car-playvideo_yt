@@ -13,7 +13,9 @@ const cache = new Map<string, Promise<unknown>>();
 function get<T>(url: string): Promise<T> {
   let hit = cache.get(url);
   if (!hit) {
-    cache.set(url, hit = fetch(url).then(async (r) => {
+    // เซิร์ฟเวอร์คิวเต็ม (503) ให้รอแล้วลองอีกครั้ง ผลบางหมวดจะได้ไม่หาย
+    const request = () => fetch(url).then((r) => (r.status === 503 ? new Promise<void>((done) => setTimeout(done, 3000)).then(() => fetch(url)) : r));
+    cache.set(url, hit = request().then(async (r) => {
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'โหลดไม่สำเร็จ');
       return d;
@@ -40,13 +42,30 @@ async function loadDetail(t: MItem): Promise<Page> {
   return { sections: [{ title: 'เพลงของ ' + t.title, items: await legacy(t.title) }] };
 }
 
-async function searchPage(q: string, tab: string): Promise<Page> {
+async function searchPage(q: string, tab: string, partial?: (page: Page) => void): Promise<Page> {
   if (/^https?:/i.test(q)) return { sections: [{ title: 'จากลิงก์', items: await legacy(q) }] };
   const keys = tab === 'all' ? TABS.slice(1).map((t) => t[0]) : [tab];
-  const lists = await Promise.all(keys.map((k) => find(q, k).catch(() => [] as MItem[])));
-  let sections: Page['sections'] = keys.map((k, i) => ({ title: TABS.find((t) => t[0] === k)![1], items: tab === 'all' ? lists[i].slice(0, k === 'songs' ? 10 : 10) : lists[i] })).filter((s) => s.items.length);
+  const lists: MItem[][] = keys.map(() => []);
+  const fetchKeys = (group: readonly string[]) => Promise.all(group.map(async (k) => {
+    lists[keys.indexOf(k as (typeof keys)[number])] = await find(q, k).catch(() => [] as MItem[]);
+  }));
+  // แท็บทั้งหมด: แสดงหมวดหลักก่อน แล้วค่อยเติมหมวดที่เหลือ
+  const first = tab === 'all' ? ['songs', 'videos', 'artists'] : keys;
+  await fetchKeys(first);
+  const rest = keys.filter((k) => !first.includes(k));
+  if (rest.length) {
+    if (lists.some((l) => l.length)) partial?.(arrange(q, tab, keys, lists));
+    await fetchKeys(rest);
+  }
   // YouTube Music ไม่ตอบ: ใช้ตัวค้นหาเดิม
-  if (!sections.length && ['all', 'songs', 'videos'].includes(tab)) sections = [{ title: 'ผลการค้นหา', items: await legacy(q) }];
+  if (!lists.some((l) => l.length) && ['all', 'songs', 'videos'].includes(tab)) {
+    return arrange(q, tab, ['songs'], [await legacy(q)], 'ผลการค้นหา');
+  }
+  return arrange(q, tab, keys, lists);
+}
+
+function arrange(q: string, tab: string, keys: readonly string[], lists: MItem[][], heading?: string): Page {
+  const sections: Page['sections'] = keys.map((k, i) => ({ title: heading || TABS.find((t) => t[0] === k)![1], items: tab === 'all' && !heading ? lists[i].slice(0, 10) : [...lists[i]] })).filter((s) => s.items.length);
   if (tab !== 'all') return { sections };
   const norm = (v: string) => v.toLowerCase().replace(/\s+/g, '');
   const n = norm(q);
@@ -92,12 +111,12 @@ function Discover({ a, onPick }: { a: Actions; onPick: (s: string) => void }) {
   );
 }
 
-function useLoad(load: (() => Promise<Page>) | null, key: string) {
+function useLoad(load: ((partial: (page: Page) => void) => Promise<Page>) | null, key: string) {
   const [state, setState] = useState<{ key: string; data?: Page; error?: string }>({ key: '' });
   useEffect(() => {
     if (!load) return;
     let live = true;
-    load().then((data) => live && setState({ key, data }), (e) => live && setState({ key, error: e.message }));
+    load((data) => { if (live) setState({ key, data }); }).then((data) => live && setState({ key, data }), (e) => live && setState({ key, error: e.message }));
     return () => { live = false; };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return state.key === key ? state : { key };
@@ -269,7 +288,7 @@ function AllSongs({ id, a }: { id: string; a: Actions }) {
 }
 
 function Results({ q, tab, a, limit }: { q: string; tab: string; a: Actions; limit?: number }) {
-  const { data, error } = useLoad(() => searchPage(q, tab), `${tab}|${q}`);
+  const { data, error } = useLoad((partial) => searchPage(q, tab, partial), `${tab}|${q}`);
   if (error) return <div className="so-empty">{error}</div>;
   if (!data) return <Skeleton />;
   if (limit) return <Sections page={{ sections: data.sections.map((x) => ({ title: tab === 'featured' ? 'เพลย์ลิสต์แนวนี้' : 'เพลงแนวนี้', items: x.items.slice(0, limit) })) }} a={a} grid={false} />;

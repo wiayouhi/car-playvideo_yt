@@ -1,5 +1,6 @@
 import { NextApiRequest, NextApiResponse } from 'next';
 import { resolveYouTubeVideo, searchYouTubeUnlimited } from '@/lib/ytsearch';
+import { BusyError } from '@/lib/limiter';
 import { parseYouTubeInput } from '@/lib/youtubeLink';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -40,6 +41,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       quotaUsed: 0,
     });
   } catch (err) {
+    if (err instanceof BusyError) {
+      res.setHeader('Retry-After', '3');
+      return res.status(503).json({ results: [], error: 'มีคนค้นหาพร้อมกันจำนวนมาก กรุณาลองใหม่อีกครั้ง' });
+    }
     console.error('Unlimited YouTube search error:', err);
     return res.status(500).json({
       results: [],

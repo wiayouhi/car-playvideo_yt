@@ -323,7 +323,10 @@ export default async function SocketHandler(
   res.socket.server.io = io;
 
   // โหวตข้ามที่ครบ 2 นาทีแล้วยังไม่ผ่าน ให้ปัดตก (อ่านจากฐานข้อมูล จึงยังทำงานหลังเซิร์ฟเวอร์รีสตาร์ต)
+  let voteBusy = false;
   setInterval(async () => {
+    if (voteBusy) return; // รอบก่อนยังไม่เสร็จ ไม่เริ่มซ้อน
+    voteBusy = true;
     try {
       await connectDB();
       const stale = { 'skipVotes.0': { $exists: true }, skipVoteAt: { $lt: new Date(Date.now() - VOTE_TIMEOUT_MS) } };
@@ -335,11 +338,16 @@ export default async function SocketHandler(
       }
     } catch (err) {
       console.error('vote-expiry error:', err);
+    } finally {
+      voteBusy = false;
     }
   }, 2000);
 
   // คำขอแซงคิวที่ครบ 2 นาทีแล้วยังไม่ผ่าน ให้ปัดตก
+  let requestBusy = false;
   setInterval(async () => {
+    if (requestBusy) return; // รอบก่อนยังไม่เสร็จ ไม่เริ่มซ้อน
+    requestBusy = true;
     try {
       await connectDB();
       const old = { position: 'next', addedAt: { $lt: new Date(Date.now() - VOTE_TIMEOUT_MS) } };
@@ -351,6 +359,8 @@ export default async function SocketHandler(
       }
     } catch (err) {
       console.error('request-expiry error:', err);
+    } finally {
+      requestBusy = false;
     }
   }, 2000);
 

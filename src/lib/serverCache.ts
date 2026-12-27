@@ -7,6 +7,6 @@ export function shared<T>(key: string, ttl: number, load: () => Promise<T>): Pro
   const value = load();
   store.set(key, { until: Date.now() + ttl, value });
   value.catch(() => store.delete(key));
-  if (store.size > 500) store.delete(store.keys().next().value as string);
+  if (store.size > 2000) store.delete(store.keys().next().value as string);
   return value;
 }
