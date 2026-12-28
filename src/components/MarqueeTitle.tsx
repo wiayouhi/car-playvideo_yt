@@ -71,13 +71,10 @@ export default function MarqueeTitle({ text, className }: { text: string; classN
   const step = Math.min(32, 600 / letters.length);
 
   return (
-    <h2 ref={box} className={'mq' + (pages.length > 1 ? ' is-paged' : '') + (leaving ? ' is-leaving' : '')} title={text} aria-label={text}>
+    <h2 ref={box} className={'mq' + (leaving ? ' is-leaving' : '')} title={text} aria-label={text}>
       <span className={'mq-line ' + className} aria-hidden="true" key={page + shown}>
         {letters.map((letter, i) => <span key={i} style={{ '--d': `${i * step}ms` } as CSSProperties}>{letter}</span>)}
       </span>
-      {pages.length > 1 && (
-        <span className="mq-dots" aria-hidden="true">{pages.map((_, i) => <i key={i} className={i === page ? 'on' : ''} />)}</span>
-      )}
     </h2>
   );
 }

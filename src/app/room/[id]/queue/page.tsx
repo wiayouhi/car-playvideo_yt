@@ -1307,7 +1307,7 @@ export default function QueueRoomPage() {
       <CoverTheme src={currentTrack?.thumbnail} />
       {can('trip') && <TripGps roomId={roomId} hostSecret={hostSecret} />}
       <DockOnScroll />
-      {searchOpen && <div style={{ display: 'contents', visibility: peek ? 'hidden' : 'visible' }}><SearchOverlay<VideoItem> key={artist} nextLabel={can('queue') ? 'เล่นถัดไป' : 'ขอแซงคิว'} initialArtist={artist} onClose={() => { setSearchOpen(false); setArtist(''); }} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} /></div>}
+      {searchOpen && <div className={peek ? 'so-peek' : undefined} style={{ display: 'contents', visibility: peek ? 'hidden' : 'visible' }}><SearchOverlay<VideoItem> key={artist} nextLabel={can('queue') ? 'เล่นถัดไป' : 'ขอแซงคิว'} initialArtist={artist} onClose={() => { setSearchOpen(false); setArtist(''); }} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} /></div>}
 
       <VoteBurst count={skipApproval ? 0 : skipVoteCount} need={skipThreshold} mode={voteMode} percent={votePercent} />
       <ShareSheet
