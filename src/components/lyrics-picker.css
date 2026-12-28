@@ -44,3 +44,20 @@
 .lp-note { margin: 0; padding: 12px; text-align: center; font-size: 13px; opacity: .8; }
 .lp-status { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11px; opacity: .6; }
 @media (prefers-reduced-motion: reduce) { .lp-back, .lp-back .lp { animation-duration: 1ms !important; } }
+.lp-loading { flex: 1; min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font-size: 14px; }
+.lp-eq { display: flex; align-items: center; gap: 6px; height: 40px; }
+.lp-eq i { width: 6px; height: 100%; border-radius: 99px; background: linear-gradient(#fff, #9cc7ff); animation: lp-eq .9s ease-in-out infinite; }
+.lp-eq i:nth-child(2) { animation-delay: -.75s; }
+.lp-eq i:nth-child(3) { animation-delay: -.6s; }
+.lp-eq i:nth-child(4) { animation-delay: -.45s; }
+.lp-eq i:nth-child(5) { animation-delay: -.3s; }
+.lp-bar { width: min(220px, 60%); height: 4px; border-radius: 99px; overflow: hidden; background: rgba(255,255,255,.18); }
+.lp-bar span { display: block; height: 100%; background: #fff; transition: width .3s; }
+@keyframes lp-eq { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+.lp ul { animation: lp-in .3s ease-out backwards; }
+@keyframes lp-in { from { opacity: 0; transform: translateY(12px); } }
+
+/* ออร่าเดิม (แสงขาว) ตอนมีเสียงประสาน */
+.np .np-lyrics.np-lyrics:not(.is-unsynced) .np-line.is-active .np-back.is-in,
+.np .np-lyrics.np-lyrics:not(.is-unsynced) .np-line.is-active:has(.np-back.is-in) .np-main { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 10px rgba(255,255,255,.55)); }
+@media (prefers-reduced-motion: reduce) { .lp-eq i, .lp ul { animation: none; } }

@@ -5,7 +5,7 @@ import { flushSync } from 'react-dom';
 import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward, SlidersHorizontal, RefreshCw, BookOpen, Trash2, GripVertical, X, ChevronLeft, ChevronRight, Pin, PinOff } from 'lucide-react';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
 import Timeline from './Timeline';
-import LyricsPicker from './LyricsPicker';
+import LyricsPicker, { LyricsLoading } from './LyricsPicker';
 import { getBestLyrics, getCanvas, getLyrics, getTranslation } from '@/lib/clientData';
 import { createLyricDust } from '@/lib/lyricDust';
 import { sideKey, type SideHints } from '@/lib/singerSides';
@@ -462,14 +462,9 @@ export default function NowPlaying({
     const set = (data: LyricsData) => { if (alive) setLyrState({ key: trackKey, skip, data }); };
     getLyrics({ title: track.title, artist: track.channelTitle || '', duration: track.duration || '', skip: String(skip) })
       .catch((): LyricsData => ({ synced: '', plain: '' }))
-      .then(async (base: LyricsData) => {
-        const has = Boolean(base.synced || base.plain || base.lines?.length);
-        if (has || skip) set(base); // แสดงของ LRCLIB ก่อน
-        if (skip || !alive) return; // กด "หาเนื้อใหม่" แล้ว ไม่เลือกแทน
-        const best = await getBestLyrics({ videoId: track.videoId, title: track.title, artist: track.channelTitle || '', duration: track.duration || '' }, base)
-          .catch(() => ({ ...base, source: 'LRCLIB' }));
-        if (!has || best.source !== 'LRCLIB') set(best);
-      });
+      .then(async (base: LyricsData) => set(!alive ? base // รอเลือกแหล่งที่ดีที่สุดก่อน แล้วแสดงครั้งเดียว
+        : await getBestLyrics({ videoId: track.videoId, title: track.title, artist: track.channelTitle || '', duration: track.duration || '' }, base)
+          .catch(() => base)));
     return () => { alive = false; };
   }, [trackKey, track.title, track.channelTitle, track.duration, skip, view, reload]);
 
@@ -975,7 +970,7 @@ export default function NowPlaying({
             ) : <p>ยังไม่มีเพลงถัดไป</p>}
           </>
         ) : !lyr ? (
-          <p className="np-loading-text">กำลังหาเนื้อเพลง...</p>
+          <LyricsLoading />
         ) : lines.length && !reading ? (
           <div className={'np-lyrics ' + (lines.some((l) => sideOf(l) === 'right') || (tools && assigning) ? 'is-duet ' : '') + (!hasSyncClock ? 'is-unsynced' : tools ? 'picking' : '')} key={trackKey + ':' + skip}>
             {!hasSyncClock && <small className="np-hint">เปิดจอภาพเพื่อให้เนื้อเพลงซิงค์ตามเวลาจริง</small>}
@@ -1003,6 +998,20 @@ export default function NowPlaying({
         )}
       </div>
 
+      {picking && <LyricsPicker key={trackKey} track={{ videoId: track.videoId, title: track.title, artist: track.channelTitle || '', duration: track.duration || '' }}
+                onClose={() => setPicking(false)}
+                onPick={(data) => {
+                  try { localStorage.setItem('lyric-pick:' + trackKey, JSON.stringify(data)); } catch {}
+                  setOffset(0);
+                  setLyrState({ key: trackKey, skip, data });
+                }}
+                onAuto={() => {
+                  try { localStorage.removeItem('lyric-pick:' + trackKey); localStorage.removeItem(versionKey); } catch {}
+                  setSkipOverrides((prev) => ({ ...prev, [versionKey]: 0 }));
+                  setOffset(0);
+                  setLyrState(null);
+                  setReload((n) => n + 1);
+                }} />}
       {view === 'lyrics' && lyr && (
         <div className="np-sync">
           <div className={'np-tools ' + (tools ? 'open' : '')}>
@@ -1014,19 +1023,7 @@ export default function NowPlaying({
               <button type="button" onClick={() => setOffset((v) => v + 0.25)}>เร็วขึ้น</button>
               <button type="button" className="lp-open" onClick={() => setPicking(true)}><RefreshCw size={15} /> เปลี่ยนเนื้อเพลง</button>
               {(lines.length > 0 || lyr.plain) && <p>เนื้อจาก {lyr.source && lyr.source !== 'LRCLIB' ? lyr.source : lyr.total === 0 ? 'lyrics.ovh' : 'LRCLIB'}{lines.length ? (lines.some((l) => l.mainParts.length) ? ', คำต่อคำ' : ', ทีละบรรทัด') : ', ข้อความ'}</p>}
-              {picking && <LyricsPicker key={trackKey} track={{ videoId: track.videoId, title: track.title, artist: track.channelTitle || '', duration: track.duration || '' }}
-                onClose={() => setPicking(false)}
-                onPick={(data) => {
-                  try { localStorage.setItem('lyric-pick:' + trackKey, JSON.stringify(data)); } catch {}
-                  setOffset(0);
-                  setLyrState({ key: trackKey, skip, data });
-                }}
-                onAuto={() => {
-                  try { localStorage.removeItem('lyric-pick:' + trackKey); localStorage.removeItem(versionKey); } catch {}
-                  setSkipOverrides((prev) => ({ ...prev, [versionKey]: 0 }));
-                  setOffset(0);
-                  setReload((n) => n + 1);
-                }} />}
+              
               <button type="button" onClick={() => setReading(!reading)}><BookOpen size={15} /> {reading ? 'ซิงค์ตามเพลง' : 'อ่านเอง'}</button>
             </div>
           </div>

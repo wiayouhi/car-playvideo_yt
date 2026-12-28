@@ -9,7 +9,7 @@ export type Track = { videoId?: string; title: string; artist: string; duration:
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function json(url: string): Promise<any> {
-  const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  const r = await fetch(url, { signal: AbortSignal.timeout(6000) });
   if (r.status === 404) return null;
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
@@ -59,14 +59,18 @@ const convert = (text: string, format?: string): PickedLyrics =>
     : /\[\d+:\d+/.test(text) ? { synced: text, plain: '' } : { synced: '', plain: text };
 const kindOf = (d: PickedLyrics): Kind =>
   d.lines?.some((l) => l.mainParts.length) || /<\d+:\d+/.test(d.synced) ? 'word' : d.lines?.length || d.synced ? 'line' : 'plain';
-const ready = (data: PickedLyrics) => {
+const features = (data: PickedLyrics) => {
   const lines = data.lines?.length ? data.lines : parseLyrics(data.synced);
   return {
-    kind: kindOf(data), duet: lines.some((l) => l.side === 'right'), back: lines.some((l) => l.backParts.length > 0),
+    kind: kindOf(data), duet: lines.some((l) => l.side === 'right'), back: lines.some((l) => Boolean(l.back)),
     preview: lines.find((l) => l.main.trim())?.main || data.plain.trim().split('\n')[0],
-    load: async () => data,
   };
 };
+const ready = (data: PickedLyrics) => ({ ...features(data), load: async () => data });
+
+// ลำดับความน่าใช้: ซิงค์ได้ + แยกคนร้อง/เสียงประสานมาก่อน แล้วค่อยดูคำต่อคำ
+export const rankOf = (f: { kind: Kind; duet?: boolean; back?: boolean }) =>
+  f.kind === 'plain' ? 0.5 : (f.kind === 'word' ? 3 : 1) + (f.duet ? 4 : 0) + (f.back ? 4 : 0);
 
 function sourcesFor(track: Track) {
   const length = /^\d+(:\d{1,2}){1,2}$/.test(track.duration) ? seconds(track.duration) : 0;
@@ -78,17 +82,12 @@ function sourcesFor(track: Track) {
   const sources: Record<string, () => Promise<Omit<Found, 'source'>[]>> = {
     Unison: async () => {
       const list = (await json('https://unison.boidu.dev/lyrics/search?q=' + q))?.data || [];
-      return list.slice(0, 8).map((r: any) => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
-        id: 'u' + r.id, title: r.song, artist: r.artist, duration: r.duration,
-        // ถ้าผลค้นมีเนื้อมาด้วยก็บอกความสามารถได้เลย ถ้าไม่มี ค่อยโหลดตอนกด
-        ...(r.lyrics ? ready(convert(r.lyrics, r.format)) : {
-          kind: (/rich|word|syllable/i.test(r.syncType) ? 'word' : r.format === 'plain' || /plain|none/i.test(r.syncType) ? 'plain' : 'line') as Kind,
-          load: async () => {
-            const d = (await json('https://unison.boidu.dev/lyrics/' + r.id))?.data;
-            return convert(d.lyrics, d.format);
-          },
-        }),
+      // โหลดเนื้อ 5 อันดับแรกให้ครบก่อน จะได้บอกความสามารถได้ถูกต้อง
+      const found = await Promise.all(list.slice(0, 5).map(async (r: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+        const d = r.lyrics ? r : (await json('https://unison.boidu.dev/lyrics/' + r.id).catch(() => null))?.data;
+        return d?.lyrics ? { id: 'u' + r.id, title: r.song, artist: r.artist, duration: r.duration, ...ready(convert(d.lyrics, d.format)) } : null;
       }));
+      return found.filter((item) => item !== null);
     },
     BetterLyrics: async () => {
       const d = await json('https://lyrics-api.boidu.dev/getLyrics?' + params(['s', 'a', 'd']));
@@ -128,31 +127,24 @@ export const searchSources = (track: Track) => Object.entries(sourcesFor(track))
   result: run().then((list) => list.map((item): Found => ({ ...item, source, load: async () => ({ ...(await item.load()), source }) }))),
 }));
 
-const SCORE = { plain: 1, line: 2, word: 3 };
-const level = (d: PickedLyrics) => d.synced || d.lines?.length || d.plain ? SCORE[kindOf(d)] : 0;
-
-// เลือกอัตโนมัติ: ถามทีละแหล่ง เจอแบบคำต่อคำแล้วหยุดทันที
+// เลือกอัตโนมัติ: รอทุกแหล่งให้ครบ แล้วเลือกอันที่รองรับมากที่สุด
 export async function findBest<T extends PickedLyrics>(track: Track, base: T): Promise<T & { source: string }> {
-  let out: T & { source: string } = { ...base, source: 'LRCLIB' };
+  const out: T & { source: string } = { ...base, source: 'LRCLIB' };
   const length = /^\d+(:\d{1,2}){1,2}$/.test(track.duration) ? seconds(track.duration) : 0;
   const parsed = parseTitle(track.title, track.artist, length);
-  if (level(out) === 3 || parsed.isCompilation || !parsed.guesses[0]?.artist) return out;
+  if (parsed.isCompilation || !parsed.guesses[0]?.artist) return out;
+  const top = base.synced || base.plain || base.lines?.length ? rankOf(features(base)) : 0;
   const reference = base.duration || length;
-  const sources = sourcesFor(track);
-  for (const name of ['Unison', 'LyricsPlus', 'BetterLyrics', 'SimpMusic']) {
-    try {
-      const list = await sources[name]();
-      // รับเฉพาะเพลงเดียวกัน และความยาวใกล้กัน กันได้เนื้อผิดเพลงหรือผิดเวอร์ชัน
-      const fit = rankLyricsMatches(parsed, list.map((item) => ({ title: item.title, artist: item.artist, duration: item.duration, item })), length)
-        .filter(({ match }) => match.artist !== 'different')
-        .map((found) => found.item.item)
-        .filter((item) => !item.duration || !reference || Math.abs(item.duration - reference) <= 5)
-        .sort((a, b) => SCORE[b.kind] - SCORE[a.kind] || Number(!!b.duet) - Number(!!a.duet))[0];
-      if (!fit || SCORE[fit.kind] <= level(out)) continue;
-      const data = await fit.load();
-      if (level(data) > level(out)) out = { ...base, ...data, lines: data.lines || [], duration: fit.duration || base.duration, source: name };
-      if (level(out) === 3) break;
-    } catch { /* แหล่งนี้ใช้ไม่ได้ ลองแหล่งถัดไป */ }
-  }
-  return out;
+  const results = await Promise.allSettled(searchSources(track).map((s) => s.result));
+  const all = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  // รับเฉพาะเพลงเดียวกัน และความยาวใกล้กัน
+  const fits = rankLyricsMatches(parsed, all.map((item) => ({ title: item.title, artist: item.artist, duration: item.duration, item })), length)
+    .filter(({ match }) => match.artist !== 'different')
+    .map((found) => found.item.item)
+    .filter((item) => !item.duration || !reference || Math.abs(item.duration - reference) <= 5)
+    .sort((a, b) => rankOf(b) - rankOf(a));
+  const fit = fits[0];
+  if (!fit || rankOf(fit) <= top) return out;
+  const data = await fit.load();
+  return { ...base, ...data, lines: data.lines || [], duration: fit.duration || base.duration, source: fit.source };
 }

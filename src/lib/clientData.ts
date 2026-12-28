@@ -45,7 +45,7 @@ export const getLyrics = (query: LyricsQuery) => {
 };
 
 export const getBestLyrics = <T extends PickedLyrics>(track: Track, base: T) =>
-  cached<T & { source: string }>('best2:' + JSON.stringify(track), DAY, () => findBest(track, base),
+  cached<T & { source: string }>('best3:' + JSON.stringify(track), DAY, () => findBest(track, base),
     (d) => Boolean(d.synced || d.plain || d.lines?.length));
 
 export const getTranslation = (texts: string[]) => {
