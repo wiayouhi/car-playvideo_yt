@@ -587,7 +587,7 @@ export default function NowPlaying({
         word.style.setProperty('--fill', fill.toFixed(1));
         word.classList.toggle('is-sung', fill > 0);
         // ลากเสียง: ไม่มีออร่า ใช้เงาสะท้อนกับควันเล็ก ๆ ตรงปลายที่กำลังร้อง
-        const held = word.dataset.long === 'true' && fill > 3 && fill < 100;
+        const held = (word.dataset.long === 'true' || word.dataset.title === 'true') && fill > 3 && fill < 100;
         word.classList.toggle('is-held', held);
         word.classList.toggle('is-echoing', word.dataset.echo === 'true' && fill > 0 && time < end + 0.9);
         const fxHost = word.parentElement?.classList.contains('np-word-fx') ? word.parentElement : null;
