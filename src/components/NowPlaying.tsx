@@ -5,6 +5,7 @@ import { flushSync } from 'react-dom';
 import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward, SlidersHorizontal, RefreshCw, BookOpen, Trash2, GripVertical, X, ChevronLeft, ChevronRight, Pin, PinOff } from 'lucide-react';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
 import Timeline from './Timeline';
+import LyricsPicker from './LyricsPicker';
 import { getCanvas, getLyrics, getTranslation } from '@/lib/clientData';
 import { createLyricDust } from '@/lib/lyricDust';
 import { sideKey, type SideHints } from '@/lib/singerSides';
@@ -318,6 +319,7 @@ export default function NowPlaying({
     return () => { alive = false; socket.off('lyric-offset', onShared); };
   }, [track.videoId, offsetKey]);
 
+  const [picking, setPicking] = useState(false);
   const [lyrState, setLyrState] = useState<{ key: string; skip: number; data: LyricsData } | null>(null);
   const lyr = lyrState && lyrState.key === trackKey && lyrState.skip === skip ? lyrState.data : null;
 
@@ -451,11 +453,16 @@ export default function NowPlaying({
   // Fetch lyrics for active track.
   useEffect(() => {
     let alive = true;
+    if (view !== 'lyrics') return; // ไม่เปิดเนื้อเพลง ไม่ต้องโหลด
+    try {
+      const saved = localStorage.getItem('lyric-pick:' + trackKey);
+      if (saved) { setLyrState({ key: trackKey, skip, data: JSON.parse(saved) }); return; }
+    } catch {}
     getLyrics({ title: track.title, artist: track.channelTitle || '', duration: track.duration || '', skip: String(skip) })
       .then((data) => { if (alive) setLyrState({ key: trackKey, skip, data }); })
       .catch(() => { if (alive) setLyrState({ key: trackKey, skip, data: { synced: '', plain: '' } }); });
     return () => { alive = false; };
-  }, [trackKey, track.title, track.channelTitle, track.duration, skip]);
+  }, [trackKey, track.title, track.channelTitle, track.duration, skip, view]);
 
   // Fetch free looping video Canvas (Better Lyrics / Apple Music) + high-res 1:1 cover artwork.
   useEffect(() => {
@@ -998,10 +1005,18 @@ export default function NowPlaying({
               <button type="button" onClick={() => setOffset((v) => v + 0.25)}>เร็วขึ้น</button>
               <button type="button" onClick={() => {
                 const nextSkip = skip + 1;
+                try { localStorage.removeItem('lyric-pick:' + trackKey); } catch {}
                 try { localStorage.setItem(versionKey, String(nextSkip)); } catch {}
                 setOffset(0);
                 setSkipOverrides((prev) => ({ ...prev, [versionKey]: nextSkip }));
               }}><RefreshCw size={15} /> หาเนื้อใหม่{lyr.total ? ` ${skip % lyr.total + 1}/${lyr.total}` : ''}</button>
+              <button type="button" className="lp-open" onClick={() => setPicking(true)}><ListMusic size={15} /> เลือกเนื้อเอง</button>
+              {picking && <LyricsPicker key={trackKey} track={{ videoId: track.videoId, title: track.title, artist: track.channelTitle || '', duration: track.duration || '' }}
+                onClose={() => setPicking(false)}
+                onPick={(data) => {
+                  try { localStorage.setItem('lyric-pick:' + trackKey, JSON.stringify(data)); } catch {}
+                  setLyrState({ key: trackKey, skip, data });
+                }} />}
               <button type="button" onClick={() => setReading(!reading)}><BookOpen size={15} /> {reading ? 'ซิงค์ตามเพลง' : 'อ่านเอง'}</button>
             </div>
           </div>
