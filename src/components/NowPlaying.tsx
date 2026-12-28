@@ -6,6 +6,7 @@ import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
 import Timeline from './Timeline';
 import { getCanvas, getLyrics, getTranslation } from '@/lib/clientData';
+import { createLyricDust } from '@/lib/lyricDust';
 import { AmbientCanvas, CrossfadeMedia, canPlayNativeHls } from './NowPlayingCanvas';
 import { getSocket } from '@/lib/socket';
 import { useDragSort } from '@/lib/useDragSort';
@@ -301,6 +302,7 @@ export default function NowPlaying({
   const current = syncState.key === trackKey ? syncState.current : -1;
   const focus = syncState.key === trackKey ? syncState.focus : -1;
   const activeIndexes = syncState.key === trackKey ? syncState.activeIndexes : [];
+  const activeKey = activeIndexes.join(',');
 
   const [canvasState, setCanvasState] = useState<{ key: string; data: CanvasApiResponse } | null>(null);
   const [aspectMap, setAspectMap] = useState<Record<string, CanvasAspect>>({});
@@ -541,6 +543,8 @@ export default function NowPlaying({
     let activeKey = '';
     let gaps: { el: HTMLElement; dots: HTMLElement[]; start: number; end: number }[] = [];
     let shown = -Infinity;
+    const dust = createLyricDust();
+    let holding: HTMLElement[] = [];
 
     const tick = () => {
       const now = readLyricClock(clock.current, performance.now());
@@ -589,11 +593,13 @@ export default function NowPlaying({
         // ลากเสียง: ไม่มีออร่า ใช้เงาสะท้อนกับควันเล็ก ๆ ตรงปลายที่กำลังร้อง
         const held = (word.dataset.long === 'true' || word.dataset.title === 'true') && fill > 3 && fill < 100;
         word.classList.toggle('is-held', held);
+        if (held) holding.push(word);
         word.classList.toggle('is-echoing', word.dataset.echo === 'true' && fill > 0 && time < end + 0.9);
         const fxHost = word.parentElement?.classList.contains('np-word-fx') ? word.parentElement : null;
         fxHost?.classList.toggle('is-held', held);
         if (held) fxHost?.style.setProperty('--fill', fill.toFixed(1));
       };
+      holding = [];
       words.forEach(play);
       // ตัวเล็ก: ขึ้นเมื่อถึงช่วงของตัวเอง เล่นตามทีละคำ แล้วหายเมื่อร้องจบ
       for (const back of backs) {
@@ -616,10 +622,11 @@ export default function NowPlaying({
         // Start staggered exit early enough so dots 1 -> 2 -> 3 depart sequentially before vocals resume.
         el.classList.toggle('is-out', left <= 0.62);
       }
+      dust.step(holding, body.current?.getBoundingClientRect());
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    return () => { cancelAnimationFrame(frame); dust.destroy(); };
   }, [trackKey, view, hasSyncClock, lines, maxEnds, reading]);
 
   // Buttery staggered cascade scroll with look-ahead pre-scrolling on short pauses.
@@ -643,27 +650,36 @@ export default function NowPlaying({
       }
     };
 
-    const targetIndex = focus >= 0 ? focus : current;
+    // ร้องซ้อนกันหลายบรรทัด: ยึดบรรทัดแรกที่ยังร้องอยู่ ไม่เลื่อนตามบรรทัดล่าสุด
+    const singing = activeKey ? activeKey.split(',').map(Number) : [];
+    const overlap = singing.length > 1;
+    const targetIndex = overlap ? singing[0] : focus >= 0 ? focus : current;
+    const lastIndex = overlap ? singing[singing.length - 1] : targetIndex;
+    const scrollKey = targetIndex < 0 ? targetIndex : targetIndex * 10000 + lastIndex;
     const isFreshContext =
       lastViewRef.current !== view ||
       lastTrackKeyRef.current !== trackKey ||
       lastScrollFocusRef.current === -2;
-    const targetChanged = lastScrollFocusRef.current !== targetIndex;
+    const targetChanged = lastScrollFocusRef.current !== scrollKey;
     if (tools) return; // ระหว่างปรับซิงค์ให้เลื่อนเองได้ ไม่ดึงตามเพลง
     lastViewRef.current = view;
     lastTrackKeyRef.current = trackKey;
-    lastScrollFocusRef.current = targetIndex;
+    lastScrollFocusRef.current = scrollKey;
 
     const row = container.querySelector<HTMLElement>('[data-lyric-index="' + targetIndex + '"]');
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const computeGoal = () => {
       if (!row) return 0;
       const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
-      const rawGoal =
-        container.scrollTop +
-        row.getBoundingClientRect().top -
-        container.getBoundingClientRect().top -
-        container.clientHeight * 0.28;
+      const offset = container.scrollTop - container.getBoundingClientRect().top;
+      const firstTop = offset + row.getBoundingClientRect().top;
+      let rawGoal = firstTop - container.clientHeight * 0.28;
+      const lastRow = overlap ? container.querySelector<HTMLElement>('[data-lyric-index="' + lastIndex + '"]') : null;
+      if (lastRow) {
+        // ขยับขึ้นเท่าที่จำเป็นให้เห็นบรรทัดล่าง โดยบรรทัดบนต้องไม่หลุดจอ
+        const needed = offset + lastRow.getBoundingClientRect().bottom - container.clientHeight * 0.92;
+        rawGoal = Math.max(rawGoal, Math.min(needed, firstTop - 12));
+      }
       return Math.max(0, Math.min(maxScroll, rawGoal));
     };
 
@@ -755,7 +771,7 @@ export default function NowPlaying({
       container.removeEventListener('touchstart', stopUser);
       container.removeEventListener('wheel', stopUser);
     };
-  }, [focus, current, view, hasSyncClock, lines, reading, trackKey, tools]);
+  }, [focus, current, activeKey, view, hasSyncClock, lines, reading, trackKey, tools]);
 
   const plainText = lyr?.plain || lines.map((l) => [l.main, l.back && `(${l.back})`].filter(Boolean).join(' ')).join('\n');
 
