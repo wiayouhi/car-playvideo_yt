@@ -15,6 +15,7 @@ import { LoadMore, PullRefresh } from '@/components/Scroll';
 import AdminBreak from '@/components/AdminBreak';
 import BreakComposer from '@/components/BreakComposer';
 import NowPlaying from '@/components/NowPlaying';
+import TopBar from '@/components/TopBar';
 import { TripChip, TripGps, TripSettings } from '@/components/TripMap';
 import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
@@ -30,8 +31,6 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { signIn, useSession } from 'next-auth/react';
 import {
-  ArrowLeft,
-  Cast,
   Check,
   Crown,
   Flame,
@@ -45,7 +44,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Share2,
   Shield,
   SkipForward,
   Trash2,
@@ -182,6 +180,11 @@ export default function QueueRoomPage() {
   const [activeTab, setActiveTab] = useState<Tab>('feed');
   const [searchOpen, setSearchOpen] = useState(false);
   const [artist, setArtist] = useState('');
+  // เปิดหน้าเพลงจากค้นหา/ศิลปิน: ซ่อนหน้าค้นหาไว้ (ไม่ล้าง) ปิดแล้วกลับมาที่เดิม
+  const [peek, setPeek] = useState(false);
+  const backTab = useRef<typeof activeTab>('feed');
+  useEffect(() => { if (activeTab !== 'now') { backTab.current = activeTab; setPeek(false); } }, [activeTab]);
+  const openArtist = (name: string) => { setArtist(name); setPeek(false); setSearchOpen(true); };
   const swipeX = useRef<[number, number] | null>(null);
   const [carQueueMode, setCarQueueMode] = useState<'auto' | 'pin' | 'off'>('auto');
   const [shareOpen, setShareOpen] = useState(false);
@@ -643,43 +646,22 @@ export default function QueueRoomPage() {
       />
 
       {/* Top Bar */}
-      <header className="ytm-topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-          <button type="button" className="btn-icon" aria-label="ออกจากห้อง" onClick={() => setExitConfirmOpen(true)}>
-            <ArrowLeft size={20} />
-          </button>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ fontSize: '15.5px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {room?.name || `ห้อง ${roomId}`}
-              </span>
-              {isHost && <span className="pill-badge pill-red"><Crown size={10} /> แอดมิน</span>}
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: connected ? '#2ba640' : '#ff4e45' }} />
-              <span>{connected ? 'สด' : 'กำลังต่อ...'}</span>
-              <span>· {roomId}</span>
-              <span>· {room?.displays?.length || 0} จอ</span>
-            </div>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-          {can('queue') && Boolean(room?.pendingRequests?.length) && (
-            <button type="button" className="btn-icon request-badge" title="ดูคำขอเพลงรออนุมัติ" aria-label={`คำขอเพลงรออนุมัติ ${room?.pendingRequests?.length} รายการ`} onClick={() => setActiveTab('queue')}>
-              <ListMusic size={19} /><small>{room?.pendingRequests?.length}</small>
-            </button>
-          )}
-          <button type="button" className="btn-icon" title="แชร์ห้อง (IG/TikTok/LINE)" onClick={() => setShareOpen(true)}>
-            <Share2 size={19} />
-          </button>
-          {can('queue') && (
-            <Link href={`/room/${roomId}/car`} className="btn-icon" title="เปิดจอภาพ">
-              <Cast size={20} />
-            </Link>
-          )}
-        </div>
-      </header>
+      <TopBar
+        name={room?.name || `ห้อง ${roomId}`}
+        roomId={String(roomId)}
+        connected={connected}
+        playing={Boolean(room?.isPlaying)}
+        isHost={Boolean(isHost)}
+        screens={room?.displays?.length || 0}
+        requests={can('queue') ? room?.pendingRequests?.length || 0 : 0}
+        canCast={Boolean(can('queue'))}
+        searchOpen={searchOpen && !peek}
+        onSearch={() => { setPeek(false); setArtist(''); setSearchOpen(true); }}
+        onCloseSearch={() => { setSearchOpen(false); setArtist(''); }}
+        onRequests={() => setActiveTab('queue')}
+        onShare={() => setShareOpen(true)}
+        onLeave={() => setExitConfirmOpen(true)}
+      />
 
       {/* Desktop Sidebar */}
       <aside className="ytm-sidebar">
@@ -1176,7 +1158,7 @@ export default function QueueRoomPage() {
       </main>
 
       {/* Mini Player Bar (sits cleanly above the fixed capsule nav) */}
-      {currentTrack && (searchOpen || activeTab !== 'now') && (
+      {currentTrack && ((searchOpen && !peek) || activeTab !== 'now') && (
         <div
           className="mp"
           key={currentTrack.videoId}
@@ -1188,7 +1170,7 @@ export default function QueueRoomPage() {
             width: 'min(94vw, 560px)',
             zIndex: searchOpen ? 101 : 68,
           }}
-          onClick={() => { setSearchOpen(false); goTab(() => setActiveTab('now')); }}
+          onClick={() => goTab(() => { setPeek(searchOpen); setActiveTab('now'); })}
         >
           <span className="mp-art">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1242,21 +1224,21 @@ export default function QueueRoomPage() {
           </button>
         ))}
       </nav>
-      {currentTrack && activeTab !== 'now' && !searchOpen && <SidePlayer track={currentTrack} playing={Boolean(room?.isPlaying)} onOpen={() => setActiveTab('now')} onArtist={(n) => { setArtist(n); setSearchOpen(true); }}>
+      {currentTrack && activeTab !== 'now' && !searchOpen && <SidePlayer track={currentTrack} playing={Boolean(room?.isPlaying)} onOpen={() => setActiveTab('now')} onArtist={openArtist}>
         <button type="button" aria-label="คิวเพลง" onClick={() => setActiveTab('queue')}><ListMusic size={20} /></button>
         <ReactionButton onSend={sendReaction} />
         {!memberLockedByBreak && <button type="button" className="main" aria-label="ข้ามเพลง" onClick={() => skipCurrent()}><SkipForward size={22} /></button>}
       </SidePlayer>}
       {activeTab === 'now' && currentTrack && (
         <NowPlaying
-          onArtist={(name) => { setArtist(name); setSearchOpen(true); }}
+          onArtist={openArtist}
           track={currentTrack}
           next={room?.queue.slice(room.currentIndex + 1) || []}
           playing={Boolean(room?.isPlaying)}
-          onClose={() => setActiveTab('feed')}
+          onClose={() => { setActiveTab(backTab.current); setPeek(false); }}
           onToggle={can('playback') ? () => getSocket().emit('play-pause', { roomId, hostSecret, isPlaying: !room?.isPlaying }) : undefined}
           onSeek={can('playback') ? (time) => getSocket().emit('seek', { roomId, hostSecret, time, videoId: currentTrack.videoId }) : undefined}
-          onMenu={(m) => { if (m === 'search') { setActiveTab('feed'); setSearchOpen(true); } else setActiveTab(m); }}
+          onMenu={(m) => { setPeek(false); if (m === 'search') { setActiveTab('feed'); setSearchOpen(true); } else { setSearchOpen(false); setActiveTab(m); } }}
           roomName={`${room?.name || ''} (${roomId})`}
           roomLine={<TripChip roomId={roomId} fallback={`กำลังเล่นในห้อง ${room?.name || ''} (${roomId})`} />}
           onSkip={skipCurrent}
@@ -1313,7 +1295,7 @@ export default function QueueRoomPage() {
       <CoverTheme src={currentTrack?.thumbnail} />
       {can('trip') && <TripGps roomId={roomId} hostSecret={hostSecret} />}
       <DockOnScroll />
-      {searchOpen && <SearchOverlay<VideoItem> nextLabel={can('queue') ? 'เล่นถัดไป' : 'ขอแซงคิว'} initialArtist={artist} onClose={() => { setSearchOpen(false); setArtist(''); }} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} />}
+      {searchOpen && <div style={{ display: 'contents', visibility: peek ? 'hidden' : 'visible' }}><SearchOverlay<VideoItem> key={artist} nextLabel={can('queue') ? 'เล่นถัดไป' : 'ขอแซงคิว'} initialArtist={artist} onClose={() => { setSearchOpen(false); setArtist(''); }} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} added={addedIds} /></div>}
 
       <VoteBurst count={skipApproval ? 0 : skipVoteCount} need={skipThreshold} mode={voteMode} percent={votePercent} />
       <ShareSheet

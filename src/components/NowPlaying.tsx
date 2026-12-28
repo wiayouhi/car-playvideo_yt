@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward, SlidersHorizontal, RefreshCw, BookOpen, Trash2, GripVertical, X } from 'lucide-react';
+import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus, SkipForward, SlidersHorizontal, RefreshCw, BookOpen, Trash2, GripVertical, X, ChevronLeft, ChevronRight, Pin, PinOff } from 'lucide-react';
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
 import Timeline from './Timeline';
 import { getCanvas, getLyrics, getTranslation } from '@/lib/clientData';
@@ -227,6 +227,28 @@ export default function NowPlaying({
   const [tools, setTools] = useState(false);
   const [reading, setReading] = useState(false);
   const [closing, setClosing] = useState(false);
+  // แถบปุ่มด้านขวา (จอคอม): ซ่อนเอง / ปิดเปิดได้
+  const [dockOff, setDockOff] = useState(false);
+  const [idle, setIdle] = useState(false);
+  const [dockAuto, setDockAuto] = useState(() => { try { return localStorage.getItem('np_dock_auto') !== '0'; } catch { return true; } });
+  const dockShown = !dockOff && !(dockAuto && idle && !tools);
+  useEffect(() => {
+    if (!dockAuto) return;
+    let timer = 0;
+    const arm = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => { if (document.querySelector('.np-ctl:hover')) arm(); else setIdle(true); }, 4000);
+    };
+    const wake = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest('.np-handle')) return;
+      setIdle(false);
+      arm();
+    };
+    const events = ['pointermove', 'pointerdown', 'keydown'];
+    events.forEach((n) => window.addEventListener(n, wake));
+    arm();
+    return () => { clearTimeout(timer); events.forEach((n) => window.removeEventListener(n, wake)); };
+  }, [dockAuto]);
   const { sorted: waiting, listRef: queueRef, grip } = useDragSort(next, onReorder);
 
   const trackKey = JSON.stringify([track.videoId, track.title, track.channelTitle, track.duration]);
@@ -749,7 +771,7 @@ export default function NowPlaying({
 
   return (
     <div
-      className={['np', closing ? 'bye' : '', isPortraitCanvas ? 'has-portrait-canvas' : '', `view-${view}`].filter(Boolean).join(' ')}
+      className={['np', closing ? 'bye' : '', dockShown ? '' : 'dock-off', isPortraitCanvas ? 'has-portrait-canvas' : '', `view-${view}`].filter(Boolean).join(' ')}
       onTouchStart={(e) => {
         const el = e.target as HTMLElement;
         const top = !el.closest('.np-body') || el.closest('.np-body')!.scrollTop <= 0;
@@ -922,6 +944,9 @@ export default function NowPlaying({
       {!standbyLocked && track.duration !== 'LIVE' && (
         <Timeline key={track.videoId || track.title} videoId={track.videoId} fallback={track.duration} onSeek={onSeek} />
       )}
+      <button type="button" className="np-handle" aria-expanded={dockShown} aria-label={dockShown ? 'ซ่อนแถบปุ่ม' : 'แสดงแถบปุ่ม'} onClick={() => { setDockOff(dockShown); setIdle(false); if (dockShown) setTools(false); }}>
+        {dockShown ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
+      </button>
       <div className="np-ctl">
         <button type="button" onClick={() => switchView(view === 'lyrics' ? 'art' : 'lyrics')} aria-label="เนื้อเพลง" aria-pressed={view === 'lyrics'}><MessageSquareQuote /><span className="np-lbl">เนื้อเพลง</span></button>
         {onToggle && <button type="button" onClick={onToggle} aria-label={playing ? 'พัก' : 'เล่น'}>{playing ? <Pause size={38} /> : <Play size={38} />}<span className="np-lbl">{playing ? 'พัก' : 'เล่น'}</span></button>}
@@ -950,6 +975,11 @@ export default function NowPlaying({
         >
           {tools ? <X /> : <SlidersHorizontal />}<span className="np-lbl">{tools ? 'ซ่อน' : 'ปรับเนื้อเพลง'}</span>
         </button>
+        <button type="button" className="np-pin" aria-pressed={dockAuto} onClick={() => {
+          try { localStorage.setItem('np_dock_auto', dockAuto ? '0' : '1'); } catch {}
+          setIdle(false);
+          setDockAuto(!dockAuto);
+        }}>{dockAuto ? <PinOff /> : <Pin />}<span className="np-lbl">{dockAuto ? 'ซ่อนอัตโนมัติ' : 'ค้างไว้'}</span></button>
       </div>
     </div>
   );

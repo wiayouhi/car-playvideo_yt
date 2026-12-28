@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { X } from 'lucide-react';
+import { Eye, EyeOff, X } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
 
 /** true อยู่ `ms` หลัง key เปลี่ยน แล้วเป็น false (key ว่าง = ซ่อน) */
@@ -77,6 +77,7 @@ export function InviteStage({ url, roomId, roomName, pin, onClose }: {
   }, [onClose]);
 
   const [out, setOut] = useState(false);
+  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem('inv_hide_code') === '1'; } catch { return false; } });
   // ขยายออกจากปุ่มที่กด
   const [origin] = useState(() => {
     const r = typeof document === 'undefined' ? null : document.activeElement?.getBoundingClientRect();
@@ -88,7 +89,7 @@ export function InviteStage({ url, roomId, roomName, pin, onClose }: {
   const code = (label: string, value: string) => (
     <div className="inv-code">
       <span>{label}</span>
-      <div aria-label={value}>{Array.from(value).map((c, i) => <b key={i}>{c}</b>)}</div>
+      <div aria-label={hidden ? 'ซ่อนรหัสอยู่' : value}>{Array.from(value).map((c, i) => <b key={`${i}${hidden}`}>{hidden ? '•' : c}</b>)}</div>
     </div>
   );
 
@@ -104,6 +105,11 @@ export function InviteStage({ url, roomId, roomName, pin, onClose }: {
           {code('รหัสห้อง', roomId)}
           {pin && code('รหัสเข้าห้อง', pin)}
           {host && <p>หรือเปิด {host}/join แล้วใส่รหัส</p>}
+          <button type="button" className="inv-eye hud-glass" aria-pressed={hidden} onClick={(e) => {
+            e.stopPropagation();
+            try { localStorage.setItem('inv_hide_code', hidden ? '0' : '1'); } catch {}
+            setHidden(!hidden);
+          }}>{hidden ? <Eye size={18} /> : <EyeOff size={18} />} {hidden ? 'แสดงรหัสห้อง' : 'ซ่อนรหัสห้อง'}</button>
         </div>
       </div>
       {onClose && <button type="button" className="inv-close hud-glass" aria-label="ปิด" onClick={close}><X size={22} /></button>}
