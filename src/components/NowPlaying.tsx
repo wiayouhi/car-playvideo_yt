@@ -6,7 +6,7 @@ import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
 import Timeline from './Timeline';
 import LyricsPicker from './LyricsPicker';
-import { getCanvas, getLyrics, getTranslation } from '@/lib/clientData';
+import { getBestLyrics, getCanvas, getLyrics, getTranslation } from '@/lib/clientData';
 import { createLyricDust } from '@/lib/lyricDust';
 import { sideKey, type SideHints } from '@/lib/singerSides';
 import { AmbientCanvas, CrossfadeMedia, canPlayNativeHls } from './NowPlayingCanvas';
@@ -81,7 +81,7 @@ type Props = {
 type Progress = { time: number; videoId?: string; playing?: boolean };
 type View = 'art' | 'lyrics' | 'queue';
 type LyricsData = {
-  duration?: number; synced: string; plain: string; lines?: LyricLine[]; total?: number; sideHints?: SideHints };
+  duration?: number; synced: string; plain: string; lines?: LyricLine[]; total?: number; sideHints?: SideHints; source?: string };
 
 function readStoredNumber(key: string): number {
   try {
@@ -320,6 +320,7 @@ export default function NowPlaying({
   }, [track.videoId, offsetKey]);
 
   const [picking, setPicking] = useState(false);
+  const [reload, setReload] = useState(0);
   const [lyrState, setLyrState] = useState<{ key: string; skip: number; data: LyricsData } | null>(null);
   const lyr = lyrState && lyrState.key === trackKey && lyrState.skip === skip ? lyrState.data : null;
 
@@ -458,11 +459,19 @@ export default function NowPlaying({
       const saved = localStorage.getItem('lyric-pick:' + trackKey);
       if (saved) { setLyrState({ key: trackKey, skip, data: JSON.parse(saved) }); return; }
     } catch {}
+    const set = (data: LyricsData) => { if (alive) setLyrState({ key: trackKey, skip, data }); };
     getLyrics({ title: track.title, artist: track.channelTitle || '', duration: track.duration || '', skip: String(skip) })
-      .then((data) => { if (alive) setLyrState({ key: trackKey, skip, data }); })
-      .catch(() => { if (alive) setLyrState({ key: trackKey, skip, data: { synced: '', plain: '' } }); });
+      .catch((): LyricsData => ({ synced: '', plain: '' }))
+      .then(async (base: LyricsData) => {
+        const has = Boolean(base.synced || base.plain || base.lines?.length);
+        if (has || skip) set(base); // แสดงของ LRCLIB ก่อน
+        if (skip || !alive) return; // กด "หาเนื้อใหม่" แล้ว ไม่เลือกแทน
+        const best = await getBestLyrics({ videoId: track.videoId, title: track.title, artist: track.channelTitle || '', duration: track.duration || '' }, base)
+          .catch(() => ({ ...base, source: 'LRCLIB' }));
+        if (!has || best.source !== 'LRCLIB') set(best);
+      });
     return () => { alive = false; };
-  }, [trackKey, track.title, track.channelTitle, track.duration, skip, view]);
+  }, [trackKey, track.title, track.channelTitle, track.duration, skip, view, reload]);
 
   // Fetch free looping video Canvas (Better Lyrics / Apple Music) + high-res 1:1 cover artwork.
   useEffect(() => {
@@ -1003,19 +1012,20 @@ export default function NowPlaying({
               <button type="button" onClick={() => setOffset((v) => v - 0.25)}>ช้าลง</button>
               <button type="button" onClick={() => setOffset(0)} aria-label="รีเซ็ตซิงค์"><span key={offset} className="np-offset">{offset > 0 ? '+' : ''}{offset.toFixed(2)} วิ</span></button>
               <button type="button" onClick={() => setOffset((v) => v + 0.25)}>เร็วขึ้น</button>
-              <button type="button" onClick={() => {
-                const nextSkip = skip + 1;
-                try { localStorage.removeItem('lyric-pick:' + trackKey); } catch {}
-                try { localStorage.setItem(versionKey, String(nextSkip)); } catch {}
-                setOffset(0);
-                setSkipOverrides((prev) => ({ ...prev, [versionKey]: nextSkip }));
-              }}><RefreshCw size={15} /> หาเนื้อใหม่{lyr.total ? ` ${skip % lyr.total + 1}/${lyr.total}` : ''}</button>
-              <button type="button" className="lp-open" onClick={() => setPicking(true)}><ListMusic size={15} /> เลือกเนื้อเอง</button>
+              <button type="button" className="lp-open" onClick={() => setPicking(true)}><RefreshCw size={15} /> เปลี่ยนเนื้อเพลง</button>
+              {(lines.length > 0 || lyr.plain) && <p>เนื้อจาก {lyr.source && lyr.source !== 'LRCLIB' ? lyr.source : lyr.total === 0 ? 'lyrics.ovh' : 'LRCLIB'}{lines.length ? (lines.some((l) => l.mainParts.length) ? ', คำต่อคำ' : ', ทีละบรรทัด') : ', ข้อความ'}</p>}
               {picking && <LyricsPicker key={trackKey} track={{ videoId: track.videoId, title: track.title, artist: track.channelTitle || '', duration: track.duration || '' }}
                 onClose={() => setPicking(false)}
                 onPick={(data) => {
                   try { localStorage.setItem('lyric-pick:' + trackKey, JSON.stringify(data)); } catch {}
+                  setOffset(0);
                   setLyrState({ key: trackKey, skip, data });
+                }}
+                onAuto={() => {
+                  try { localStorage.removeItem('lyric-pick:' + trackKey); localStorage.removeItem(versionKey); } catch {}
+                  setSkipOverrides((prev) => ({ ...prev, [versionKey]: 0 }));
+                  setOffset(0);
+                  setReload((n) => n + 1);
                 }} />}
               <button type="button" onClick={() => setReading(!reading)}><BookOpen size={15} /> {reading ? 'ซิงค์ตามเพลง' : 'อ่านเอง'}</button>
             </div>

@@ -1,10 +1,10 @@
 // ค้นเนื้อเพลงจากหลายแหล่งที่ไม่ต้องใช้ API key เรียกเฉพาะตอนผู้ใช้กด
-import { parseLyricsFile, type LyricLine } from '@/lib/lyrics';
-import { parseTitle } from '@/lib/trackMatch';
+import { parseLyrics, parseLyricsFile, type LyricLine } from '@/lib/lyrics';
+import { parseTitle, rankLyricsMatches } from '@/lib/trackMatch';
 
-export type PickedLyrics = { synced: string; plain: string; lines?: LyricLine[]; duration?: number };
+export type PickedLyrics = { synced: string; plain: string; lines?: LyricLine[]; duration?: number; source?: string };
 export type Kind = 'word' | 'line' | 'plain';
-export type Found = { id: string; source: string; title: string; artist: string; duration?: number; kind: Kind; load: () => Promise<PickedLyrics> };
+export type Found = { id: string; source: string; title: string; artist: string; duration?: number; kind: Kind; duet?: boolean; back?: boolean; preview?: string; load: () => Promise<PickedLyrics> };
 export type Track = { videoId?: string; title: string; artist: string; duration: string };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -17,9 +17,22 @@ async function json(url: string): Promise<any> {
 
 const seconds = (t: string) => t.replace('s', '').split(':').reduce((a, p) => a * 60 + Number(p), 0);
 
+// ป้ายคนร้อง: คนแรกชิดซ้าย คนที่สองชิดขวา (v1000 = ร้องพร้อมกัน ให้ชิดซ้าย)
+function tagger(ids: (string | null | undefined)[]) {
+  const people = [...new Set(ids.filter((id): id is string => !!id && id !== 'v1000'))];
+  return (id?: string | null) => people.length < 2 ? '' : people.indexOf(id || '') % 2 === 1 ? 'v2: ' : 'v1: ';
+}
+function tag<T extends { text: string; words: { text: string }[] }>(line: T, label: string) {
+  line.text = label + line.text;
+  if (line.words[0]) line.words[0].text = label + line.words[0].text;
+  return line;
+}
+
 function ttml(xml: string): PickedLyrics {
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
-  const lines = Array.from(doc.getElementsByTagName('p')).map((p) => {
+  const rows = Array.from(doc.getElementsByTagName('p'));
+  const singer = tagger(rows.map((p) => p.getAttribute('ttm:agent')));
+  const lines = rows.map((p) => {
     const words: { text: string; start_ms: number; end_ms: number }[] = [];
     const walk = (node: Node) => node.childNodes.forEach((child) => {
       if (child.nodeType === 3) {
@@ -35,10 +48,10 @@ function ttml(xml: string): PickedLyrics {
     walk(p);
     const text = words.length ? words.map((w) => w.text).join('') : p.textContent?.trim() || '';
     const at = p.getAttribute('begin');
-    return { text, words, start_ms: at ? seconds(at) * 1000 : undefined, end_ms: seconds(p.getAttribute('end') || '0') * 1000 };
+    return tag({ text, words, start_ms: at ? seconds(at) * 1000 : undefined, end_ms: seconds(p.getAttribute('end') || '0') * 1000 }, singer(p.getAttribute('ttm:agent')));
   });
   const timed = parseLyricsFile({ lines });
-  return { synced: '', plain: timed.length ? '' : lines.map((l) => l.text).join('\n'), lines: timed };
+  return { synced: '', plain: timed.length ? '' : lines.map((l) => l.text.replace(/^v[12]: /, '')).join('\n'), lines: timed };
 }
 
 const convert = (text: string, format?: string): PickedLyrics =>
@@ -46,9 +59,16 @@ const convert = (text: string, format?: string): PickedLyrics =>
     : /\[\d+:\d+/.test(text) ? { synced: text, plain: '' } : { synced: '', plain: text };
 const kindOf = (d: PickedLyrics): Kind =>
   d.lines?.some((l) => l.mainParts.length) || /<\d+:\d+/.test(d.synced) ? 'word' : d.lines?.length || d.synced ? 'line' : 'plain';
-const ready = (data: PickedLyrics) => ({ kind: kindOf(data), load: async () => data });
+const ready = (data: PickedLyrics) => {
+  const lines = data.lines?.length ? data.lines : parseLyrics(data.synced);
+  return {
+    kind: kindOf(data), duet: lines.some((l) => l.side === 'right'), back: lines.some((l) => l.backParts.length > 0),
+    preview: lines.find((l) => l.main.trim())?.main || data.plain.trim().split('\n')[0],
+    load: async () => data,
+  };
+};
 
-export function searchSources(track: Track) {
+function sourcesFor(track: Track) {
   const length = /^\d+(:\d{1,2}){1,2}$/.test(track.duration) ? seconds(track.duration) : 0;
   const { song, artist } = parseTitle(track.title, track.artist, length).guesses[0];
   const params = (names: [string, string, string]) =>
@@ -60,11 +80,14 @@ export function searchSources(track: Track) {
       const list = (await json('https://unison.boidu.dev/lyrics/search?q=' + q))?.data || [];
       return list.slice(0, 8).map((r: any) => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
         id: 'u' + r.id, title: r.song, artist: r.artist, duration: r.duration,
-        kind: /rich|word|syllable/i.test(r.syncType) ? 'word' : r.format === 'plain' || /plain|none/i.test(r.syncType) ? 'plain' : 'line',
-        load: async () => {
-          const d = r.lyrics ? r : (await json('https://unison.boidu.dev/lyrics/' + r.id))?.data;
-          return convert(d.lyrics, d.format);
-        },
+        // ถ้าผลค้นมีเนื้อมาด้วยก็บอกความสามารถได้เลย ถ้าไม่มี ค่อยโหลดตอนกด
+        ...(r.lyrics ? ready(convert(r.lyrics, r.format)) : {
+          kind: (/rich|word|syllable/i.test(r.syncType) ? 'word' : r.format === 'plain' || /plain|none/i.test(r.syncType) ? 'plain' : 'line') as Kind,
+          load: async () => {
+            const d = (await json('https://unison.boidu.dev/lyrics/' + r.id))?.data;
+            return convert(d.lyrics, d.format);
+          },
+        }),
       }));
     },
     BetterLyrics: async () => {
@@ -74,9 +97,10 @@ export function searchSources(track: Track) {
     LyricsPlus: async () => {
       const d = await json('https://lyricsplus.binimum.org/v2/lyrics/get?' + params(['title', 'artist', 'duration']));
       if (!d?.lyrics?.length) return [];
+      const singer = tagger(d.lyrics.map((l: any) => l.element?.singer)); // eslint-disable-line @typescript-eslint/no-explicit-any
       const lines = parseLyricsFile({ lines: d.lyrics.map((l: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
         const words = (d.type === 'Word' ? l.syllabus || [] : []).map((w: any) => ({ text: w.text, start_ms: w.time, end_ms: w.time + w.duration })); // eslint-disable-line @typescript-eslint/no-explicit-any
-        return { text: words.length ? words.map((w: { text: string }) => w.text).join('') : l.text, start_ms: l.time, end_ms: l.time + l.duration, words };
+        return tag({ text: words.length ? words.map((w: { text: string }) => w.text).join('') : l.text, start_ms: l.time, end_ms: l.time + l.duration, words }, singer(l.element?.singer));
       }) });
       return [{ id: 'p', title: song, artist, ...ready({ synced: '', plain: '', lines }) }];
     },
@@ -96,7 +120,39 @@ export function searchSources(track: Track) {
       }));
     },
   };
-  return Object.entries(sources).map(([source, run]) => ({
-    source, result: run().then((list) => list.map((item): Found => ({ ...item, source }))),
-  }));
+  return sources;
+}
+
+export const searchSources = (track: Track) => Object.entries(sourcesFor(track)).map(([source, run]) => ({
+  source,
+  result: run().then((list) => list.map((item): Found => ({ ...item, source, load: async () => ({ ...(await item.load()), source }) }))),
+}));
+
+const SCORE = { plain: 1, line: 2, word: 3 };
+const level = (d: PickedLyrics) => d.synced || d.lines?.length || d.plain ? SCORE[kindOf(d)] : 0;
+
+// เลือกอัตโนมัติ: ถามทีละแหล่ง เจอแบบคำต่อคำแล้วหยุดทันที
+export async function findBest<T extends PickedLyrics>(track: Track, base: T): Promise<T & { source: string }> {
+  let out: T & { source: string } = { ...base, source: 'LRCLIB' };
+  const length = /^\d+(:\d{1,2}){1,2}$/.test(track.duration) ? seconds(track.duration) : 0;
+  const parsed = parseTitle(track.title, track.artist, length);
+  if (level(out) === 3 || parsed.isCompilation || !parsed.guesses[0]?.artist) return out;
+  const reference = base.duration || length;
+  const sources = sourcesFor(track);
+  for (const name of ['Unison', 'LyricsPlus', 'BetterLyrics', 'SimpMusic']) {
+    try {
+      const list = await sources[name]();
+      // รับเฉพาะเพลงเดียวกัน และความยาวใกล้กัน กันได้เนื้อผิดเพลงหรือผิดเวอร์ชัน
+      const fit = rankLyricsMatches(parsed, list.map((item) => ({ title: item.title, artist: item.artist, duration: item.duration, item })), length)
+        .filter(({ match }) => match.artist !== 'different')
+        .map((found) => found.item.item)
+        .filter((item) => !item.duration || !reference || Math.abs(item.duration - reference) <= 5)
+        .sort((a, b) => SCORE[b.kind] - SCORE[a.kind] || Number(!!b.duet) - Number(!!a.duet))[0];
+      if (!fit || SCORE[fit.kind] <= level(out)) continue;
+      const data = await fit.load();
+      if (level(data) > level(out)) out = { ...base, ...data, lines: data.lines || [], duration: fit.duration || base.duration, source: name };
+      if (level(out) === 3) break;
+    } catch { /* แหล่งนี้ใช้ไม่ได้ ลองแหล่งถัดไป */ }
+  }
+  return out;
 }

@@ -1,5 +1,6 @@
 // โหลดข้อมูลเพลงฝั่งผู้ใช้: จำไว้ในเครื่อง และเรียกเซิร์ฟเวอร์เฉพาะตอนจำเป็น
 import { lookupLyrics, translate, type LyricsQuery } from './lyricsLookup';
+import { findBest, type PickedLyrics, type Track } from './lyricsSources';
 
 const memory = new Map<string, Promise<unknown>>();
 const PREFIX = 'data1:';
@@ -42,6 +43,10 @@ export const getLyrics = (query: LyricsQuery) => {
   return cached<LyricsResult>('ly3:' + params, DAY, () => lookupLyrics(query).catch(() => server<LyricsResult>('/api/lyrics?' + params)),
     (d) => Boolean(d.synced || d.plain || d.lines?.length));
 };
+
+export const getBestLyrics = <T extends PickedLyrics>(track: Track, base: T) =>
+  cached<T & { source: string }>('best2:' + JSON.stringify(track), DAY, () => findBest(track, base),
+    (d) => Boolean(d.synced || d.plain || d.lines?.length));
 
 export const getTranslation = (texts: string[]) => {
   let hash = 0;
