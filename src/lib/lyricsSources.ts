@@ -28,30 +28,47 @@ function tag<T extends { text: string; words: { text: string }[] }>(line: T, lab
   return line;
 }
 
+type Word = { text: string; start_ms: number; end_ms: number };
+// เสียงประสานมักร้องซ้อนเวลากับเนื้อหลัก จึงแยกใส่ backGroups เอง ไม่ปนกับคำหลัก
+function withBack(line: { text: string; words: Word[]; start_ms?: number; end_ms: number }, bg: Word[]): LyricLine[] {
+  const [main] = parseLyricsFile({ lines: [line] });
+  if (!main) return [];
+  const parts = bg.map((w) => ({ text: w.text.replace(/[()（）]/g, ''), start: w.start_ms / 1000, end: w.end_ms / 1000 }));
+  const text = parts.map((part) => part.text).join('').trim();
+  if (!text) return [main];
+  const group = { text, parts, start: parts[0].start, end: Math.max(...parts.map((part) => part.end)) };
+  return [{ ...main, back: [main.back, text].filter(Boolean).join(' '), backParts: [...main.backParts, ...parts],
+    backGroups: [...main.backGroups, group], end: Math.max(main.end, group.end) }];
+}
+
 function ttml(xml: string): PickedLyrics {
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
   const rows = Array.from(doc.getElementsByTagName('p'));
   const singer = tagger(rows.map((p) => p.getAttribute('ttm:agent')));
   const lines = rows.map((p) => {
-    const words: { text: string; start_ms: number; end_ms: number }[] = [];
-    const walk = (node: Node) => node.childNodes.forEach((child) => {
+    const words: Word[] = [];
+    const bg: Word[] = [];
+    const walk = (node: Node, into: Word[]) => node.childNodes.forEach((child) => {
       if (child.nodeType === 3) {
-        if (words.length && /^\s+$/.test(child.textContent || '')) words[words.length - 1].text += ' ';
+        if (into.length && /^\s+$/.test(child.textContent || '')) into[into.length - 1].text += ' ';
         return;
       }
       const el = child as Element;
-      if (/x-(translation|roman)/.test(el.getAttribute('ttm:role') || '')) return;
+      const role = el.getAttribute('ttm:role') || '';
+      if (/x-(translation|roman)/.test(role)) return;
+      const list = role === 'x-bg' ? bg : into;
       const begin = el.getAttribute('begin');
-      if (begin && !el.children.length) words.push({ text: el.textContent || '', start_ms: seconds(begin) * 1000, end_ms: seconds(el.getAttribute('end') || begin) * 1000 });
-      else walk(el);
+      if (begin && !el.children.length) list.push({ text: el.textContent || '', start_ms: seconds(begin) * 1000, end_ms: seconds(el.getAttribute('end') || begin) * 1000 });
+      else walk(el, list);
     });
-    walk(p);
-    const text = words.length ? words.map((w) => w.text).join('') : p.textContent?.trim() || '';
+    walk(p, words);
+    const text = words.length ? words.map((w) => w.text).join('') : bg.length ? '' : p.textContent?.trim() || '';
     const at = p.getAttribute('begin');
-    return tag({ text, words, start_ms: at ? seconds(at) * 1000 : undefined, end_ms: seconds(p.getAttribute('end') || '0') * 1000 }, singer(p.getAttribute('ttm:agent')));
+    const line = tag({ text, words, start_ms: at ? seconds(at) * 1000 : undefined, end_ms: seconds(p.getAttribute('end') || '0') * 1000 }, singer(p.getAttribute('ttm:agent')));
+    return { line, bg };
   });
-  const timed = parseLyricsFile({ lines });
-  return { synced: '', plain: timed.length ? '' : lines.map((l) => l.text.replace(/^v[12]: /, '')).join('\n'), lines: timed };
+  const timed = lines.flatMap(({ line, bg }) => withBack(line, bg)).sort((a, b) => a.at - b.at);
+  return { synced: '', plain: timed.length ? '' : lines.map(({ line }) => line.text.replace(/^v[12]: /, '')).join('\n'), lines: timed };
 }
 
 const convert = (text: string, format?: string): PickedLyrics =>
@@ -97,10 +114,14 @@ function sourcesFor(track: Track) {
       const d = await json('https://lyricsplus.binimum.org/v2/lyrics/get?' + params(['title', 'artist', 'duration']));
       if (!d?.lyrics?.length) return [];
       const singer = tagger(d.lyrics.map((l: any) => l.element?.singer)); // eslint-disable-line @typescript-eslint/no-explicit-any
-      const lines = parseLyricsFile({ lines: d.lyrics.map((l: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
-        const words = (d.type === 'Word' ? l.syllabus || [] : []).map((w: any) => ({ text: w.text, start_ms: w.time, end_ms: w.time + w.duration })); // eslint-disable-line @typescript-eslint/no-explicit-any
-        return tag({ text: words.length ? words.map((w: { text: string }) => w.text).join('') : l.text, start_ms: l.time, end_ms: l.time + l.duration, words }, singer(l.element?.singer));
-      }) });
+      const lines = d.lyrics.flatMap((l: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+        const all = d.type === 'Word' ? l.syllabus || [] : [];
+        const pickWords = (back: boolean): Word[] => all.filter((w: any) => Boolean(w.isBackground) === back) // eslint-disable-line @typescript-eslint/no-explicit-any
+          .map((w: any) => ({ text: w.text, start_ms: w.time, end_ms: w.time + w.duration })); // eslint-disable-line @typescript-eslint/no-explicit-any
+        const words = pickWords(false), bg = pickWords(true);
+        const text = words.length ? words.map((w) => w.text).join('') : bg.length ? '' : l.text;
+        return withBack(tag({ text, words, start_ms: l.time, end_ms: l.time + l.duration }, singer(l.element?.singer)), bg);
+      });
       return [{ id: 'p', title: song, artist, ...ready({ synced: '', plain: '', lines }) }];
     },
     SimpMusic: async () => {
