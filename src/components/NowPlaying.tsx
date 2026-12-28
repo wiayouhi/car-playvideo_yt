@@ -970,12 +970,14 @@ export default function NowPlaying({
           className={'np-tune' + (view === 'lyrics' && lyr ? '' : ' off')}
           onClick={() => setTools(!tools)}
           aria-expanded={tools}
+          title="ปรับเนื้อเพลง"
+          aria-label="ปรับเนื้อเพลง"
           aria-hidden={view !== 'lyrics' || !lyr}
           tabIndex={view === 'lyrics' && lyr ? 0 : -1}
         >
           {tools ? <X /> : <SlidersHorizontal />}<span className="np-lbl">{tools ? 'ซ่อน' : 'ปรับเนื้อเพลง'}</span>
         </button>
-        <button type="button" className="np-pin" aria-pressed={dockAuto} onClick={() => {
+        <button type="button" className="np-pin" title="ซ่อนอัตโนมัติ" aria-label="ซ่อนอัตโนมัติ" aria-pressed={dockAuto} onClick={() => {
           try { localStorage.setItem('np_dock_auto', dockAuto ? '0' : '1'); } catch {}
           setIdle(false);
           setDockAuto(!dockAuto);

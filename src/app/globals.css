@@ -3000,3 +3000,20 @@ html.np-vt .np.np > :is(.np-top, .np-side-frame, h2, small, .np-time) { animatio
   .ytm-shell .ytm-sidebar { left: 0 !important; width: calc(var(--sidebar-w) - 4px) !important; border-radius: 0 28px 28px 0; background: color-mix(in srgb, var(--accent2, #5b6cff) 34%, #090a10) !important; border: 1px solid color-mix(in srgb, var(--accent2, #5b6cff) 70%, #090a10) !important; border-left: 0 !important; transition: background .4s, border-color .4s; }
   .ytm-shell .ytm-sidebar .ytm-nav-item.active { background: color-mix(in srgb, var(--accent2, #5b6cff) 72%, #fff) !important; border-color: transparent !important; color: #0b0c12 !important; }
 }
+
+/* ===== ปุ่มหน้าเพลง: วงกลม ไอคอนอย่างเดียว เรียบไม่รกตา ===== */
+.np.np.np .np-ctl button { flex: none; width: 52px; max-width: none; height: 52px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 0; box-shadow: none; background: #ffffff17; }
+.np.np.np .np-ctl button .np-lbl { display: none; }
+.np.np.np .np-ctl button svg { width: 22px; height: 22px; }
+.np.np.np .np-ctl button[aria-pressed="true"]:not(.np-pin), .np.np.np .np-ctl .np-tune[aria-expanded="true"] { background: #fff; color: #111; }
+@media (min-width: 900px) {
+  .np.np.np[class*="view-"] > .np-ctl { width: 72px !important; align-items: center; gap: 12px; padding: 10px; }
+  .np.np.np .np-ctl .np-pin { width: 38px; height: 38px; background: transparent; opacity: .6; }
+  .np.np.np .np-ctl .np-pin:hover { opacity: 1; background: #ffffff17; }
+  .np.np.np .np-ctl .np-pin svg { width: 18px; height: 18px; }
+  .np.np.np .np-ctl .np-tune.off { height: 0; margin: -12px 0 0; }
+  .np.np > .np-handle { right: 88px; width: 22px; height: 44px; border: 0; background: #ffffff14; }
+  .np.np.dock-off > .np-handle { right: 6px; }
+  .np.np:not(.view-art):not(.dock-off) > .np-body { margin-right: 96px; }
+  .np.np.np[class*="view-"] > .np-sync { right: 124px; }
+}
