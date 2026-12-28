@@ -157,5 +157,5 @@ export async function lookupLyrics(query: LyricsQuery) {
       plain = fallback.lyrics;
     }
   }
-  return ({ synced: hit?.syncedLyrics || '', plain, lines, total: ranked.length });
+  return ({ synced: hit?.syncedLyrics || '', plain, lines, total: ranked.length, duration: hit?.duration });
 }

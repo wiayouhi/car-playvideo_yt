@@ -3,6 +3,7 @@ import { Server as NetServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { NextApiRequest, NextApiResponse } from 'next';
 import connectDB from '@/lib/mongodb';
+import LyricOffset from '@/models/LyricOffset';
 import { MOD_PERMS, type ModPerm, type ModPerms } from '@/lib/modPerms';
 import Room, { type IQueueItem, type ISongRequest } from '@/models/Room';
 import { findAutoplayCandidate } from '@/lib/ytsearch';
@@ -1218,6 +1219,31 @@ export default async function SocketHandler(
         io.to(id).emit('trip-state', t);
       } catch (err) {
         console.error('code-hide-set error:', err);
+      }
+    });
+    // ค่าซิงก์เนื้อเพลงต่อคลิป: ทุกคนอ่านได้ บันทึกได้เฉพาะแอดมินหรือ Mod
+    socket.on('lyric-offset-get', async (videoId: unknown, reply: unknown) => {
+      if (typeof reply !== 'function') return;
+      try {
+        await connectDB();
+        const row = await LyricOffset.findOne({ videoId: String(videoId) });
+        reply(row ? row.offset : null);
+      } catch (err) {
+        console.error('lyric-offset-get error:', err);
+        reply(null);
+      }
+    });
+    socket.on('lyric-offset-set', async ({ roomId, hostSecret, videoId, offset } = {}) => {
+      try {
+        const id = String(roomId).trim().toUpperCase();
+        if (!/^[\w-]{11}$/.test(String(videoId)) || !Number.isFinite(offset) || Math.abs(offset) > 600) return;
+        await connectDB();
+        const room = await Room.findOne({ roomId: id });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        await LyricOffset.updateOne({ videoId }, { offset }, { upsert: true });
+        io.to(id).emit('lyric-offset', { videoId, offset });
+      } catch (err) {
+        console.error('lyric-offset-set error:', err);
       }
     });
     socket.on('trip-gps', async ({ roomId, hostSecret, from, pos, speed } = {}) => {

@@ -1234,6 +1234,7 @@ export default function QueueRoomPage() {
       {activeTab === 'now' && currentTrack && (
         <NowPlaying
           onArtist={openArtist}
+          onSaveOffset={canControl ? (videoId, offset) => getSocket().emit('lyric-offset-set', { roomId, hostSecret, videoId, offset }) : undefined}
           track={currentTrack}
           next={room?.queue.slice(room.currentIndex + 1) || []}
           playing={Boolean(room?.isPlaying)}

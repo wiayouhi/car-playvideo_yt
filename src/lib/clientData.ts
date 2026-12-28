@@ -39,7 +39,7 @@ export type LyricsResult = Awaited<ReturnType<typeof lookupLyrics>>;
 
 export const getLyrics = (query: LyricsQuery) => {
   const params = new URLSearchParams({ title: query.title, artist: query.artist || '', duration: query.duration || '', skip: query.skip || '0' }).toString();
-  return cached<LyricsResult>('ly:' + params, DAY, () => lookupLyrics(query).catch(() => server<LyricsResult>('/api/lyrics?' + params)),
+  return cached<LyricsResult>('ly2:' + params, DAY, () => lookupLyrics(query).catch(() => server<LyricsResult>('/api/lyrics?' + params)),
     (d) => Boolean(d.synced || d.plain || d.lines?.length));
 };
 

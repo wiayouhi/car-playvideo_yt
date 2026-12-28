@@ -26,6 +26,7 @@ import {
   type LyricPart,
 } from '@/lib/lyrics';
 import { emptyLyricClock, readLyricClock, sampleLyricClock } from '@/lib/lyricClock';
+import { fitsSongVersion, getNonMusic, removedBefore, type Segment } from '@/lib/autoSync';
 
 type Track = {
   id?: string;
@@ -46,6 +47,7 @@ type Props = {
   next: Track[];
   playing: boolean;
   onClose: () => void;
+  onSaveOffset?: (videoId: string, offset: number) => void;
   onArtist?: (name: string) => void;
   onToggle?: () => void;
   onSeek?: (time: number) => void;
@@ -74,7 +76,8 @@ type Props = {
 
 type Progress = { time: number; videoId?: string; playing?: boolean };
 type View = 'art' | 'lyrics' | 'queue';
-type LyricsData = { synced: string; plain: string; lines?: LyricLine[]; total?: number };
+type LyricsData = {
+  duration?: number; synced: string; plain: string; lines?: LyricLine[]; total?: number };
 
 function readStoredNumber(key: string): number {
   try {
@@ -111,7 +114,9 @@ function Words({ parts, text, songTitle }: { parts: LyricPart[]; text: string; s
       {parts.map((part, i) => {
         const [, before, word, after] = part.text.match(/^(\s*)([\s\S]*?)(\s*)$/)!;
         const isTitle = Boolean(titleFlags[i]);
-        const isLong = part.end - part.start >= 1;
+        // ลากเสียง = คำเดี่ยวสั้น ๆ ที่ค้างนาน ไฟล์ที่ซิงก์เป็นท่อน/ประโยคจะไม่ติดเอฟเฟกต์
+        const bare = word.replace(/\p{M}/gu, '');
+        const isLong = part.end - part.start >= 1.2 && bare.length <= 10 && !/\s/.test(bare);
         const isEcho = echoFlags[i];
         const wordEl = word ? (
           <span
@@ -198,7 +203,7 @@ export default function NowPlaying({
   next,
   playing,
   onClose,
-  onArtist,
+  onSaveOffset, onArtist,
   onToggle,
   onSeek,
   onSkip,
@@ -253,13 +258,31 @@ export default function NowPlaying({
 
   const trackKey = JSON.stringify([track.videoId, track.title, track.channelTitle, track.duration]);
   const versionKey = 'lyric-version2:' + (track.videoId || track.title);
-  const offsetKey = 'lyric-offset:' + (track.videoId || track.title);
+  const offsetKey = 'lyric-offset2:' + (track.videoId || track.title);
 
   // Scoped per-track state so changing tracks never remounts or bounces the sheet.
   const [skipOverrides, setSkipOverrides] = useState<Record<string, number>>({});
   const [offsetOverrides, setOffsetOverrides] = useState<Record<string, number>>({});
   const skip = skipOverrides[versionKey] ?? readStoredNumber(versionKey);
-  const offset = offsetOverrides[offsetKey] ?? readStoredNumber(offsetKey);
+  const [shared, setShared] = useState<{ key: string; value: number } | null>(null);
+  const offset = offsetOverrides[offsetKey] ?? (shared?.key === offsetKey ? shared.value : readStoredNumber(offsetKey));
+  const [nonMusic, setNonMusic] = useState<{ id?: string; list: Segment[] }>({ list: [] });
+  const segmentsRef = useRef<Segment[]>([]);
+  useEffect(() => {
+    const id = track.videoId;
+    if (!id) return;
+    let alive = true;
+    getNonMusic(id).then((list) => { if (alive) setNonMusic({ id, list }); });
+    const socket = getSocket();
+    const apply = (value: number) => {
+      setShared({ key: offsetKey, value });
+      setOffsetOverrides((prev) => { const rest = { ...prev }; delete rest[offsetKey]; return rest; });
+    };
+    socket.emit('lyric-offset-get', id, (value: number | null) => { if (alive && value !== null) apply(value); });
+    const onShared = (p: { videoId: string; offset: number }) => { if (p.videoId === id) apply(p.offset); };
+    socket.on('lyric-offset', onShared);
+    return () => { alive = false; socket.off('lyric-offset', onShared); };
+  }, [track.videoId, offsetKey]);
 
   const [lyrState, setLyrState] = useState<{ key: string; skip: number; data: LyricsData } | null>(null);
   const lyr = lyrState && lyrState.key === trackKey && lyrState.skip === skip ? lyrState.data : null;
@@ -323,13 +346,12 @@ export default function NowPlaying({
   }, []);
 
   const setOffset = useCallback((updater: number | ((prev: number) => number)) => {
-    setOffsetOverrides((prev) => {
-      const base = prev[offsetKey] ?? readStoredNumber(offsetKey);
-      const nextVal = typeof updater === 'function' ? updater(base) : updater;
-      try { localStorage.setItem(offsetKey, String(nextVal)); } catch {}
-      return { ...prev, [offsetKey]: nextVal };
-    });
-  }, [offsetKey]);
+    const nextVal = typeof updater === 'function' ? updater(offsetRef.current) : updater;
+    offsetRef.current = nextVal;
+    try { localStorage.setItem(offsetKey, String(nextVal)); } catch {}
+    setOffsetOverrides((prev) => ({ ...prev, [offsetKey]: nextVal }));
+    if (track.videoId) onSaveOffset?.(track.videoId, nextVal);
+  }, [offsetKey, track.videoId, onSaveOffset]);
 
   // สลับ ปก / เนื้อเพลง / คิว บนจอคอมแบบต่อเนื่อง (ปกเลื่อนไปหาตำแหน่งใหม่ เนื้อเพลงเลื่อนเข้าออก)
   const switchView = (to: View) => {
@@ -489,6 +511,8 @@ export default function NowPlaying({
   );
 
   const lines = useMemo(() => withGaps(lyr?.lines?.length ? lyr.lines : parseLyrics(lyr?.synced || '')), [lyr]);
+  const autoSync = nonMusic.id === track.videoId && fitsSongVersion(nonMusic.list, track.duration || '', lyr?.duration);
+  useEffect(() => { segmentsRef.current = autoSync ? nonMusic.list : []; }, [autoSync, nonMusic]);
 
   useEffect(() => {
     const texts = [...new Set([...lines.map((l) => l.main), ...(lyr?.plain || '').split('\n')].map((t) => t.trim()).filter(Boolean))];
@@ -519,7 +543,8 @@ export default function NowPlaying({
     let shown = -Infinity;
 
     const tick = () => {
-      const raw = readLyricClock(clock.current, performance.now()) + offsetRef.current;
+      const now = readLyricClock(clock.current, performance.now());
+      const raw = now - removedBefore(segmentsRef.current, now) + offsetRef.current;
       // Ignore tiny backward jitter (< 0.4s) so lines don't bounce backward.
       const time = raw < shown && shown - raw < 0.4 ? shown : raw;
       shown = time;
@@ -561,14 +586,13 @@ export default function NowPlaying({
         const fill = wordProgress(time, start, end);
         word.style.setProperty('--fill', fill.toFixed(1));
         word.classList.toggle('is-sung', fill > 0);
-        // ออร่าสะท้อนแสงตอนลากเสียง (>= 1 วิ) และชื่อเพลง ค่อย ๆ แรงขึ้นตามที่ลาก
-        const held = word.dataset.long === 'true' && fill > 6 && fill < 100;
-        const glow = held || (word.dataset.title === 'true' && fill > 0 && !word.closest('.np-back'));
-        word.classList.toggle('is-glow', glow);
-        if (glow) word.style.setProperty('--glow', (held ? 0.45 + Math.min(1, (time - start) / 1.4) * 0.55 : 0.4).toFixed(2));
+        // ลากเสียง: ไม่มีออร่า ใช้เงาสะท้อนกับควันเล็ก ๆ ตรงปลายที่กำลังร้อง
+        const held = word.dataset.long === 'true' && fill > 3 && fill < 100;
+        word.classList.toggle('is-held', held);
         word.classList.toggle('is-echoing', word.dataset.echo === 'true' && fill > 0 && time < end + 0.9);
         const fxHost = word.parentElement?.classList.contains('np-word-fx') ? word.parentElement : null;
-        fxHost?.classList.toggle('is-glow', glow);
+        fxHost?.classList.toggle('is-held', held);
+        if (held) fxHost?.style.setProperty('--fill', fill.toFixed(1));
       };
       words.forEach(play);
       // ตัวเล็ก: ขึ้นเมื่อถึงช่วงของตัวเอง เล่นตามทีละคำ แล้วหายเมื่อร้องจบ
@@ -899,16 +923,16 @@ export default function NowPlaying({
                 focus={focus}
                 active={activeIndexes.includes(i)}
                 synced={hasSyncClock}
-                translation={tr[line.main]}
+                translation={line.tr || tr[line.main]}
                 songTitle={songName}
-                onPick={tools && hasSyncClock ? () => setOffset(line.at - readLyricClock(clock.current, performance.now())) : undefined}
+                onPick={tools && hasSyncClock ? () => { const t = readLyricClock(clock.current, performance.now()); setOffset(line.at - (t - removedBefore(segmentsRef.current, t))); } : undefined}
               />
             ))}
           </div>
         ) : (
           <div className="np-plain-lyrics">
             {plainText
-              ? plainText.split('\n').map((t, i) => <div key={i}>{t || '\u00a0'}{tr[t.trim()] && <span className="np-tr">{tr[t.trim()]}</span>}</div>)
+              ? plainText.split('\n').map((row, i) => { const [t, ...own] = row.split('^'); const sub = own.join(' ').trim() || tr[row.trim()] || tr[t.trim()]; return <div key={i}>{t || '\u00a0'}{sub && <span className="np-tr">{sub}</span>}</div>; })
               : 'ไม่พบเนื้อเพลงนี้'}
           </div>
         )}
@@ -918,7 +942,7 @@ export default function NowPlaying({
         <div className="np-sync">
           <div className={'np-tools ' + (tools ? 'open' : '')}>
             <div>
-              {!reading && lines.length > 0 && <p>แตะบรรทัดที่กำลังร้อง เพื่อซิงค์ให้ตรง</p>}
+              {!reading && lines.length > 0 && <p>แตะบรรทัดที่กำลังร้อง เพื่อซิงค์ให้ตรง{autoSync ? ' · ข้ามอินโทรให้อัตโนมัติแล้ว' : ''}</p>}
               <button type="button" onClick={() => setOffset((v) => v - 0.25)}>ช้าลง</button>
               <button type="button" onClick={() => setOffset(0)} aria-label="รีเซ็ตซิงค์"><span key={offset} className="np-offset">{offset > 0 ? '+' : ''}{offset.toFixed(2)} วิ</span></button>
               <button type="button" onClick={() => setOffset((v) => v + 0.25)}>เร็วขึ้น</button>

@@ -10,6 +10,7 @@ export type LyricLine = {
   backParts: LyricPart[];
   backGroups: LyricBack[];
   side: '' | 'right';
+  tr?: string; // คำแปลที่มากับไฟล์เนื้อ (หลัง ^)
 };
 
 const timestamp = (minutes: string, seconds: string) => Number(minutes) * 60 + Number(seconds);
@@ -42,6 +43,8 @@ function separateVoices(fragments: Fragment[]) {
   const main: LyricPart[] = [];
   const groups: LyricPart[][] = [];
   let depth = 0;
+  let cut = false; // หลังเครื่องหมาย ^ คือคำแปลที่ไฟล์เนื้อแปะมา เก็บแยกจากเนื้อร้อง
+  let tr = '';
   for (const fragment of fragments) {
     let buffer = '';
     const flush = () => {
@@ -51,18 +54,25 @@ function separateVoices(fragments: Fragment[]) {
     for (const char of fragment.text) {
       if (char === '(' || char === '（') {
         flush();
+        if (cut) tr += ' ';
+        cut = false;
         if (!depth) groups.push([]);
         depth++;
       } else if ((char === ')' || char === '）') && depth) {
         flush();
+        cut = false;
         depth--;
+      } else if (char === '^') {
+        cut = true;
+      } else if (cut) {
+        tr += char;
       } else {
         buffer += char;
       }
     }
     flush();
   }
-  return { main, groups };
+  return { main, groups, tr: tr.replace(/\s+/g, ' ').trim() };
 }
 
 function makeLine(at: number, end: number, plain: string, timed: Fragment[] | null, side: LyricLine['side']): LyricLine {
@@ -76,6 +86,7 @@ function makeLine(at: number, end: number, plain: string, timed: Fragment[] | nu
   });
   return {
     at, end, side,
+    tr: voices.tr || undefined,
     main: voices.main.map((p) => p.text).join('').trim(),
     back: backGroups.map((g) => g.text).join(' '),
     mainParts: timed ? voices.main : [],
@@ -103,8 +114,8 @@ export function parseLyrics(synced: string): LyricLine[] {
   entries.sort((a, b) => a.at - b.at);
 
   let voice: LyricLine['side'] = ''; // คนร้องคนเดิมจนกว่าจะมีป้ายใหม่
-  return entries.map(({ at, raw }, i) => {
-    const next = entries.slice(i + 1).find((entry) => entry.at > at);
+  return entries.filter(({ raw }) => !/^\s*\^+\s*$/.test(raw)).map(({ at, raw }, i, list) => {
+    const next = list.slice(i + 1).find((entry) => entry.at > at);
     const lastMark = [...raw.matchAll(/<(\d+):(\d+(?:\.\d+)?)>/g)].at(-1);
     const lastTime = lastMark ? Math.max(0, timestamp(lastMark[1], lastMark[2]) - offset) : at;
     const end = next?.at ?? Math.max(at + 6, lastTime + 2);
@@ -129,7 +140,7 @@ export function parseLyricsFile(file: unknown): LyricLine[] {
   if (!file || typeof file !== 'object' || !('lines' in file) || !Array.isArray(file.lines)) return [];
   const source = (file.lines as FileLine[])
     .filter((line) => line && typeof line.text === 'string' && typeof line.start_ms === 'number' &&
-      Number.isFinite(line.start_ms) && line.start_ms >= 0)
+      Number.isFinite(line.start_ms) && line.start_ms >= 0 && !/^\s*\^+\s*$/.test(String(line.text)))
     .sort((a, b) => Number(a.start_ms) - Number(b.start_ms));
   let voice: LyricLine['side'] = '';
   return source.map((line, index) => {

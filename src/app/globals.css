@@ -3048,3 +3048,12 @@ html.np-vt .np.np > :is(.np-top, .np-side-frame, h2, small, .np-time) { animatio
   .np.np.np .np-ctl button[aria-label="เล่น"], .np.np.np .np-ctl button[aria-label="พัก"] { width: 56px; height: 56px; }
   .np.np.np .np-ctl button[aria-label="เล่น"] svg, .np.np.np .np-ctl button[aria-label="พัก"] svg { width: 24px; height: 24px; }
 }
+
+/* ===== เนื้อเพลง: ไม่มีออร่า ลากเสียงแบบเงาสะท้อน + ควันปลายอักษร ===== */
+.np-title-glow { filter: none !important; text-shadow: none !important; }
+.np-title-glow::before, .np-title-glow::after { display: none !important; }
+.np-lyrics.np-lyrics .np-line .np-word.is-held { --edge: calc(var(--fill) * 1.08% - 8%); background-image: linear-gradient(to right, #fff var(--edge), #ffffff70 calc(var(--edge) + 8%)); -webkit-box-reflect: below -0.45em linear-gradient(transparent 62%, #ffffff4d); }
+.np .np-word-fx.is-held::before, .np .np-word-fx.is-held::after { content: ''; display: block; position: absolute; left: calc(var(--fill) * 1%); top: 38%; right: auto; bottom: auto; width: 3px; height: 3px; border-radius: 50%; background: #ffffffd9; transform: none; filter: none; opacity: 0; pointer-events: none; z-index: 2; box-shadow: -6px -3px 0 -.5px #ffffffa6, -11px 2px 0 -1px #ffffff80, -3px -8px 1px -.5px #ffffff66, -15px -6px 2px 0 #ffffff40; animation: npSmoke .9s ease-out infinite; }
+.np .np-word-fx.is-held::after { top: 52%; animation-delay: -.45s; }
+@keyframes npSmoke { 0% { opacity: .9; translate: 0 0; scale: .6; } 100% { opacity: 0; translate: -10px -18px; scale: 1.5; filter: blur(1.5px); } }
+@media (prefers-reduced-motion: reduce) { .np .np-word-fx.is-held::before, .np .np-word-fx.is-held::after { display: none; } }
