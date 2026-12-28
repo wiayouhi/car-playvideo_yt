@@ -1,0 +1,15 @@
+.np h2.mq { position: relative; width: 100%; min-width: 0; contain: inline-size; overflow: hidden; line-height: 1.5; white-space: nowrap; }
+.np h2.mq.is-paged { padding-bottom: 9px; }
+.mq-line { display: inline-block; perspective: 500px; }
+.np h2.mq .mq-line > span { display: inline-block; white-space: pre; opacity: 1; transform-origin: 50% 100%; animation: mq-form .75s cubic-bezier(.2, .9, .25, 1.2) var(--d) backwards; }
+.np h2.mq.is-leaving .mq-line > span { animation: mq-melt .4s cubic-bezier(.5, 0, .8, .4) calc(var(--d) / 2.5) forwards; }
+@keyframes mq-form { from { opacity: 0; filter: blur(12px); transform: translateY(.55em) rotateX(-85deg) scale(1.35); } }
+@keyframes mq-melt { to { opacity: 0; filter: blur(10px); transform: translateY(-.5em) scale(.8); } }
+.mq-dots { position: absolute; left: 0; right: 0; bottom: 1px; display: flex; justify-content: center; gap: 5px; }
+.mq-dots i { width: 6px; height: 3px; border-radius: 99px; background: currentColor; opacity: .25; transition: width .4s, opacity .4s; }
+.mq-dots i.on { width: 20px; opacity: .8; }
+@media (prefers-reduced-motion: reduce) {
+  .np h2.mq { white-space: normal; overflow-wrap: anywhere; }
+  .np h2.mq .mq-line { display: inline; }
+  .np h2.mq .mq-line > span { display: inline; white-space: pre-wrap; animation: none; }
+}
