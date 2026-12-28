@@ -6,6 +6,7 @@ import { ChevronDown, ListMusic, ListPlus, MessageSquareQuote, Pause, Play, Plus
 import SongRequests, { type RequestVoting, type SongRequestSummary } from './SongRequests';
 import Timeline from './Timeline';
 import LyricsPicker, { LyricsLoading } from './LyricsPicker';
+import './lyrics-gap.css';
 import { getBestLyrics, getCanvas, getLyrics, getTranslation } from '@/lib/clientData';
 import { createLyricDust } from '@/lib/lyricDust';
 import { sideKey, type SideHints } from '@/lib/singerSides';
@@ -801,7 +802,9 @@ export default function NowPlaying({
     staggerRafRef.current = requestAnimationFrame(() => {
       movingRows.forEach((el, rank) => {
         const delay = Math.min(rank * 36, 260);
-        el.style.transition = `transform 680ms cubic-bezier(0.2, 0.9, 0.25, 1) ${delay}ms`;
+        // แถวจุดต้องคง transition ตอนหุบไว้ด้วย ไม่อย่างนั้นจะหายวับ
+        el.style.transition = `transform 680ms cubic-bezier(0.2, 0.9, 0.25, 1) ${delay}ms`
+          + (el.classList.contains('gap') ? ', grid-template-rows .52s cubic-bezier(.22, 1, .36, 1), padding .52s cubic-bezier(.22, 1, .36, 1)' : '');
         el.style.transform = 'translate3d(0, 0, 0)';
       });
     });
@@ -816,6 +819,30 @@ export default function NowPlaying({
       container.removeEventListener('wheel', stopUser);
     };
   }, [focus, current, activeKey, view, hasSyncClock, lines, reading, trackKey, tools]);
+
+  // ตอนแถวจุดเหนือบรรทัดปัจจุบันหุบ ให้เลื่อนชดเชยทีละเฟรม บรรทัดที่กำลังอ่านจะอยู่นิ่ง
+  useEffect(() => {
+    const box = body.current;
+    if (view !== 'lyrics' || reading || !box) return;
+    box.style.overflowAnchor = 'none'; // กันเบราว์เซอร์ชดเชยซ้ำอีกรอบ
+    const heights = new WeakMap<Element, number>();
+    let carry = 0; // เศษพิกเซลที่เบราว์เซอร์ปัดทิ้ง
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const row = entry.target as HTMLElement;
+        const height = entry.borderBoxSize?.[0]?.blockSize ?? row.offsetHeight;
+        const change = height - (heights.get(row) ?? height);
+        heights.set(row, height);
+        if (!change || Number(row.dataset.lyricIndex) >= focusRef.current) continue;
+        carry += change;
+        const before = box.scrollTop;
+        box.scrollTop = before + carry;
+        carry = box.scrollTop > 0 ? carry - (box.scrollTop - before) : 0;
+      }
+    });
+    box.querySelectorAll('.np-line.gap').forEach((row) => observer.observe(row, { box: 'border-box' }));
+    return () => { observer.disconnect(); box.style.overflowAnchor = ''; };
+  }, [view, reading, lines, trackKey, skip, hasSyncClock]);
 
   const plainText = lyr?.plain || lines.map((l) => [l.main, l.back && `(${l.back})`].filter(Boolean).join(' ')).join('\n');
 

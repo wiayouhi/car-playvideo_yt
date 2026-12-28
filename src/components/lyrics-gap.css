@@ -1,0 +1,3 @@
+/* จุดรอเพลง: ระยะขอบค่อย ๆ หุบไปพร้อมแถว ไม่หายทันที */
+.np .np-line.gap .np-dots { transition: padding .52s cubic-bezier(.22, 1, .36, 1); }
+@media (prefers-reduced-motion: reduce) { .np .np-line.gap .np-dots { transition: none; } }
