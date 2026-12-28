@@ -2,9 +2,10 @@
 
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { PingChip } from '@/components/CarGlass';
 import { Cast, Crown, ListMusic, LogOut, Search, Share2 } from 'lucide-react';
 
-export default function TopBar({ name, roomId, connected, playing, isHost, screens, requests, canCast, searchOpen, onSearch, onCloseSearch, onRequests, onShare, onLeave }: {
+export default function TopBar({ name, roomId, connected, isHost, screens, requests, canCast, searchOpen, onSearch, onCloseSearch, onRequests, onShare, onLeave }: {
   name: string; roomId: string; connected: boolean; playing: boolean; isHost: boolean; screens: number; requests: number; canCast: boolean;
   searchOpen: boolean; onSearch: () => void; onCloseSearch: () => void; onRequests: () => void; onShare: () => void; onLeave: () => void;
 }) {
@@ -28,15 +29,16 @@ export default function TopBar({ name, roomId, connected, playing, isHost, scree
 
   return (
     <header className="ytm-topbar tb">
-      <div className="tb-room">
-        <span className={`tb-eq ${playing ? 'on' : ''}`} aria-hidden="true"><i /><i /><i /><i /></span>
-        <div>
-          <p><b>{name}</b>{isHost && <em><Crown size={11} /> แอดมิน</em>}</p>
-          <small><i className={connected ? 'live' : ''} />{connected ? 'สด' : 'กำลังต่อ...'}<span>{roomId}</span><span>{screens} จอ</span></small>
+      <div className="tb-left">
+        <div className="tb-cap tb-room">
+          <b>{name}</b>
+          {isHost && <Crown size={14} aria-label="แอดมิน" />}
+          <small>{roomId} · {screens} จอ</small>
         </div>
+        <div className="tb-cap tb-ping"><PingChip connected={connected} /></div>
       </div>
 
-      <button type="button" className="tb-search" onClick={onSearch} aria-keyshortcuts="/ Control+K Meta+K">
+      <button type="button" className="tb-cap tb-search" onClick={onSearch} aria-keyshortcuts="/ Control+K Meta+K">
         <Search size={18} />
         <span>ค้นหาเพลง ศิลปิน หรือวางลิงก์</span>
         <kbd>/</kbd>
