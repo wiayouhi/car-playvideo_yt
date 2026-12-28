@@ -3049,11 +3049,52 @@ html.np-vt .np.np > :is(.np-top, .np-side-frame, h2, small, .np-time) { animatio
   .np.np.np .np-ctl button[aria-label="เล่น"] svg, .np.np.np .np-ctl button[aria-label="พัก"] svg { width: 24px; height: 24px; }
 }
 
-/* ===== เนื้อเพลง: ไม่มีออร่า ลากเสียงแบบเงาสะท้อน + ควันปลายอักษร ===== */
+/* ===== เนื้อเพลง: ลากเสียงแบบตัวอักษรเรืองแสง + แสงวิ่งตามเสียง ===== */
 .np-title-glow { filter: none !important; text-shadow: none !important; }
 .np-title-glow::before, .np-title-glow::after { display: none !important; }
-.np-lyrics.np-lyrics .np-line .np-word.is-held { --edge: calc(var(--fill) * 1.08% - 8%); background-image: linear-gradient(to right, #fff var(--edge), #ffffff70 calc(var(--edge) + 8%)); -webkit-box-reflect: below -0.45em linear-gradient(transparent 62%, #ffffff4d); }
-.np .np-word-fx.is-held::before, .np .np-word-fx.is-held::after { content: ''; display: block; position: absolute; left: calc(var(--fill) * 1%); top: 38%; right: auto; bottom: auto; width: 3px; height: 3px; border-radius: 50%; background: #ffffffd9; transform: none; filter: none; opacity: 0; pointer-events: none; z-index: 2; box-shadow: -6px -3px 0 -.5px #ffffffa6, -11px 2px 0 -1px #ffffff80, -3px -8px 1px -.5px #ffffff66, -15px -6px 2px 0 #ffffff40; animation: npSmoke .9s ease-out infinite; }
-.np .np-word-fx.is-held::after { top: 52%; animation-delay: -.45s; }
-@keyframes npSmoke { 0% { opacity: .9; translate: 0 0; scale: .6; } 100% { opacity: 0; translate: -10px -18px; scale: 1.5; filter: blur(1.5px); } }
-@media (prefers-reduced-motion: reduce) { .np .np-word-fx.is-held::before, .np .np-word-fx.is-held::after { display: none; } }
+/* ไม่ใช้ background-clip:text / box-reflect กับคำเนื้อเพลงทุกคำ เพราะบางเครื่องวาดเป็นกล่องขาวทึบ */
+.np-lyrics.np-lyrics.np-lyrics .np-line.is-active .np-main .np-word[data-text],
+.np-lyrics.np-lyrics.np-lyrics .np-line .np-back .np-word[data-text] {
+  position: relative; display: inline-block;
+  background: none !important; color: #ffffff70 !important; -webkit-text-fill-color: #ffffff70;
+  filter: none !important; -webkit-box-reflect: unset !important; animation: none !important;
+}
+.np-lyrics:not(.is-unsynced) .np-line .np-word[data-text] { display: inline-block; }
+/* ::after = ตัวอักษรสีขาวที่เติมตามเสียง, ::before = หัวแสงที่วิ่งนำ */
+.np-lyrics.np-lyrics.np-lyrics .np-line.is-active .np-main .np-word[data-text]::before,
+.np-lyrics.np-lyrics.np-lyrics .np-line.is-active .np-main .np-word[data-text]::after,
+.np-lyrics.np-lyrics.np-lyrics .np-line .np-back .np-word[data-text]::before,
+.np-lyrics.np-lyrics.np-lyrics .np-line .np-back .np-word[data-text]::after {
+  --f: calc(var(--fill) / 100);
+  --x: calc(.5em + (100% - 1em) * var(--f) + .7em * var(--f) - .2em);
+  content: attr(data-text); display: block !important; position: absolute; left: -.5em; right: -.5em; top: -.5em; padding: .5em; box-sizing: border-box;
+  white-space: pre-wrap; pointer-events: none; translate: none; scale: 1; filter: none; animation: none;
+  color: #fff; -webkit-text-fill-color: #fff;
+}
+.np-lyrics.np-lyrics.np-lyrics .np-line .np-word[data-text]::after {
+  opacity: 1;
+  text-shadow: 0 0 .1em #fff0, 0 0 .35em #fff0;
+  transition: text-shadow .45s ease;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(var(--x) - .25em), transparent calc(var(--x) + .25em));
+  mask-image: linear-gradient(90deg, #000 calc(var(--x) - .25em), transparent calc(var(--x) + .25em));
+}
+.np-lyrics.np-lyrics.np-lyrics .np-line .np-word[data-text]::before {
+  opacity: 0;
+  text-shadow: 0 0 .08em #fff, 0 0 .25em #fff, 0 0 .6em #ffffffb3;
+  transition: opacity .35s ease;
+  -webkit-mask-image: linear-gradient(90deg, transparent calc(var(--x) - 1em), #000 var(--x), transparent calc(var(--x) + .3em));
+  mask-image: linear-gradient(90deg, transparent calc(var(--x) - 1em), #000 var(--x), transparent calc(var(--x) + .3em));
+}
+.np-lyrics.np-lyrics.np-lyrics .np-line .np-word:is(.is-held, .is-echoing)::after { text-shadow: 0 0 .1em #ffffffb3, 0 0 .35em #ffffff73; }
+.np-lyrics.np-lyrics.np-lyrics .np-line.np-line.np-line.np-line .np-word.is-held::before { opacity: 1; animation: npRunGlow .8s ease-in-out infinite alternate; }
+/* คำที่ร้องซ้ำ: แสงเต้นเป็นจังหวะแทนเงาสะท้อน */
+.np-lyrics.np-lyrics.np-lyrics .np-line.np-line.np-line.np-line .np-word.is-echoing:not(.is-held)::after { animation: npEchoGlow 1.1s ease-out infinite; }
+@keyframes npRunGlow { from { opacity: .65; } to { opacity: 1; } }
+@keyframes npEchoGlow {
+  0% { text-shadow: 0 0 .1em #fff, 0 0 .4em #fffc; }
+  100% { text-shadow: 0 0 .5em #ffffff40, 0 0 1em #fff0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .np-lyrics.np-lyrics.np-lyrics .np-line .np-word::before { opacity: 0 !important; animation: none !important; }
+  .np-lyrics.np-lyrics.np-lyrics .np-line .np-word::after { animation: none !important; }
+}
