@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Check, Copy, Share2, Smartphone, X } from 'lucide-react';
+import { Check, Copy, Eye, EyeOff, Smartphone, X } from 'lucide-react';
 
 interface ShareSheetProps {
   open: boolean;
@@ -11,10 +11,24 @@ interface ShareSheetProps {
   text: string;
   url: string;
   roomId?: string;
+  hideCode?: boolean;
+  onHideCode?: (hidden: boolean) => void;
 }
 
-export function ShareSheet({ open, onClose, title, text, url, roomId }: ShareSheetProps) {
+export function ShareSheet({ open, onClose, title, text, url, roomId, hideCode, onHideCode }: ShareSheetProps) {
   const [copied, setCopied] = useState(false);
+
+  const [closing, setClosing] = useState(false);
+  const close = () => {
+    setClosing(true);
+    setTimeout(() => { setClosing(false); onClose(); }, 320);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   if (!open) return null;
 
@@ -24,7 +38,7 @@ export function ShareSheet({ open, onClose, title, text, url, roomId }: ShareShe
     if (canNativeShare) {
       try {
         await navigator.share({ title, text, url });
-        onClose();
+        close();
       } catch {
         // cancelled
       }
@@ -97,120 +111,36 @@ export function ShareSheet({ open, onClose, title, text, url, roomId }: ShareShe
   ];
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 9500,
-        background: 'rgba(0,0,0,0.75)',
-        backdropFilter: 'blur(8px)',
-        display: 'flex',
-        alignItems: 'flex-end',
-        justifyContent: 'center',
-        padding: '16px',
-      }}
-      onClick={onClose}
-    >
-      <div
-        className="animate-spring-up"
-        style={{
-          width: '100%',
-          maxWidth: '460px',
-          padding: '22px',
-          borderRadius: '20px',
-          background: '#161616',
-          border: '1px solid rgba(255,255,255,0.12)',
-          boxShadow: '0 24px 64px rgba(0,0,0,0.7)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
-          <div>
-            <div style={{ fontSize: '17px', fontWeight: 700, color: '#fff' }}>แชร์ห้องเพลง</div>
-            {roomId && <div style={{ fontSize: '12px', color: 'rgba(255,255,255,0.58)' }}>Room ID: {roomId}</div>}
-          </div>
-          <button type="button" className="btn-icon" onClick={onClose} aria-label="ปิด">
-            <X size={18} />
-          </button>
+    <div className={`shr ${closing ? 'out' : ''}`} onClick={close}>
+      <div className="shr-card" role="dialog" aria-label="แชร์ห้องเพลง" onClick={(e) => e.stopPropagation()}>
+        <header>
+          <div><h3>แชร์ห้องเพลง</h3>{roomId && <p>รหัสห้อง {roomId}</p>}</div>
+          <button type="button" onClick={close} aria-label="ปิด"><X size={18} /></button>
+        </header>
+        <div className="shr-qr">
+          <div className="qr-card"><QRCodeSVG value={url} size={190} level="H" fgColor="#0b1026" /></div>
+          <p>สแกนเพื่อเข้าห้อง</p>
         </div>
-
-        {/* Native OS Share Sheet */}
-        {canNativeShare && (
-          <button
-            type="button"
-            className="btn btn-white"
-            style={{ width: '100%', marginBottom: '16px', height: '46px' }}
-            onClick={handleNativeShare}
-          >
-            <Smartphone size={17} />
-            แชร์ผ่านแอปในมือถือ (IG / TikTok / LINE / อื่นๆ)
+        <div className="shr-side">
+          <button type="button" className="shr-link" onClick={handleCopy}>
+            <span>{url}</span>
+            <b>{copied ? <Check size={15} /> : <Copy size={15} />}{copied ? 'คัดลอกแล้ว' : 'คัดลอก'}</b>
           </button>
-        )}
-
-        {/* Quick App Grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginBottom: '16px' }}>
-          {apps.map((app) => (
-            <button
-              key={app.name}
-              type="button"
-              onClick={app.onClick}
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '12px 6px',
-                borderRadius: '14px',
-                background: '#222',
-                border: '1px solid rgba(255,255,255,0.08)',
-                color: '#fff',
-                cursor: 'pointer',
-              }}
-            >
-              <div
-                style={{
-                  width: '40px',
-                  height: '40px',
-                  borderRadius: '12px',
-                  background: app.bg,
-                  border: app.border || 'none',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: app.label.length > 2 ? '11px' : '16px',
-                  fontWeight: 800,
-                }}
-              >
-                {app.label}
-              </div>
-              <span style={{ fontSize: '12px', fontWeight: 500, color: 'rgba(255,255,255,0.85)' }}>{app.name}</span>
+          <div className="shr-apps">
+            {apps.map((app, i) => (
+              <button key={app.name} type="button" onClick={app.onClick} style={{ animationDelay: `${180 + i * 45}ms` }}>
+                <i style={{ background: app.bg, border: app.border }}>{app.label}</i>{app.name}
+              </button>
+            ))}
+          </div>
+          {canNativeShare && <button type="button" className="shr-more" onClick={handleNativeShare}><Smartphone size={17} /> แชร์ผ่านแอปอื่น</button>}
+          {onHideCode && (
+            <button type="button" className="shr-hide" role="switch" aria-checked={Boolean(hideCode)} onClick={() => onHideCode(!hideCode)}>
+              {hideCode ? <EyeOff size={18} /> : <Eye size={18} />}<span>ซ่อนรหัสบนจอภาพ</span><i />
             </button>
-          ))}
+          )}
+          <small>กด Instagram หรือ TikTok ระบบจะคัดลอกลิงก์ให้ก่อน</small>
         </div>
-
-        {/* Note for IG / TikTok */}
-        <div style={{ fontSize: '11.5px', color: 'rgba(255,255,255,0.55)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Share2 size={13} />
-          <span>กด Instagram หรือ TikTok ระบบจะคัดลอกลิงก์ให้พร้อมวางทันที</span>
-        </div>
-
-        {/* QR + Link */}
-        <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'center', alignItems: 'center', gap: '12px', padding: '16px', borderRadius: '14px', background: '#0e0e0e', border: '1px solid rgba(255,255,255,0.08)', marginBottom: '12px' }}>
-          <div className="qr-card">
-            <QRCodeSVG value={url} size={220} level="H" fgColor="#0b1026" />
-          </div>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: '12.5px', fontWeight: 600 }}>สแกน QR เข้าห้อง</div>
-            <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.5)', marginTop: '3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {url}
-            </div>
-          </div>
-        </div>
-
-        <button type="button" className="btn btn-secondary" style={{ width: '100%' }} onClick={handleCopy}>
-          {copied ? <Check size={16} color="#34d399" /> : <Copy size={16} />}
-          {copied ? 'คัดลอกลิงก์แล้ว!' : 'คัดลอกลิงก์ห้อง'}
-        </button>
       </div>
     </div>
   );

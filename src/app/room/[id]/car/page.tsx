@@ -665,14 +665,14 @@ export default function MonitorDisplayPage() {
           )}
 
           {currentTrack && joinUrl && (
-            <EndInvite on={inviteOn && ui.showInvite !== false} url={qrUrl} roomId={String(roomId).toUpperCase()} pin={pin} quick={Boolean(joinKey)} />
+            <EndInvite on={inviteOn && ui.showInvite !== false} url={qrUrl} roomId={ui.hideCode ? '••••••' : String(roomId).toUpperCase()} pin={ui.hideCode && pin ? '••••' : pin} quick={Boolean(joinKey)} />
           )}
 
           <CoverTheme src={currentTrack?.thumbnail} />
           {currentTrack && <CoverMorph id={currentTrack.videoId} src={currentTrack.thumbnail} title={currentTrack.title} />}
 
           {/* Idle Screen */}
-          {!currentTrack && <InviteStage url={joinUrl ? qrUrl : ''} roomId={roomId} roomName={roomName} pin={pin} />}
+          {!currentTrack && <InviteStage url={joinUrl ? qrUrl : ''} roomId={roomId} roomName={roomName} pin={pin} hidden={ui.hideCode} />}
 
           {/* Requester Badge */}
           {currentTrack && ui.showReq !== false && (
@@ -739,7 +739,7 @@ export default function MonitorDisplayPage() {
         <TripMap roomId={roomId} busy={queueOpen} />
       </div>
 
-      {showQR && <InviteStage url={joinUrl ? qrUrl : ''} roomId={roomId} roomName={roomName} pin={pin} onClose={() => setShowQR(false)} />}
+      {showQR && <InviteStage url={joinUrl ? qrUrl : ''} roomId={roomId} roomName={roomName} pin={pin} hidden={ui.hideCode} onClose={() => setShowQR(false)} />}
 
       <ShareSheet open={shareOpen} onClose={() => setShareOpen(false)} title={`เข้าห้องเพลง ${room?.name || roomId}`} text={`มาเปิดเพลงด้วยกันที่ห้อง "${room?.name || roomId}" (ID: ${roomId})`} url={joinUrl} roomId={roomId} />
     </div>

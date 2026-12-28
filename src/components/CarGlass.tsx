@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { Eye, EyeOff, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { getSocket } from '@/lib/socket';
 
 /** true อยู่ `ms` หลัง key เปลี่ยน แล้วเป็น false (key ว่าง = ซ่อน) */
@@ -66,8 +66,8 @@ export function PingChip({ connected }: { connected: boolean }) {
 }
 
 /** หน้าชวนเข้าห้องเต็มจอ: ใช้ตอนไม่มีเพลง และตอนกดปุ่ม QR */
-export function InviteStage({ url, roomId, roomName, pin, onClose }: {
-  url: string; roomId: string; roomName: string; pin: string; onClose?: () => void;
+export function InviteStage({ url, roomId, roomName, pin, hidden, onClose }: {
+  url: string; roomId: string; roomName: string; pin: string; hidden?: boolean; onClose?: () => void;
 }) {
   useEffect(() => {
     if (!onClose) return;
@@ -77,7 +77,6 @@ export function InviteStage({ url, roomId, roomName, pin, onClose }: {
   }, [onClose]);
 
   const [out, setOut] = useState(false);
-  const [hidden, setHidden] = useState(() => { try { return localStorage.getItem('inv_hide_code') === '1'; } catch { return false; } });
   // ขยายออกจากปุ่มที่กด
   const [origin] = useState(() => {
     const r = typeof document === 'undefined' ? null : document.activeElement?.getBoundingClientRect();
@@ -105,11 +104,6 @@ export function InviteStage({ url, roomId, roomName, pin, onClose }: {
           {code('รหัสห้อง', roomId)}
           {pin && code('รหัสเข้าห้อง', pin)}
           {host && <p>หรือเปิด {host}/join แล้วใส่รหัส</p>}
-          <button type="button" className="inv-eye hud-glass" aria-pressed={hidden} onClick={(e) => {
-            e.stopPropagation();
-            try { localStorage.setItem('inv_hide_code', hidden ? '0' : '1'); } catch {}
-            setHidden(!hidden);
-          }}>{hidden ? <Eye size={18} /> : <EyeOff size={18} />} {hidden ? 'แสดงรหัสห้อง' : 'ซ่อนรหัสห้อง'}</button>
         </div>
       </div>
       {onClose && <button type="button" className="inv-close hud-glass" aria-label="ปิด" onClick={close}><X size={22} /></button>}

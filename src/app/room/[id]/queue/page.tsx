@@ -16,6 +16,7 @@ import AdminBreak from '@/components/AdminBreak';
 import BreakComposer from '@/components/BreakComposer';
 import NowPlaying from '@/components/NowPlaying';
 import TopBar from '@/components/TopBar';
+import { useTrip } from '@/components/TripMap';
 import { TripChip, TripGps, TripSettings } from '@/components/TripMap';
 import SearchOverlay from '@/components/SearchOverlay';
 import VoteBurst from '@/components/VoteBurst';
@@ -182,6 +183,7 @@ export default function QueueRoomPage() {
   const [artist, setArtist] = useState('');
   // เปิดหน้าเพลงจากค้นหา/ศิลปิน: ซ่อนหน้าค้นหาไว้ (ไม่ล้าง) ปิดแล้วกลับมาที่เดิม
   const [peek, setPeek] = useState(false);
+  const hideCode = Boolean(useTrip(roomId as string).hideCode);
   const backTab = useRef<typeof activeTab>('feed');
   useEffect(() => { if (activeTab !== 'now') { backTab.current = activeTab; setPeek(false); } }, [activeTab]);
   const openArtist = (name: string) => { setArtist(name); setPeek(false); setSearchOpen(true); };
@@ -1301,6 +1303,8 @@ export default function QueueRoomPage() {
       <ShareSheet
         open={shareOpen}
         onClose={() => setShareOpen(false)}
+        hideCode={hideCode}
+        onHideCode={canControl ? (hidden) => getSocket().emit('code-hide-set', { roomId, hostSecret, hidden }) : undefined}
         title={`เข้าห้องเพลง ${room?.name || roomId}`}
         text={`มาเปิดเพลงด้วยกันที่ห้อง "${room?.name || roomId}" (ID: ${roomId})`}
         url={typeof window === 'undefined' ? '' : `${window.location.origin}/room/${roomId}/queue`}

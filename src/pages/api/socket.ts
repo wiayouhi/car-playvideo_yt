@@ -240,7 +240,7 @@ const breakPostCooldown = new Map<string, number>();
 
 // แผนที่รถ: เก็บในหน่วยความจำ ค่าเริ่มต้นปิด
 type Point = { lat: number; lng: number; name?: string };
-type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini'; bar: boolean; eco: boolean; width?: number; widthAt?: number; follow?: boolean; barAuto?: boolean; showSpeed?: boolean; showProgress?: boolean; anim?: boolean; chip?: boolean; showInvite?: boolean; showReq?: boolean; showNext?: boolean; autoZoom?: boolean; autoTop?: boolean; speed?: number | null; speedAt?: number; odo?: number; road?: { next: number; total: number; min: number; at: number } | null };
+type Trip = { enabled: boolean; gpsSource: 'screen' | 'admin'; dest: Point | null; stops: Point[]; pos: Point | null; origin: Point | null; view: 'always' | 'near' | 'mini'; bar: boolean; eco: boolean; width?: number; widthAt?: number; follow?: boolean; barAuto?: boolean; showSpeed?: boolean; showProgress?: boolean; hideCode?: boolean; anim?: boolean; chip?: boolean; showInvite?: boolean; showReq?: boolean; showNext?: boolean; autoZoom?: boolean; autoTop?: boolean; speed?: number | null; speedAt?: number; odo?: number; road?: { next: number; total: number; min: number; at: number } | null };
 const trips = new Map<string, Trip>();
 const anchors = new Map<string, Point>(); // จุดล่าสุดที่ใช้สะสมระยะทาง
 const fixes = new Map<string, { pos: Point; at: number }>(); // ใช้คำนวณความเร็วเมื่ออุปกรณ์ไม่ส่งมา
@@ -1204,6 +1204,20 @@ export default async function SocketHandler(
         io.to(id).emit('trip-state', t);
       } catch (err) {
         console.error('trip-set error:', err);
+      }
+    });
+    // ซ่อนรหัสห้องบนจอ: แอดมินหรือ Mod เท่านั้น
+    socket.on('code-hide-set', async ({ roomId, hostSecret, hidden } = {}) => {
+      try {
+        const id = String(roomId).trim().toUpperCase();
+        await connectDB();
+        const room = await Room.findOne({ roomId: id });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        const t = { ...tripOf(id), hideCode: Boolean(hidden) };
+        trips.set(id, t);
+        io.to(id).emit('trip-state', t);
+      } catch (err) {
+        console.error('code-hide-set error:', err);
       }
     });
     socket.on('trip-gps', async ({ roomId, hostSecret, from, pos, speed } = {}) => {
