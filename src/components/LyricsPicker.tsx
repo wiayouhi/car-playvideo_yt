@@ -10,12 +10,14 @@ const LABEL = { word: 'คำต่อคำ', line: 'ทีละบรรท�
 const FILTERS = [['all', 'ทั้งหมด'], ['word', 'คำต่อคำ'], ['duet', 'แยกคนร้อง']] as const;
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
+// โครงร่างระหว่างโหลด: หน้าเนื้อเพลงเป็นบรรทัด หน้าเลือกเนื้อเป็นการ์ด
 export function LyricsLoading({ done, total }: { done?: number; total?: number }) {
   return (
-    <div className="lp-loading" role="status">
-      <div className="lp-eq" aria-hidden="true"><i /><i /><i /><i /><i /></div>
-      <span>กำลังหาเนื้อเพลง{total ? ` ${done}/${total} แหล่ง` : ''}</span>
-      {total ? <div className="lp-bar"><span style={{ width: `${((done || 0) / total) * 100}%` }} /></div> : null}
+    <div className={'lp-loading ' + (total ? 'cards' : 'lines')} role="status" aria-label="กำลังหาเนื้อเพลง">
+      {total ? <><span>กำลังหาเนื้อเพลง {done}/{total} แหล่ง</span><div className="lp-bar"><span style={{ width: `${((done || 0) / total) * 100}%` }} /></div></> : null}
+      {Array.from({ length: total ? 4 : 6 }, (_, i) => total
+        ? <div className="sk-card" key={i} aria-hidden="true"><i className="sk sk-icon" /><span><i className="sk" /><i className="sk" /><i className="sk" /></span></div>
+        : <i className="sk sk-line" key={i} aria-hidden="true" />)}
     </div>
   );
 }

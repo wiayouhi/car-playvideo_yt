@@ -7,6 +7,8 @@ import SongRequests, { type RequestVoting, type SongRequestSummary } from './Son
 import Timeline from './Timeline';
 import LyricsPicker, { LyricsLoading } from './LyricsPicker';
 import './lyrics-gap.css';
+import './np-leave.css';
+import MarqueeTitle from './MarqueeTitle';
 import { getBestLyrics, getCanvas, getLyrics, getTranslation } from '@/lib/clientData';
 import { createLyricDust } from '@/lib/lyricDust';
 import { sideKey, type SideHints } from '@/lib/singerSides';
@@ -51,6 +53,7 @@ type Props = {
   next: Track[];
   playing: boolean;
   onClose: () => void;
+  onLeave?: (target?: 'feed' | 'search' | 'playlist') => void;
   onSaveOffset?: (videoId: string, offset: number) => void;
   onSaveSides?: (videoId: string, sides: Record<string, 'left' | 'right'>) => void;
   onArtist?: (name: string) => void;
@@ -208,6 +211,7 @@ export default function NowPlaying({
   next,
   playing,
   onClose,
+  onLeave,
   onSaveOffset, onSaveSides, onArtist,
   onToggle,
   onSeek,
@@ -405,8 +409,9 @@ export default function NowPlaying({
     document.startViewTransition(() => flushSync(() => setView(to))).finished.then(done, done);
   };
 
-  const leave = (then: () => void) => {
+  const leave = (then: () => void, target?: 'feed' | 'search' | 'playlist') => {
     if (leaveTimer.current) return;
+    onLeave?.(target); // ให้หน้าปลายทางพร้อมอยู่ข้างใต้ก่อนเลื่อนออก
     setClosing(true);
     leaveTimer.current = setTimeout(then, 280);
   };
@@ -893,7 +898,7 @@ export default function NowPlaying({
         const [x, y, top] = touch.current;
         const dx = e.changedTouches[0].clientX - x;
         const dy = e.changedTouches[0].clientY - y;
-        if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) leave(() => onMenu(dx > 0 ? 'feed' : 'playlist'));
+        if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) leave(() => onMenu(dx > 0 ? 'feed' : 'playlist'), dx > 0 ? 'feed' : 'playlist');
         else if (top && dy > 110 && dy > Math.abs(dx) * 1.5) leave(onClose);
         touch.current = null;
       }}
@@ -926,9 +931,9 @@ export default function NowPlaying({
       <div className="np-top">
         <button type="button" onClick={() => leave(onClose)} aria-label="ปิด"><ChevronDown size={28} /></button>
         <div className="np-tabs">
-        <button type="button" onClick={() => leave(() => onMenu('feed'))}>หน้าแรก</button>
-        <button type="button" onClick={() => leave(() => onMenu('search'))}>ค้นหา</button>
-        <button type="button" onClick={() => leave(() => onMenu('playlist'))}>คลังเพลง</button>
+        <button type="button" onClick={() => leave(() => onMenu('feed'), 'feed')}>หน้าแรก</button>
+        <button type="button" onClick={() => leave(() => onMenu('search'), 'search')}>ค้นหา</button>
+        <button type="button" onClick={() => leave(() => onMenu('playlist'), 'playlist')}>คลังเพลง</button>
         </div>
       </div>
 
@@ -969,7 +974,7 @@ export default function NowPlaying({
                   {!canApproveRequests && requestVoting.enabled && voteMode === 'admin' && <small>รอแอดมิน</small>}
                 </button>
               )}
-              <button type="button" onClick={() => leave(() => onMenu('search'))}><Plus size={17} /> ค้นหาเพื่อขอเพลง</button>
+              <button type="button" onClick={() => leave(() => onMenu('search'), 'search')}><Plus size={17} /> ค้นหาเพื่อขอเพลง</button>
               {onToggleMemberRemove && (
                 <button type="button" onClick={onToggleMemberRemove} aria-pressed={allowMemberRemove}><Trash2 size={17} /> สมาชิกลบเพลงตัวเอง: {allowMemberRemove ? 'เปิด' : 'ปิด'}</button>
               )}
@@ -1060,7 +1065,7 @@ export default function NowPlaying({
         </div>
       )}
 
-      <h2 className={'np-meta-text ' + (metaFading ? 'is-fading' : '')}>{shownMeta.title}</h2>
+      <MarqueeTitle className={'np-meta-text ' + (metaFading ? 'is-fading' : '')} text={shownMeta.title} />
       <small className={'np-meta-text ' + (metaFading ? 'is-fading' : '')}>{onArtist && track.channelTitle && shownMeta.subtitle === track.channelTitle
         ? track.channelTitle.replace(/ - Topic$/, '').split(/\s*(?:,|&| และ | feat\.? | ft\.? )\s*/).filter(Boolean).map((name) => <button type="button" key={name} className="np-artist" onClick={() => onArtist(name)}>{name}</button>)
         : shownMeta.subtitle}</small>

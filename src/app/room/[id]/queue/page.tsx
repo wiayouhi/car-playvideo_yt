@@ -185,7 +185,10 @@ export default function QueueRoomPage() {
   const [peek, setPeek] = useState(false);
   const hideCode = Boolean(useTrip(roomId as string).hideCode);
   const backTab = useRef<typeof activeTab>('feed');
-  useEffect(() => { if (activeTab !== 'now') { backTab.current = activeTab; setPeek(false); } }, [activeTab]);
+  const [leavingTo, setLeavingTo] = useState<Tab | null>(null);
+  useEffect(() => { setLeavingTo(null); if (activeTab !== 'now') { backTab.current = activeTab; setPeek(false); } }, [activeTab]);
+  // หน้าที่อยู่ใต้หน้าเพลง คือหน้าที่จะกลับไป ไม่ใช่หน้าแรกเสมอ
+  const under: Tab = activeTab === 'now' ? leavingTo ?? backTab.current : activeTab;
   const openArtist = (name: string) => { setArtist(name); setPeek(false); setSearchOpen(true); };
   const swipeX = useRef<[number, number] | null>(null);
   const [carQueueMode, setCarQueueMode] = useState<'auto' | 'pin' | 'off'>('auto');
@@ -734,7 +737,7 @@ export default function QueueRoomPage() {
           </div>
         )}
         {/* TAB 1: FEED + BUILT-IN SEARCH (exact YT Music style!) */}
-        {(activeTab === 'feed' || activeTab === 'now') && (
+        {under === 'feed' && (
           <div className="animate-spring-up">
             <QuickPicks items={feedItems} added={addedIds} onAdd={addToQueue} loading={feedLoading} />
             <GoogleShelves added={addedIds} onAdd={addToQueue} />
@@ -783,7 +786,7 @@ export default function QueueRoomPage() {
         )}
 
         {/* TAB 3: QUEUE */}
-        {activeTab === 'queue' && (
+        {under === 'queue' && (
           <div className="animate-spring-up" style={{ maxWidth: '820px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
               <h2 style={{ fontSize: '20px', fontWeight: 800 }}>คิวเพลง ({room?.queue.length || 0})</h2>
@@ -831,13 +834,13 @@ export default function QueueRoomPage() {
         )}
 
         {/* TAB 4: PER-USER GOOGLE YOUTUBE PLAYLIST SYNC */}
-        {activeTab === 'playlist' && (
+        {under === 'playlist' && (
           <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
             {can('settings') && <button type="button" className={`vote-switch ${room?.voteEnabled === false ? '' : 'on'}`} aria-pressed={room?.voteEnabled !== false} onClick={() => getSocket().emit('toggle-vote', { roomId, hostSecret, enabled: room?.voteEnabled === false })}><i />โหวตข้าม: {room?.voteEnabled === false ? 'ปิด' : 'เปิด'}</button>}
             <button type="button" className="btn btn-secondary" onClick={() => setActiveTab('admin')}><Shield size={16} /> {isHost ? 'แอดมิน' : 'สมาชิก'}</button>
           </div>
         )}
-        {activeTab === 'playlist' && (
+        {under === 'playlist' && (
           <div className="animate-spring-up" style={{ maxWidth: '800px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="glass" style={{ padding: '22px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
@@ -954,11 +957,11 @@ export default function QueueRoomPage() {
         )}
 
         {/* TAB 5: ADMIN PANEL, DISPLAYS & MEMBERS */}
-        {activeTab === 'queue' && (
+        {under === 'queue' && (
           <QueueTools roomId={roomId} hostSecret={hostSecret} canManage={isHost} hidden={(room as { isPublic?: boolean } | null)?.isPublic === false} locked={(room as { locked?: boolean } | null)?.locked}
             queue={room?.queue || []} currentIndex={room?.currentIndex ?? -1} onAdd={addToQueue} onRequestNext={memberLockedByBreak ? undefined : (item) => addToQueue(item, 'next')} />
         )}
-        {activeTab === 'admin' && canControl && (
+        {under === 'admin' && canControl && (
           <div className="adm-hero">
             <h2>จัดการห้อง {room?.name || roomId}</h2>
             <dl>
@@ -968,10 +971,10 @@ export default function QueueRoomPage() {
             </dl>
           </div>
         )}
-        {activeTab === 'admin' && can('break') && (
+        {under === 'admin' && can('break') && (
           <AdminBreak roomId={roomId} hostSecret={hostSecret} allowMemberPosts={room?.breakAllowMemberPosts !== false} />
         )}
-        {activeTab === 'admin' && can('queue') && room && room.queue.length > 0 && (
+        {under === 'admin' && can('queue') && room && room.queue.length > 0 && (
           <div style={{ maxWidth: 820, margin: '0 auto 16px' }}>
               <QueueList
                 queue={room.queue}
@@ -991,8 +994,8 @@ export default function QueueRoomPage() {
               />
           </div>
         )}
-        {activeTab === 'admin' && can('trip') && <TripSettings roomId={roomId} hostSecret={hostSecret} />}
-        {activeTab === 'admin' && (
+        {under === 'admin' && can('trip') && <TripSettings roomId={roomId} hostSecret={hostSecret} />}
+        {under === 'admin' && (
           <>
           <VoteSettingsCard
             roomId={roomId}
@@ -1017,7 +1020,7 @@ export default function QueueRoomPage() {
           />
           </>
         )}
-        {activeTab === 'admin' && (
+        {under === 'admin' && (
           <div className="animate-spring-up adm-grid" style={{ maxWidth: '860px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
             <div className="card" style={{ padding: '20px', display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
               {([['shuffle', 'สุ่มคิวที่เหลือ'], ['dedupe', 'ลบเพลงซ้ำ'], ['clear', 'ล้างคิวที่เหลือ']] as const).map(([action, label]) => (
@@ -1240,6 +1243,11 @@ export default function QueueRoomPage() {
           next={room?.queue.slice(room.currentIndex + 1) || []}
           playing={Boolean(room?.isPlaying)}
           onClose={() => { setActiveTab(backTab.current); setPeek(false); }}
+          onLeave={(target) => {
+            setPeek(false); // หน้าค้นหาที่ค้างไว้จะโผล่รออยู่ข้างใต้
+            if (target === 'search') { setLeavingTo('feed'); setSearchOpen(true); }
+            else if (target) { setLeavingTo(target); setSearchOpen(false); }
+          }}
           onToggle={can('playback') ? () => getSocket().emit('play-pause', { roomId, hostSecret, isPlaying: !room?.isPlaying }) : undefined}
           onSeek={can('playback') ? (time) => getSocket().emit('seek', { roomId, hostSecret, time, videoId: currentTrack.videoId }) : undefined}
           onMenu={(m) => { setPeek(false); if (m === 'search') { setActiveTab('feed'); setSearchOpen(true); } else { setSearchOpen(false); setActiveTab(m); } }}
