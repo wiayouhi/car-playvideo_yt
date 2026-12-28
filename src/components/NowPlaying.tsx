@@ -7,6 +7,7 @@ import SongRequests, { type RequestVoting, type SongRequestSummary } from './Son
 import Timeline from './Timeline';
 import { getCanvas, getLyrics, getTranslation } from '@/lib/clientData';
 import { createLyricDust } from '@/lib/lyricDust';
+import { sideKey, type SideHints } from '@/lib/singerSides';
 import { AmbientCanvas, CrossfadeMedia, canPlayNativeHls } from './NowPlayingCanvas';
 import { getSocket } from '@/lib/socket';
 import { useDragSort } from '@/lib/useDragSort';
@@ -49,6 +50,7 @@ type Props = {
   playing: boolean;
   onClose: () => void;
   onSaveOffset?: (videoId: string, offset: number) => void;
+  onSaveSides?: (videoId: string, sides: Record<string, 'left' | 'right'>) => void;
   onArtist?: (name: string) => void;
   onToggle?: () => void;
   onSeek?: (time: number) => void;
@@ -78,7 +80,7 @@ type Props = {
 type Progress = { time: number; videoId?: string; playing?: boolean };
 type View = 'art' | 'lyrics' | 'queue';
 type LyricsData = {
-  duration?: number; synced: string; plain: string; lines?: LyricLine[]; total?: number };
+  duration?: number; synced: string; plain: string; lines?: LyricLine[]; total?: number; sideHints?: SideHints };
 
 function readStoredNumber(key: string): number {
   try {
@@ -204,7 +206,7 @@ export default function NowPlaying({
   next,
   playing,
   onClose,
-  onSaveOffset, onArtist,
+  onSaveOffset, onSaveSides, onArtist,
   onToggle,
   onSeek,
   onSkip,
@@ -267,6 +269,37 @@ export default function NowPlaying({
   const skip = skipOverrides[versionKey] ?? readStoredNumber(versionKey);
   const [shared, setShared] = useState<{ key: string; value: number } | null>(null);
   const offset = offsetOverrides[offsetKey] ?? (shared?.key === offsetKey ? shared.value : readStoredNumber(offsetKey));
+  // แยกนักร้องเอง: เก็บเฉพาะบรรทัดที่แก้ฝั่ง (อ้างอิงด้วยเวลาเริ่มบรรทัด)
+  const sidesKey = 'lyric-sides:' + (track.videoId || track.title);
+  const [sidesState, setSidesState] = useState<{ key: string; map: Record<string, 'left' | 'right'> } | null>(null);
+  const [assigning, setAssigning] = useState(false);
+  const sides = sidesState?.key === sidesKey ? sidesState.map : {};
+  useEffect(() => {
+    let alive = true;
+    try {
+      const stored = JSON.parse(localStorage.getItem(sidesKey) || 'null');
+      if (stored) setSidesState({ key: sidesKey, map: stored });
+    } catch {}
+    const id = track.videoId;
+    if (!id) return;
+    const socket = getSocket();
+    const apply = (map: Record<string, 'left' | 'right'>) => setSidesState({ key: sidesKey, map });
+    socket.emit('lyric-sides-get', id, (map: Record<string, 'left' | 'right'> | null) => { if (alive && map) apply(map); });
+    const onShared = (p: { videoId: string; sides: Record<string, 'left' | 'right'> }) => { if (p.videoId === id) apply(p.sides); };
+    socket.on('lyric-sides', onShared);
+    return () => { alive = false; socket.off('lyric-sides', onShared); };
+  }, [track.videoId, sidesKey]);
+  const saveSides = (map: Record<string, 'left' | 'right'>) => {
+    setSidesState({ key: sidesKey, map });
+    try { localStorage.setItem(sidesKey, JSON.stringify(map)); } catch {}
+    if (track.videoId) onSaveSides?.(track.videoId, map);
+  };
+  const sideOf = (line: LyricLine): LyricLine['side'] => {
+    const own = sides[Math.round(line.at * 1000)];
+    // ลำดับ: ที่แอดมินแก้เอง > ที่หาเจออัตโนมัติ > ป้ายในเนื้อเพลง
+    const picked = own || lyr?.sideHints?.[sideKey(line.main)];
+    return picked ? (picked === 'right' ? 'right' : '') : line.side;
+  };
   const [nonMusic, setNonMusic] = useState<{ id?: string; list: Segment[] }>({ list: [] });
   const segmentsRef = useRef<Segment[]>([]);
   useEffect(() => {
@@ -928,12 +961,12 @@ export default function NowPlaying({
         ) : !lyr ? (
           <p className="np-loading-text">กำลังหาเนื้อเพลง...</p>
         ) : lines.length && !reading ? (
-          <div className={'np-lyrics ' + (!hasSyncClock ? 'is-unsynced' : tools ? 'picking' : '')} key={trackKey + ':' + skip}>
+          <div className={'np-lyrics ' + (lines.some((l) => sideOf(l) === 'right') || (tools && assigning) ? 'is-duet ' : '') + (!hasSyncClock ? 'is-unsynced' : tools ? 'picking' : '')} key={trackKey + ':' + skip}>
             {!hasSyncClock && <small className="np-hint">เปิดจอภาพเพื่อให้เนื้อเพลงซิงค์ตามเวลาจริง</small>}
             {lines.map((line, i) => (
               <LyricRow previous={lines[i - 1]?.main}
                 key={i}
-                line={line}
+                line={{ ...line, side: sideOf(line) }}
                 index={i}
                 current={current}
                 focus={focus}
@@ -941,7 +974,7 @@ export default function NowPlaying({
                 synced={hasSyncClock}
                 translation={line.tr || tr[line.main]}
                 songTitle={songName}
-                onPick={tools && hasSyncClock ? () => { const t = readLyricClock(clock.current, performance.now()); setOffset(line.at - (t - removedBefore(segmentsRef.current, t))); } : undefined}
+                onPick={tools && assigning ? () => saveSides({ ...sides, [Math.round(line.at * 1000)]: sideOf(line) === 'right' ? 'left' : 'right' }) : tools && hasSyncClock ? () => { const t = readLyricClock(clock.current, performance.now()); setOffset(line.at - (t - removedBefore(segmentsRef.current, t))); } : undefined}
               />
             ))}
           </div>
@@ -958,7 +991,8 @@ export default function NowPlaying({
         <div className="np-sync">
           <div className={'np-tools ' + (tools ? 'open' : '')}>
             <div>
-              {!reading && lines.length > 0 && <p>แตะบรรทัดที่กำลังร้อง เพื่อซิงค์ให้ตรง{autoSync ? ' · ข้ามอินโทรให้อัตโนมัติแล้ว' : ''}</p>}
+              {!reading && lines.length > 0 && <p>{assigning ? 'แตะบรรทัดเพื่อสลับฝั่งนักร้อง ซ้าย/ขวา' : <>แตะบรรทัดที่กำลังร้อง เพื่อซิงค์ให้ตรง{autoSync ? ' · ข้ามอินโทรให้อัตโนมัติแล้ว' : ''}</>}</p>}
+              {!reading && lines.length > 0 && <button type="button" aria-pressed={assigning} onClick={() => setAssigning(!assigning)}>{assigning ? 'เสร็จแล้ว' : 'แยกนักร้อง'}</button>}
               <button type="button" onClick={() => setOffset((v) => v - 0.25)}>ช้าลง</button>
               <button type="button" onClick={() => setOffset(0)} aria-label="รีเซ็ตซิงค์"><span key={offset} className="np-offset">{offset > 0 ? '+' : ''}{offset.toFixed(2)} วิ</span></button>
               <button type="button" onClick={() => setOffset((v) => v + 0.25)}>เร็วขึ้น</button>

@@ -4,6 +4,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { NextApiRequest, NextApiResponse } from 'next';
 import connectDB from '@/lib/mongodb';
 import LyricOffset from '@/models/LyricOffset';
+import LyricSide from '@/models/LyricSide';
 import { MOD_PERMS, type ModPerm, type ModPerms } from '@/lib/modPerms';
 import Room, { type IQueueItem, type ISongRequest } from '@/models/Room';
 import { findAutoplayCandidate } from '@/lib/ytsearch';
@@ -1244,6 +1245,33 @@ export default async function SocketHandler(
         io.to(id).emit('lyric-offset', { videoId, offset });
       } catch (err) {
         console.error('lyric-offset-set error:', err);
+      }
+    });
+    // ฝั่งของนักร้องต่อคลิป (ซ้าย/ขวา): ทุกคนอ่านได้ บันทึกได้เฉพาะแอดมินหรือ Mod
+    socket.on('lyric-sides-get', async (videoId: unknown, reply: unknown) => {
+      if (typeof reply !== 'function') return;
+      try {
+        await connectDB();
+        const row = await LyricSide.findOne({ videoId: String(videoId) });
+        reply(row ? row.sides : null);
+      } catch (err) {
+        console.error('lyric-sides-get error:', err);
+        reply(null);
+      }
+    });
+    socket.on('lyric-sides-set', async ({ roomId, hostSecret, videoId, sides } = {}) => {
+      try {
+        const id = String(roomId).trim().toUpperCase();
+        if (!/^[\w-]{11}$/.test(String(videoId)) || !sides || typeof sides !== 'object') return;
+        const entries = Object.entries(sides);
+        if (entries.length > 600 || !entries.every(([at, side]) => /^\d{1,8}$/.test(at) && (side === 'left' || side === 'right'))) return;
+        await connectDB();
+        const room = await Room.findOne({ roomId: id });
+        if (!room || !verifyHostOrMod(room, socket.id, hostSecret)) return;
+        await LyricSide.updateOne({ videoId }, { sides }, { upsert: true });
+        io.to(id).emit('lyric-sides', { videoId, sides });
+      } catch (err) {
+        console.error('lyric-sides-set error:', err);
       }
     });
     socket.on('trip-gps', async ({ roomId, hostSecret, from, pos, speed } = {}) => {

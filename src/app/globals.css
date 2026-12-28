@@ -3101,3 +3101,8 @@ html.np-vt .np.np > :is(.np-top, .np-side-frame, h2, small, .np-time) { animatio
 
 /* คำที่เป็นชื่อเพลง: เรืองแสงค้างไว้หลังร้องผ่าน จนกว่าจะจบบรรทัด */
 .np-lyrics.np-lyrics.np-lyrics .np-line.is-active .np-main .np-word.is-sung[data-title]::after { text-shadow: 0 0 .1em #ffffffb3, 0 0 .4em #ffffff8c; }
+
+/* เพลงหลายคนร้อง: คนแรกชิดซ้าย อีกคนชิดขวา */
+.np .np-lyrics.is-duet .np-line:not(.gap) { width: 86%; margin-right: auto; }
+.np .np-lyrics.is-duet .np-line.right:not(.gap) { margin-left: auto; margin-right: 0; }
+.np .np-tools button[aria-pressed="true"] { background: #fff; color: #111; }

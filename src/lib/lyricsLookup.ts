@@ -2,6 +2,7 @@
 import { JSON_SCHEMA, load } from 'js-yaml';
 import { parseLyricsFile } from '@/lib/lyrics';
 import { findStoreSong } from '@/lib/storeSong';
+import { findSideHints } from '@/lib/singerSides';
 import { parseTitle, rankLyricsMatches, titleNames } from '@/lib/trackMatch';
 
 type RecordFromLibrary = {
@@ -157,5 +158,7 @@ export async function lookupLyrics(query: LyricsQuery) {
       plain = fallback.lyrics;
     }
   }
-  return ({ synced: hit?.syncedLyrics || '', plain, lines, total: ranked.length, duration: hit?.duration });
+  const shown = lines.length ? lines.map((l) => l.main).join('\n') : hit?.syncedLyrics || plain;
+  const sideHints = findSideHints(shown, ranked.slice(0, 12).flatMap((r) => [r.syncedLyrics || '', r.plainLyrics || '']).filter(Boolean));
+  return ({ sideHints, synced: hit?.syncedLyrics || '', plain, lines, total: ranked.length, duration: hit?.duration });
 }
