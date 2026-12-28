@@ -56,8 +56,4 @@
 @keyframes lp-eq { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
 .lp ul { animation: lp-in .3s ease-out backwards; }
 @keyframes lp-in { from { opacity: 0; transform: translateY(12px); } }
-
-/* ออร่าเดิม (แสงขาว) ตอนมีเสียงประสาน */
-.np .np-lyrics.np-lyrics:not(.is-unsynced) .np-line.is-active .np-back.is-in,
-.np .np-lyrics.np-lyrics:not(.is-unsynced) .np-line.is-active:has(.np-back.is-in) .np-main { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 10px rgba(255,255,255,.55)); }
 @media (prefers-reduced-motion: reduce) { .lp-eq i, .lp ul { animation: none; } }
