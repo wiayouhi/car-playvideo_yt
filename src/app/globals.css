@@ -3032,3 +3032,19 @@ html.np-vt .np.np > :is(.np-top, .np-side-frame, h2, small, .np-time) { animatio
   .ytm-shell .ytm-sidebar { background: color-mix(in srgb, var(--accent, #5b6cff) 12%, #0d1016) !important; border-color: #ffffff1a !important; }
   .ytm-shell .ytm-sidebar .ytm-nav-item.active { background: color-mix(in srgb, var(--accent, #5b6cff) 45%, #fff) !important; }
 }
+
+/* ===== มือถือ: กระจายปุ่มเต็มความกว้าง ไม่กระจุกกลาง ===== */
+@media (max-width: 899px) {
+  .np.np.np .np-ctl { width: 100%; max-width: 420px; align-self: center; justify-content: space-between; align-items: center; gap: 0; padding: 8px 12px; }
+  .np.np.np .np-ctl button { width: 56px; height: 56px; }
+  .np.np.np .np-ctl button[aria-label="เล่น"], .np.np.np .np-ctl button[aria-label="พัก"] { width: 68px; height: 68px; }
+  .np.np.np .np-ctl button[aria-label="เล่น"] svg, .np.np.np .np-ctl button[aria-label="พัก"] svg { width: 30px; height: 30px; }
+}
+
+/* ===== มือถือ: สองปุ่มติดซ้าย สองปุ่มติดขวา ===== */
+@media (max-width: 899px) {
+  .np.np.np .np-ctl { max-width: none; justify-content: flex-start; gap: 10px; padding: 8px 0; }
+  .np.np.np .np-ctl button:has(+ .request-badge) { margin-left: auto; }
+  .np.np.np .np-ctl button[aria-label="เล่น"], .np.np.np .np-ctl button[aria-label="พัก"] { width: 56px; height: 56px; }
+  .np.np.np .np-ctl button[aria-label="เล่น"] svg, .np.np.np .np-ctl button[aria-label="พัก"] svg { width: 24px; height: 24px; }
+}
