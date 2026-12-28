@@ -3017,3 +3017,18 @@ html.np-vt .np.np > :is(.np-top, .np-side-frame, h2, small, .np-time) { animatio
   .np.np:not(.view-art):not(.dock-off) > .np-body { margin-right: 96px; }
   .np.np.np[class*="view-"] > .np-sync { right: 124px; }
 }
+
+/* ===== แก้ไอคอนไม่อยู่กลางวงกลม และให้สีวงกลมเท่ากันทุกปุ่ม ===== */
+.np.np.np .np-ctl button { justify-content: center; align-content: center; gap: 0; background: #0000004d; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.np.np.np .np-ctl button svg { margin: 0; }
+.np.np.np .np-ctl .np-pin { background: transparent; }
+.np.np.np .np-ctl .np-tune.off { padding: 0; }
+
+/* ===== หน้าหลัก: แถบบนและเมนูข้างใช้โทนเดียวกับพื้นหลัง ===== */
+.ytm-topbar.tb .tb-cap, .ytm-topbar.tb .tb-actions > * { background: color-mix(in srgb, var(--accent, #5b6cff) 16%, #10131a); border-color: #ffffff1f; }
+.ytm-topbar.tb .tb-search:hover, .ytm-topbar.tb .tb-actions > :hover { background: color-mix(in srgb, var(--accent, #5b6cff) 30%, #10131a); }
+.ytm-topbar.tb .tb-actions .tb-leave { background: color-mix(in srgb, var(--accent, #5b6cff) 16%, #10131a); border-color: #ffffff1f; color: #ff8a83; }
+@media (min-width: 1024px) {
+  .ytm-shell .ytm-sidebar { background: color-mix(in srgb, var(--accent, #5b6cff) 12%, #0d1016) !important; border-color: #ffffff1a !important; }
+  .ytm-shell .ytm-sidebar .ytm-nav-item.active { background: color-mix(in srgb, var(--accent, #5b6cff) 45%, #fff) !important; }
+}
