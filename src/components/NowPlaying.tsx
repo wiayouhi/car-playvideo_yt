@@ -237,12 +237,17 @@ export default function NowPlaying({
   voteMode = 'auto',
   votePercent = 50,
 }: Props) {
-  const [view, setView] = useState<View>(() => (typeof window !== 'undefined' && window.matchMedia('(min-width: 900px)').matches ? 'lyrics' : 'art'));
+  const [view, setView] = useState<View>(() => {
+    try { const saved = localStorage.getItem('np_view'); if (saved) return saved as View; } catch {}
+    return typeof window !== 'undefined' && window.matchMedia('(min-width: 900px)').matches ? 'lyrics' : 'art';
+  });
+  useEffect(() => { try { localStorage.setItem('np_view', view); } catch {} }, [view]);
   const [tools, setTools] = useState(false);
   const [reading, setReading] = useState(false);
   const [closing, setClosing] = useState(false);
   // แถบปุ่มด้านขวา (จอคอม): ซ่อนเอง / ปิดเปิดได้
-  const [dockOff, setDockOff] = useState(false);
+  const [dockOff, setDockOff] = useState(() => { try { return localStorage.getItem('np_dock_off') === '1'; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem('np_dock_off', dockOff ? '1' : '0'); } catch {} }, [dockOff]);
   const [idle, setIdle] = useState(false);
   const [dockAuto, setDockAuto] = useState(() => { try { return localStorage.getItem('np_dock_auto') !== '0'; } catch { return true; } });
   const dockShown = !dockOff && !(dockAuto && idle && !tools);

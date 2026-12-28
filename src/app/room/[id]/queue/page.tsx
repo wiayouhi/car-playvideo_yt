@@ -15,6 +15,7 @@ import { LoadMore, PullRefresh } from '@/components/Scroll';
 import AdminBreak from '@/components/AdminBreak';
 import BreakComposer from '@/components/BreakComposer';
 import NowPlaying from '@/components/NowPlaying';
+import { useStored } from '@/lib/useStored';
 import TopBar from '@/components/TopBar';
 import { useTrip } from '@/components/TripMap';
 import { TripChip, TripGps, TripSettings } from '@/components/TripMap';
@@ -178,17 +179,21 @@ export default function QueueRoomPage() {
   const [mySocketId, setMySocketId] = useState('');
   const [myId, setMyId] = useState('');
   const [initialLoading, setInitialLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<Tab>('feed');
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [nav, setNav] = useStored('ui:nav', { tab: 'feed' as Tab, back: 'feed' as Tab });
+  const activeTab = nav.tab;
+  const [searchOpen, setSearchOpen] = useStored('ui:search', false);
   const [artist, setArtist] = useState('');
   // เปิดหน้าเพลงจากค้นหา/ศิลปิน: ซ่อนหน้าค้นหาไว้ (ไม่ล้าง) ปิดแล้วกลับมาที่เดิม
-  const [peek, setPeek] = useState(false);
+  const [peek, setPeek] = useStored('ui:peek', false);
+  const setActiveTab = useCallback((tab: Tab) => {
+    setNav((n) => ({ tab, back: tab === 'now' ? n.back : tab }));
+    if (tab !== 'now') setPeek(false);
+  }, [setNav, setPeek]);
   const hideCode = Boolean(useTrip(roomId as string).hideCode);
-  const backTab = useRef<typeof activeTab>('feed');
   const [leavingTo, setLeavingTo] = useState<Tab | null>(null);
-  useEffect(() => { setLeavingTo(null); if (activeTab !== 'now') { backTab.current = activeTab; setPeek(false); } }, [activeTab]);
+  useEffect(() => { setLeavingTo(null); }, [activeTab]);
   // หน้าที่อยู่ใต้หน้าเพลง คือหน้าที่จะกลับไป ไม่ใช่หน้าแรกเสมอ
-  const under: Tab = activeTab === 'now' ? leavingTo ?? backTab.current : activeTab;
+  const under: Tab = activeTab === 'now' ? leavingTo ?? nav.back : activeTab;
   const openArtist = (name: string) => { setArtist(name); setPeek(false); setSearchOpen(true); };
   const swipeX = useRef<[number, number] | null>(null);
   const [carQueueMode, setCarQueueMode] = useState<'auto' | 'pin' | 'off'>('auto');
@@ -677,7 +682,7 @@ export default function QueueRoomPage() {
           <Search size={20} />
           <span>ค้นหา</span>
         </button>
-        <button type="button" className={`ytm-nav-item ${activeTab === 'now' ? 'active' : ''}`} onClick={() => goTab(() => setActiveTab('now'))}>
+        <button type="button" className={`ytm-nav-item ${activeTab === 'now' ? 'active' : ''}`} onClick={() => setActiveTab('now')}>
           <Play size={19} /> กำลังเล่น
         </button>
         <button type="button" className={`ytm-nav-item ${activeTab === 'queue' ? 'active' : ''}`} onClick={() => goTab(() => setActiveTab('queue'))}>
@@ -1175,7 +1180,7 @@ export default function QueueRoomPage() {
             width: 'min(94vw, 560px)',
             zIndex: searchOpen ? 101 : 68,
           }}
-          onClick={() => goTab(() => { setPeek(searchOpen); setActiveTab('now'); })}
+          onClick={() => { setPeek(searchOpen); setActiveTab('now'); }}
         >
           <span className="mp-art">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1242,7 +1247,7 @@ export default function QueueRoomPage() {
           track={currentTrack}
           next={room?.queue.slice(room.currentIndex + 1) || []}
           playing={Boolean(room?.isPlaying)}
-          onClose={() => { setActiveTab(backTab.current); setPeek(false); }}
+          onClose={() => { setActiveTab(nav.back); setPeek(false); }}
           onLeave={(target) => {
             setPeek(false); // หน้าค้นหาที่ค้างไว้จะโผล่รออยู่ข้างใต้
             if (target === 'search') { setLeavingTo('feed'); setSearchOpen(true); }
