@@ -2990,3 +2990,13 @@ html.np-vt .np.np > :is(.np-top, .np-side-frame, h2, small, .np-time) { animatio
   .np.np:not(.view-art):not(.dock-off) > .np-body { margin-right: 190px; }
   .np.np.np[class*="view-"] > .np-sync { right: 224px; }
 }
+
+/* ===== สีจากปกเพลง: ใช้สีรอง (ต่างจากสีพื้นหลัง) กับแถบบนและเมนูข้าง ===== */
+.ytm-topbar.tb .tb-cap, .ytm-topbar.tb .tb-actions > * { background: color-mix(in srgb, var(--accent2, #5b6cff) 46%, #090a10); border-color: color-mix(in srgb, var(--accent2, #5b6cff) 80%, #fff); color: #fff; transition: background .4s, border-color .4s; }
+.ytm-topbar.tb .tb-search:hover, .ytm-topbar.tb .tb-actions > :hover { background: color-mix(in srgb, var(--accent2, #5b6cff) 62%, #090a10); }
+.ytm-topbar.tb .tb-actions .tb-leave { background: #c9302c; border-color: #ff8a83; }
+.tb .tb-room svg { color: #fff; }
+@media (min-width: 1024px) {
+  .ytm-shell .ytm-sidebar { left: 0 !important; width: calc(var(--sidebar-w) - 4px) !important; border-radius: 0 28px 28px 0; background: color-mix(in srgb, var(--accent2, #5b6cff) 34%, #090a10) !important; border: 1px solid color-mix(in srgb, var(--accent2, #5b6cff) 70%, #090a10) !important; border-left: 0 !important; transition: background .4s, border-color .4s; }
+  .ytm-shell .ytm-sidebar .ytm-nav-item.active { background: color-mix(in srgb, var(--accent2, #5b6cff) 72%, #fff) !important; border-color: transparent !important; color: #0b0c12 !important; }
+}
