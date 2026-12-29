@@ -379,8 +379,8 @@ export default function NowPlaying({
   const lastScrollFocusRef = useRef(-2);
   const lastViewRef = useRef<View>(view);
   const lastTrackKeyRef = useRef(trackKey);
-  const glideRef = useRef({ v: 0, t: 0 }); // ความเร็วของการเลื่อน ส่งต่อเมื่อเปลี่ยนเป้ากลางทาง
-  const anchorRef = useRef(-1); // บรรทัดที่ยึดตำแหน่งอยู่
+  const staggerRafRef = useRef(0);
+  const staggerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrollRafRef = useRef(0);
   const viewRun = useRef(0);
 
@@ -388,6 +388,8 @@ export default function NowPlaying({
   useEffect(() => { offsetRef.current = offset; }, [offset]);
   useEffect(() => () => {
     if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    if (staggerTimerRef.current) clearTimeout(staggerTimerRef.current);
+    cancelAnimationFrame(staggerRafRef.current);
     cancelAnimationFrame(scrollRafRef.current);
   }, []);
 
@@ -447,10 +449,15 @@ export default function NowPlaying({
     focusRef.current = -1;
     activeKeyRef.current = '';
     lastScrollFocusRef.current = -2;
+    cancelAnimationFrame(staggerRafRef.current);
     cancelAnimationFrame(scrollRafRef.current);
-    glideRef.current.v = 0;
-    anchorRef.current = -1;
+    if (staggerTimerRef.current) clearTimeout(staggerTimerRef.current);
     if (body.current) {
+      for (const el of body.current.querySelectorAll<HTMLElement>('.np-line')) {
+        el.style.transition = '';
+        el.style.transform = '';
+        el.style.willChange = '';
+      }
       if (body.current.querySelector('.np-lyrics')) body.current.scrollTop = 0;
     }
   }, [trackKey]);
@@ -684,6 +691,20 @@ export default function NowPlaying({
     if (view !== 'lyrics') { lastViewRef.current = view; return; }
     if (reading || !hasSyncClock || !container) return;
 
+    const clearStagger = () => {
+      cancelAnimationFrame(staggerRafRef.current);
+      cancelAnimationFrame(scrollRafRef.current);
+      if (staggerTimerRef.current) {
+        clearTimeout(staggerTimerRef.current);
+        staggerTimerRef.current = null;
+      }
+      for (const el of container.querySelectorAll<HTMLElement>('.np-line')) {
+        el.style.transition = '';
+        el.style.transform = '';
+        el.style.willChange = '';
+      }
+    };
+
     // ร้องซ้อนกันหลายบรรทัด: ยึดบรรทัดแรกที่ยังร้องอยู่ ไม่เลื่อนตามบรรทัดล่าสุด
     const singing = activeKey ? activeKey.split(',').map(Number) : [];
     const overlap = singing.length > 1;
@@ -694,12 +715,8 @@ export default function NowPlaying({
       lastViewRef.current !== view ||
       lastTrackKeyRef.current !== trackKey ||
       lastScrollFocusRef.current === -2;
-    // ระหว่างปรับซิงค์ให้เลื่อนเองได้ ไม่ดึงตามเพลง
-    if (tools) { cancelAnimationFrame(scrollRafRef.current); glideRef.current.v = 0; return; }
-    const prev = lastScrollFocusRef.current;
-    // เป้าเดิม หรือบรรทัดล่างร้องจบก่อนบรรทัดบน: ไม่ต้องเลื่อน (กันเด้งย้อนกลับ)
-    if (!isFreshContext && (prev === scrollKey || (prev >= 0 && Math.floor(prev / 10000) === targetIndex && lastIndex <= prev % 10000))) return;
-    anchorRef.current = targetIndex;
+    const targetChanged = lastScrollFocusRef.current !== scrollKey;
+    if (tools) return; // ระหว่างปรับซิงค์ให้เลื่อนเองได้ ไม่ดึงตามเพลง
     lastViewRef.current = view;
     lastTrackKeyRef.current = trackKey;
     lastScrollFocusRef.current = scrollKey;
@@ -721,57 +738,99 @@ export default function NowPlaying({
       return Math.max(0, Math.min(maxScroll, rawGoal));
     };
 
-    // เลื่อนทั้งกล่องด้วยสปริงแบบไม่เด้ง คำนวณเป้าใหม่ทุกเฟรม เพราะความสูงบรรทัดเปลี่ยนระหว่างเลื่อนได้
-    cancelAnimationFrame(scrollRafRef.current);
-    const motion = glideRef.current;
     if (isFreshContext || reduce) {
+      clearStagger();
       container.scrollTop = computeGoal();
-      motion.v = 0;
+      return;
     }
-    let pos = container.scrollTop;
-    let written = pos;
-    let last = motion.v ? motion.t : performance.now();
-    const until = performance.now() + 900;
-    const step = (now: number) => {
-      if (row && !row.isConnected) return;
-      const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
-      last = motion.t = now;
-      pos += container.scrollTop - written; // รวมส่วนที่ ResizeObserver ชดเชยให้
-      const goal = computeGoal();
-      if (reduce) {
-        pos = goal;
-        motion.v = 0;
-      } else {
-        const speed = 9; // มาก = เลื่อนเร็ว, น้อย = นุ่มกว่า
-        const x = pos - goal;
-        const k = (motion.v + speed * x) * dt;
-        const decay = Math.exp(-speed * dt);
-        motion.v = (motion.v - speed * k) * decay;
-        pos = goal + (x + k) * decay;
+    if (!targetChanged) return;
+
+    const cRect = container.getBoundingClientRect();
+    const allRows = Array.from(container.querySelectorAll<HTMLElement>('.np-line'));
+    const beforeTop = new Map<HTMLElement, number>();
+    for (const el of allRows) {
+      const r = el.getBoundingClientRect();
+      if (r.bottom >= cRect.top - 200 && r.top <= cRect.bottom + 280) {
+        beforeTop.set(el, r.top);
       }
-      container.scrollTop = pos;
-      written = container.scrollTop;
-      if (now < until || Math.abs(pos - goal) > 0.5 || Math.abs(motion.v) > 4) scrollRafRef.current = requestAnimationFrame(step);
-      else motion.v = 0;
+    }
+    const prevScroll = container.scrollTop;
+
+    clearStagger();
+    const finalGoal = computeGoal();
+    const deltaScroll = finalGoal - prevScroll;
+    if (Math.abs(deltaScroll) < 1.5) return;
+
+    if (Math.abs(deltaScroll) > container.clientHeight * 0.95) {
+      // Large seek: smoothly glide container scroll instead of flinging rows from far away.
+      let pos = prevScroll;
+      let last = performance.now();
+      const until = last + 880;
+      const glide = (now: number) => {
+        pos = pos + (finalGoal - pos) * (1 - Math.exp(-Math.max(0, now - last) / 135));
+        last = now;
+        container.scrollTop = pos;
+        if (now < until && Math.abs(finalGoal - pos) > 0.6) {
+          scrollRafRef.current = requestAnimationFrame(glide);
+        } else {
+          container.scrollTop = finalGoal;
+        }
+      };
+      scrollRafRef.current = requestAnimationFrame(glide);
+      const stopGlide = () => cancelAnimationFrame(scrollRafRef.current);
+      container.addEventListener('touchstart', stopGlide, { passive: true });
+      container.addEventListener('wheel', stopGlide, { passive: true });
+      return () => {
+        stopGlide();
+        container.removeEventListener('touchstart', stopGlide);
+        container.removeEventListener('wheel', stopGlide);
+      };
+    }
+
+    container.scrollTop = finalGoal;
+
+    const movingRows: HTMLElement[] = [];
+    for (const el of allRows) {
+      const afterRect = el.getBoundingClientRect();
+      const wasVisible = beforeTop.has(el);
+      const isVisible = afterRect.bottom >= cRect.top - 200 && afterRect.top <= cRect.bottom + 280;
+      if (!wasVisible && !isVisible) continue;
+      const oldTop = beforeTop.get(el) ?? afterRect.top + deltaScroll;
+      const dy = oldTop - afterRect.top;
+      if (Math.abs(dy) < 0.5) continue;
+      el.style.willChange = 'transform';
+      el.style.transition = 'none';
+      el.style.transform = `translate3d(0, ${dy.toFixed(2)}px, 0)`;
+      movingRows.push(el);
+    }
+
+    if (deltaScroll < 0) movingRows.reverse();
+
+    // Commit initial offset before the browser paints so there is zero 1-frame jump.
+    void container.offsetHeight;
+
+    staggerRafRef.current = requestAnimationFrame(() => {
+      movingRows.forEach((el, rank) => {
+        const delay = Math.min(rank * 36, 260);
+        // แถวจุดต้องคง transition ตอนหุบไว้ด้วย ไม่อย่างนั้นจะหายวับ
+        el.style.transition = `transform 680ms cubic-bezier(0.2, 0.9, 0.25, 1) ${delay}ms`
+          + (el.classList.contains('gap') ? ', grid-template-rows .52s cubic-bezier(.22, 1, .36, 1), padding .52s cubic-bezier(.22, 1, .36, 1)' : '');
+        el.style.transform = 'translate3d(0, 0, 0)';
+      });
+    });
+
+    staggerTimerRef.current = setTimeout(clearStagger, 1020);
+
+    const stopUser = () => clearStagger();
+    container.addEventListener('touchstart', stopUser, { passive: true });
+    container.addEventListener('wheel', stopUser, { passive: true });
+    return () => {
+      container.removeEventListener('touchstart', stopUser);
+      container.removeEventListener('wheel', stopUser);
     };
-    scrollRafRef.current = requestAnimationFrame(step);
   }, [focus, current, activeKey, view, hasSyncClock, lines, reading, trackKey, tools]);
 
-  // ผู้ใช้แตะหรือเลื่อนเอง ให้หยุดเลื่อนอัตโนมัติทันที
-  useEffect(() => {
-    const box = body.current;
-    if (!box) return;
-    const stop = () => { cancelAnimationFrame(scrollRafRef.current); glideRef.current.v = 0; };
-    box.addEventListener('touchstart', stop, { passive: true });
-    box.addEventListener('wheel', stop, { passive: true });
-    return () => {
-      stop();
-      box.removeEventListener('touchstart', stop);
-      box.removeEventListener('wheel', stop);
-    };
-  }, [view]);
-
-  // ตอนแถวเหนือบรรทัดปัจจุบันหุบหรือขยาย (จุด, เสียงประสาน, คำแปล) ให้เลื่อนชดเชยทีละเฟรม บรรทัดที่กำลังอ่านจะอยู่นิ่ง
+  // ตอนแถวจุดเหนือบรรทัดปัจจุบันหุบ ให้เลื่อนชดเชยทีละเฟรม บรรทัดที่กำลังอ่านจะอยู่นิ่ง
   useEffect(() => {
     const box = body.current;
     if (view !== 'lyrics' || reading || !box) return;
@@ -784,14 +843,14 @@ export default function NowPlaying({
         const height = entry.borderBoxSize?.[0]?.blockSize ?? row.offsetHeight;
         const change = height - (heights.get(row) ?? height);
         heights.set(row, height);
-        if (!change || Number(row.dataset.lyricIndex) >= anchorRef.current) continue;
+        if (!change || Number(row.dataset.lyricIndex) >= focusRef.current) continue;
         carry += change;
         const before = box.scrollTop;
         box.scrollTop = before + carry;
         carry = box.scrollTop > 0 ? carry - (box.scrollTop - before) : 0;
       }
     });
-    box.querySelectorAll('.np-line').forEach((row) => observer.observe(row, { box: 'border-box' }));
+    box.querySelectorAll('.np-line.gap').forEach((row) => observer.observe(row, { box: 'border-box' }));
     return () => { observer.disconnect(); box.style.overflowAnchor = ''; };
   }, [view, reading, lines, trackKey, skip, hasSyncClock]);
 
