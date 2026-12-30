@@ -12,7 +12,7 @@ export function sampleLyricClock(clock: LyricClock, time: number, playing: boole
   const drift = time - predicted;
   // Seeks and state changes take effect immediately. Bound smaller corrections
   // so irregular packet arrival does not move the highlight back and forth.
-  const corrected = !clock.sampled || clock.playing !== playing || Math.abs(drift) > 0.75
+  const corrected = !clock.sampled || clock.playing !== playing || Math.abs(drift) > 0.5
     ? time
     : predicted + Math.max(-0.06, Math.min(0.06, drift * 0.3));
   return { time: Math.max(0, corrected), receivedAt: now, playing, sampled: true };

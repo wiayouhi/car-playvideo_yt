@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import TripMap, { useTrip } from '@/components/TripMap';
 import { ensureSocketEndpoint, getSocket } from '@/lib/socket';
+import { serverNow } from '@/lib/serverTime';
 import { getRoomSession } from '@/lib/cookies';
 import { PortalLoader } from '@/components/PortalLoader';
 import { EndInvite } from '@/components/EndInvite';
@@ -269,7 +270,7 @@ export default function MonitorDisplayPage() {
         const expected = sent.time + (sent.playing ? (now - sent.at) / 1000 : 0);
         if (now - sent.at < 1000 && videoId === sent.videoId && playing === sent.playing && Math.abs(time - expected) < 0.75) return;
         sent = { videoId, time, playing, at: now };
-        getSocket().emit('progress', { roomId, videoId, time, playing, duration: player.getDuration() });
+        getSocket().emit('progress', { roomId, videoId, time, playing, at: serverNow(), duration: player.getDuration() });
       } catch {
         // The player can briefly be unavailable while a video loads.
       }

@@ -12,6 +12,9 @@ export function createLyricDust() {
   let last = performance.now();
   let owed = 0;
   let dirty = false;
+  const phone = window.matchMedia('(pointer: coarse)').matches;
+  const rate = phone ? 40 : 110;
+  const max = phone ? 90 : 260;
 
   return {
     // words = คำที่กำลังลากเสียงอยู่ในเฟรมนี้, clip = กรอบเนื้อเพลง
@@ -20,19 +23,19 @@ export function createLyricDust() {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (!ctx || reduce || (!words.length && !specks.length && !dirty)) return;
-      const ratio = window.devicePixelRatio || 1;
+      const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
       const w = Math.round(canvas.clientWidth * ratio);
       const h = Math.round(canvas.clientHeight * ratio);
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
 
-      owed = words.length ? owed + dt * 180 : 0;
+      owed = words.length ? owed + dt * rate : 0;
       const count = Math.floor(owed);
       owed -= count;
       for (const word of words) {
         const box = word.getBoundingClientRect();
         if (clip && (box.bottom < clip.top || box.top > clip.bottom)) continue;
         const fill = Number(word.style.getPropertyValue('--fill')) / 100;
-        for (let i = 0; i < count && specks.length < 520; i++) {
+        for (let i = 0; i < count && specks.length < max; i++) {
           const r = Math.random();
           specks.push({
             x: box.left + box.width * fill - Math.random() * 14,

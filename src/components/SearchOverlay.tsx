@@ -189,7 +189,7 @@ function Sections({ page, a, grid, fallback }: { page: Page; a: Actions; grid: b
     return (
       <section key={s.title + si}>
         {s.title && <h4 className="sv-title">{s.title}</h4>}
-        <div className={rows ? (s.items.length > 6 ? 'sv-cols' : '') : grid ? 'sv-grid' : 'sv-rail'}>
+        <div className={rows ? (s.title === 'เพลงยอดนิยม' ? 'sv-popular' : s.items.length > 6 ? 'sv-cols' : '') : grid ? 'sv-grid' : 'sv-rail'}>
           {s.items.map((m, i) => (
             <div ref={reveal} key={(m.videoId || m.browseId) + '-' + i} style={{ transitionDelay: `${(i % 8) * 45}ms` }} className={`sv-reveal ${rows ? 'sv-row' : 'sv-card'} ${m.artist ? 'artist' : ''}`}>
               <div role="button" tabIndex={0} className="sv-main" onClick={() => (m.videoId ? a.add(m) : a.open(m))}>
@@ -343,7 +343,7 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
 
   return (
     <>
-      <div className={`so sv ${closing ? 'bye' : ''}`}>
+      {!initialArtist && <div className={`so sv ${closing ? 'bye' : ''}`}>
         <div className="so-inner">
           <form className="so-bar" onSubmit={(e) => { e.preventDefault(); run(q); }}>
             <button type="button" className="so-bar-btn" onClick={() => { setClosing(true); setTimeout(onClose, 300); }} aria-label="กลับ"><ArrowLeft size={22} /></button>
@@ -377,7 +377,7 @@ export default function SearchOverlay<T extends Item>({ onClose, onAdd, onReques
           )}
           </div>
         </div>
-      </div>
+      </div>}
       {stack.map((m, i) => <Detail key={`${i}-${m.browseId || m.title}`} target={m} a={a} onBack={() => (initialArtist && i === 0 ? onClose() : setStack((s) => s.slice(0, i)))} />)}
     </>
   );

@@ -514,7 +514,7 @@ export default async function SocketHandler(
     const connectionId = socket.id;
     guardSocket(socket);
     // ให้จอวัด ping: ตอบกลับทันที
-    socket.on('latency', (reply: unknown) => { if (typeof reply === 'function') reply(); });
+    socket.on('latency', (reply: unknown) => { if (typeof reply === 'function') reply(Date.now()); });
     // Join Room with strict Host impersonation protection
     socket.on('join-room', ({ roomId, nickname, isCarView, hostSecret }) => void inJoinOrder(String(roomId), async () => {
       try {
@@ -1478,10 +1478,11 @@ export default async function SocketHandler(
     });
 
     // Play/Pause (verified Host/Mod or Display)
-    socket.on('progress', ({ roomId, time, videoId, playing, duration }) => {
+    socket.on('progress', ({ roomId, time, videoId, playing, duration, at }) => {
       if (socket.rooms.has(roomId) && typeof time === 'number') {
         socket.to(roomId).emit('progress', {
           time,
+          at: Number.isFinite(at) ? at : undefined,
           videoId: typeof videoId === 'string' ? videoId : undefined,
           playing: typeof playing === 'boolean' ? playing : undefined,
           duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,

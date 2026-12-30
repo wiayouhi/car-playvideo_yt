@@ -142,9 +142,11 @@ export function AmbientCanvas({ src, trackKey }: { src: string; trackKey: string
       }
     };
 
+    // มือถือวาด 15 ภาพ/วินาที (พื้นหลังขยับช้า ตาไม่ต่าง) และหยุดเมื่อมีหน้าค้นหาบังอยู่
+    const gap = window.matchMedia('(pointer: coarse)').matches ? 66 : 33;
     const start = performance.now();
     const tick = (now: number) => {
-      if (now - lastDrawRef.current >= 32) {
+      if (now - lastDrawRef.current >= gap && !document.querySelector('.so.sv')) {
         lastDrawRef.current = now;
         draw(now, (now - start) / 1000);
       }

@@ -141,3 +141,24 @@
   /* สองการ์ดสูงกว่าจอได้ จึงไม่ตรึงไว้ ให้เลื่อนดูปุ่มด้านล่างได้ */
   .sv-all > .sv-hit:has(.sv-mvcard) { position: static; }
 }
+
+/* หน้าศิลปิน: ไม่มีเส้นขอบ/เส้นใต้ จัดระยะให้โปร่ง */
+.so.sv.sv-detail :is(.sv-row, .sv-card, .sv-big, .as-item, .sv-desc, .sv-hero) { border: 0 !important; box-shadow: none; }
+.so.sv.sv-detail .sv-hero { box-shadow: inset 0 -200px 120px -60px color-mix(in srgb, var(--accent) 22%, #09090c); }
+.so.sv.sv-detail .sv-title::before { display: none; }
+.so.sv.sv-detail .sv-title { margin: 32px 0 14px; font-size: 21px; font-weight: 800; }
+.so.sv.sv-detail .sv-by { text-decoration: none; }
+.so.sv.sv-detail .sv-card.artist img { border: 0; }
+.so.sv.sv-detail .sv-row { background: transparent !important; padding: 8px; }
+.so.sv.sv-detail .sv-row:hover { background: #ffffff14 !important; }
+.so.sv.sv-detail .as-item { background: transparent !important; padding: 0; }
+.so.sv.sv-detail .sv-desc { margin: 16px 0; padding: 14px 18px; border-radius: 20px; background: #ffffff0d; line-height: 1.6; }
+.sv-detail .sv-popular { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); column-gap: 20px; row-gap: 2px; counter-reset: rank; }
+.sv-detail .sv-popular .sv-reveal { opacity: 1; transform: none; counter-increment: rank; content-visibility: auto; contain-intrinsic-size: auto 72px; }
+.sv-detail .sv-popular .sv-reveal::before { content: counter(rank); flex: none; width: 24px; text-align: center; opacity: .5; font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (min-width: 1024px) {
+  .so.sv.sv-detail .sv-hero { box-shadow: inset 0 -220px 140px -60px #0e0f15; }
+}
+@media (max-width: 1023px) {
+  .so.sv.sv-detail .sv-hero.artist { justify-content: center; text-align: center; }
+}

@@ -1,5 +1,6 @@
 import { io, Socket } from 'socket.io-client';
 import { nanoid } from 'nanoid';
+import { watchServerClock } from './serverTime';
 
 // รหัสประจำเครื่อง ให้เซิร์ฟเวอร์รู้ว่าเพลงไหนเราเป็นคนขอ (ไม่แสดงให้คนอื่นเห็น)
 let memoryKey = '';
@@ -15,6 +16,7 @@ export const getClientKey = () => {
 
 let socket: Socket | null = null;
 let endpointReady = false;
+let clockTimer: ReturnType<typeof setInterval> | undefined;
 
 export const ensureSocketEndpoint = async () => {
   if (endpointReady && socket?.connected) return;
@@ -40,6 +42,7 @@ export const getSocket = (): Socket => {
       timeout: 20000,
       autoConnect: true,
     });
+    clockTimer = watchServerClock(socket);
   } else if (!socket.connected && !socket.active) {
     socket.connect();
   }
@@ -49,6 +52,7 @@ export const getSocket = (): Socket => {
 export const disconnectSocket = () => {
   if (socket) {
     socket.disconnect();
+    clearInterval(clockTimer);
     socket = null;
   }
   endpointReady = false;

@@ -5,6 +5,7 @@ import { CrossfadeMedia, canPlayNativeHls } from './NowPlayingCanvas';
 import { isHlsUrl, isVideoUrl, type CanvasApiResponse } from '@/lib/canvas';
 import { getSocket } from '@/lib/socket';
 import { emptyLyricClock, readLyricClock, sampleLyricClock } from '@/lib/lyricClock';
+import { packetAge } from '@/lib/serverTime';
 import { lyricIndexAt, parseLyrics } from '@/lib/lyrics';
 
 type Track = { videoId: string; title: string; channelTitle?: string; duration?: string; thumbnail?: string };
@@ -28,6 +29,7 @@ export default function SidePlayer({ track, playing, onOpen, onArtist, children 
     el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; };
   };
   useEffect(() => {
+    if (!wide || !open) return;
     let frame = 0;
     const tick = () => {
       if (clock.current.sampled) {
@@ -42,7 +44,7 @@ export default function SidePlayer({ track, playing, onOpen, onArtist, children 
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [lines, open]);
+  }, [lines, open, wide]);
   const [canvas, setCanvas] = useState('');
   useEffect(() => {
     setCanvas('');
@@ -80,9 +82,9 @@ export default function SidePlayer({ track, playing, onOpen, onArtist, children 
   }, [wide, track.videoId, track.title, track.channelTitle, track.duration]);
   useEffect(() => {
     const socket = getSocket();
-    const onProgress = (p: { time: number; videoId?: string; playing?: boolean }) => {
+    const onProgress = (p: { at?: number; time: number; videoId?: string; playing?: boolean }) => {
       if (!Number.isFinite(p?.time) || (p.videoId && p.videoId !== track.videoId)) return;
-      clock.current = sampleLyricClock(clock.current, p.time, p.playing ?? playing, performance.now());
+      clock.current = sampleLyricClock(clock.current, p.time + ((p.playing ?? playing) ? packetAge(p.at) : 0), p.playing ?? playing, performance.now());
     };
     socket.on('progress', onProgress);
     return () => { socket.off('progress', onProgress); };

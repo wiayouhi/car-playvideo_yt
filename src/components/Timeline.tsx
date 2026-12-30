@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { getSocket } from '@/lib/socket';
 import { emptyLyricClock, readLyricClock, sampleLyricClock } from '@/lib/lyricClock';
+import { packetAge } from '@/lib/serverTime';
 
-type Packet = { time: number; videoId?: string; playing?: boolean; duration?: number };
+type Packet = { at?: number; time: number; videoId?: string; playing?: boolean; duration?: number };
 
 const format = (s: number) => {
   const t = Math.max(0, Math.floor(s));
@@ -40,7 +41,7 @@ export default function Timeline({ videoId, fallback, onSeek }: { videoId?: stri
       const wait = pending.current;
       if (wait && now < wait.until && Math.abs(p.time - wait.time) > 3) return;
       pending.current = null;
-      clock.current = sampleLyricClock(clock.current, p.time, p.playing ?? true, now);
+      clock.current = sampleLyricClock(clock.current, p.time + ((p.playing ?? true) ? packetAge(p.at) : 0), p.playing ?? true, now);
       setReady(true);
     };
     socket.on('progress', onProgress);
@@ -53,7 +54,8 @@ export default function Timeline({ videoId, fallback, onSeek }: { videoId?: stri
       const length = totalRef.current;
       const target = drag.current ?? Math.min(length, readLyricClock(clock.current, now));
       shown.current = drag.current !== null ? target : shown.current + (target - shown.current) * (1 - Math.exp(-dt / 90));
-      root.current?.style.setProperty('--tl', String(length ? Math.min(1, Math.max(0, shown.current / length)) : 0));
+      const ratio = (length ? Math.min(1, Math.max(0, shown.current / length)) : 0).toFixed(4);
+      if (root.current && root.current.style.getPropertyValue('--tl') !== ratio) root.current.style.setProperty('--tl', ratio);
       const text = clock.current.sampled || drag.current !== null ? format(target) : '--:--';
       if (nowLabel.current && nowLabel.current.textContent !== text) {
         nowLabel.current.textContent = text;

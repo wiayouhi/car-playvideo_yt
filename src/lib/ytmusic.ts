@@ -103,6 +103,13 @@ export async function musicBrowse(browseId: string): Promise<Page> {
   const subs = text(find(h, 'subscriberCountText'));
   const shelf = find(data.contents, 'musicShelfRenderer');
   const all: string | undefined = browseId.startsWith('UC') ? find(shelf?.bottomEndpoint || shelf?.title, 'browseId') : undefined;
+  // เพลงยอดนิยม: หน้าศิลปินให้มาแค่ 5 เพลง จึงดึงจากรายการเต็มมาเติมเป็น 30
+  const popular = sections.find((s) => !s.more && s.items.some((m) => m.videoId));
+  if (all && popular) {
+    popular.title = 'เพลงยอดนิยม';
+    const full = await musicSongs(all).catch(() => null);
+    if (full && full.items.length > popular.items.length) popular.items = full.items.slice(0, 30);
+  }
   // เปิด "ดูทั้งหมด" ของแต่ละแถว เช่น อัลบั้ม ซิงเกิล วิดีโอ
   if (browseId.startsWith('UC')) await Promise.all(sections.filter((s) => s.more).map(async (s) => {
     const full = await browseAll(s.more!).catch(() => [] as MItem[]);
